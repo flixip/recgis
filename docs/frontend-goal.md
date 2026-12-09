@@ -1,0 +1,131 @@
+# 前端最终目的：一个桌面应用，一个 DSH 插件，共用同一套契约
+
+这份文档只回答"我们最终要做成什么、为什么这么切"。具体组件怎么写放到实现文档里。
+参照对象是当前工作区的 `dsh-vrms`（deepseek-harness 的 VRMS 插件）——它的地图是
+iframe，面板是插件内的 React；我们照这个结构走，但把"面板"这一侧做实。
+
+## 一句话
+
+后端 `minigis`（Python + GDAL）只提供 HTTP 契约；前端是一层 React 组件；这层组件
+要能装进两种外壳：
+
+1. **桌面应用**：Tauri（Windows 优先，备选 Electron），自带 Python sidecar。
+2. **DSH 插件**：作为 deepseek-harness 的一个插件，面板嵌进宿主侧栏，地图画布用
+   iframe 承载。
+
+两种外壳共享的是**接口**，不是代码拷贝：同一份组件包、同一个 `MapClient`、同一套
+`RenderSpec` / `Catalog` JSON 形状。
+
+## 为什么前端只能是"契约消费者"
+
+浏览器解不了 COG。一个 159M 像元的 tif 在网页里既不能整体下载，也不能就地解码；
+瓦片必须由服务端按 range 读 + 按 spec 渲染。所以前端手里永远只有三样东西：
+
+- 一个可注入的 baseURL；
+- 一串端点（`quick` / `spec` / `url` / `bounds` / `tiles/{z}/{x}/{y}`）；
+- 一份渲染参数（`RenderSpec`）与它对应的图例数据。
+
+这条约束把"桌面端要不要重写前端"这个问题提前消掉了：只要 baseURL 是外部注入的，
+桌面壳和插件壳都不需要改组件。
+
+## 契约（唯一需要长期稳定的东西）
+
+1. **`MapClient`**：`quick(path)` / `spec(path, render)` / `url(path, render)` /
+   `bounds(path)` / `tiles(...)`。组件只认它，不认 `fetch` 的地址。
+2. **`RenderSpec`**：`mode(continuous|unique|classes|rgb)` + `bands` + `stretch` +
+   `palette` + `classes` / `ladder`。这是已经收口的东西，前端不要再造一份。
+3. **`Catalog` DTO**：`view`（resources + skipped + counts）、`inspect`（ready /
+   source / overviews / is_cog / advice）、`convert`（mode / target / created）、
+   `delete`（removed / freed_bytes）。
+   **这是当前最大的缺口**：catalog 现在是纯 dataclass，没有 JSON 形状，前端只能猜
+   字段名。补 `to_dict()`（或 gisserver 的 response model）必须排在写面板之前。
+4. **错误口径**：`GeoError` 一律 422 + 人话；其它 500。前端只需要这两档。
+
+## 桌面形态
+
+选 Tauri 的理由只有两条：包体小一个数量级、Windows 上 WebView2 基本随系统就有；
+Electron 的优势是自带 Chromium、渲染一致，代价是 150–250MB 起步。
+
+两种壳共同的真成本不在壳，在 **Python sidecar**：GDAL/rasterio 必须随包带走。
+
+- 目录结构（onedir 比 onefile 好：启动快、可单独打补丁）：
+  `app.exe`（Tauri/Electron） + `runtime/minigis/` + `runtime/gdal/*.dll`；
+- 启动顺序：壳分配随机端口 → 拉起 `gisserver`（`--port`）→ 轮询 `/healthz` →
+  注入 baseURL 给 WebView → 退出时杀子进程；
+- 端口不能写死 8001，否则和用户自己开的服务打架；
+- 健康检查失败要在界面上说人话（"服务未起来，看 logs"），不要白屏。
+
+`run/ctl.ps1` 已经把这套"起服务 / 端口占用 / 健康检查 / 停服务"的语义写清楚了，
+桌面壳的 supervisor 直接照抄它的判据即可。
+
+## 插件形态（照 dsh-vrms 的双半结构）
+
+DSH 插件是**两个半边**，不是"一个网页塞进侧栏"：
+
+**Host 半边**（Node，跑在宿主进程里）
+
+- `export const name`（必须和 Loader 行 id 一致）+ `export const inject = ['connection']`；
+- `apply(ctx)` 里用 `ctx.connection.fetch.register({path, methods, requestBody, fetch})`
+  注册**精确路径**路由（不支持通配段），静态产物另走 `webServer`；
+- 所有注册都包在 `ctx.effect(...)` 里，卸载时自动回收；
+- 鉴权口径与宿主一致：`requestRejection` 不调就是公开接口。
+
+**Client 半边**（浏览器）
+
+- 入口是 `package.json` 的 `exports["./client"]` 指向的**单一文件**；
+- 格式是 `window.__ModuleLoader__.load({ id, factory })`，`factory(require)` 里
+  `require('react')`、`require('@deepseek-ai/dsh-client-ui-primitives')`；
+- `exports.inject = ['slots', 'sidebarRight', 'sidebarRightTabs']`，
+  `exports.apply(ctx)` 里注册页签类型与页签体：
+  `ctx.sidebarRightTabs.register({id, kind, keepMounted, title, guide})` +
+  `ctx.slots.inject('sidebar.right.pane.tab', …)` + `ctx.slots.register({name, key}, Component)`；
+- 样式用 `ctx.effect` 装一个 `<style>`，卸载时移除；颜色用宿主 token
+  （`var(--dsw-alias-*)`），不写死深色。
+
+对应到我们：面板 = 资源列表 + `inspect` 徽标 + 转化/删除按钮 + 图层与渲染参数；
+地图画布 = 一个自包含页面（iframe），只负责画，不负责业务决策。
+
+**交互状态怎么走**：dsh-vrms 的做法值得直接抄——图层状态由 Host 半边持有，
+`GET/POST /api/map-service/state` 带 `baseRevision`，冲突返回 409 让调用方重读再合并；
+视角用 SSE 下行命令、`POST /reply` 回执（Host 不存 view，避免拖动后回弹）。
+我们的图层就是 `(path, RenderSpec)`，比它的描述符更简单。
+
+## 为什么面板不能是 iframe
+
+1. **拿不到 `ctx`**：iframe 里没有 `slots` / `sidebarRightTabs` / `effect`，宿主给的
+   生命周期、卸载回收、主题切换全部失效；
+2. **状态要双向**：面板要读宿主已有的图层状态、又要写回；iframe 只能自建一套
+   postMessage 协议，等于把插件系统当成 HTTP 服务用，冲突合并还得自己再实现一遍；
+3. **主题与外观**：宿主 token 在 iframe 外，靠传参数只能做近似；
+4. **体积与启动**：每个 iframe 一份运行时，`keepMounted` 的页签越多越糟。
+
+地图画布反过来成立：它只需要画，输入是"若干图层 + 视角"，输出是"用户点了哪里"，
+天然适合同源 iframe（`sandbox="allow-scripts allow-same-origin"`）。dsh-vrms 正是
+这么做的，并且用 `/page` + `/asset` 两个精确路由托管页面与产物。
+
+## 写死的边界规则
+
+- 地图 iframe **只画不发命令**；命令走 HTTP/SSE，回执走 `reply`。
+- 面板必须是宿主内的 React；React 必须来自宿主（`require('react')`），
+  **插件里不许自带一份 React**，否则 hooks 双实例、context 断链。
+- baseURL 一律可注入，代码里不许出现 `127.0.0.1:8001`。
+- 样式 scoped + 前缀（`.mgis-*`），不抢全局、不覆盖宿主 CSS。
+- 客户端产物是单文件（或官方 tsdown 构建产物）；浏览器解析不了相对 import，
+  别指望"多文件 + 原生 ESM"能直接跑。
+
+## 里程碑与验收
+
+| 阶段 | 内容 | 验收 |
+|---|---|---|
+| M1 | `MapClient` + `RenderSpec`/`Catalog` 的 JSON 序列化 | 前端不再猜字段；同一份 spec 往返 config/query 不丢语义 |
+| M2 | React 壳替换 `webui/index.html`（Leaflet 包一层 `<MapCanvas>`） | baseURL 改一个常量整页照跑；图例/边界/瓦片行为与现页面一致 |
+| M3 | DSH 插件：Host 路由 + Client 面板 + 图层状态契约 | 侧栏面板能加层、改 render、删层；409 冲突自动重试；卸载无残留 style |
+| M4 | 桌面壳（Tauri 优先）：sidecar + 安装包 | 双击即起、端口随机、退出无残留进程；换机器（无 Python）可跑 |
+
+## 已知代价（认了再动手）
+
+- 桌面包体被 GDAL 决定，不因选 Tauri 就变轻；
+- 插件侧没法用 Vite 的常规产物，要么走官方构建，要么像 dsh-vrms 那样"源码多文件 +
+  构建拼成单文件"（它 `console/tools/build-client.mjs` 就是这个用途，带 `--check` 闸）；
+- 两壳并存意味着所有新能力都要问一句"这在 iframe 里成立吗"，答案经常是"不成立，
+  放面板"。

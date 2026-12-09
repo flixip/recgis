@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.venv/
+
+# 运行产物
+run/logs/
+run/demo_preview.png
+
+# GDAL 旁车：.ovr / .aux.xml 都是"算出来的"，不该跟着数据进库
+*.ovr
+*.aux.xml
+
+# 真影像与构建产物不进库（test_data 约 19MB，跑 demo 时本地放就行）
+test_data/
+dist/
+node_modules/

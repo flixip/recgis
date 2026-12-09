@@ -1,0 +1,333 @@
+'''minigis 对外服务：一个路径进，一条瓦片 URL 出；再加上 catalog 的四个动作。
+
+只干 HTTP 与代理这两件事，渲染判断一条都不在这里写：
+
+  GET  /api/quick     用户什么都不填的默认档 —— 借 core.render.RenderHelper.quick_render
+  GET  /api/spec      同上，但返回完整三元组（config / query / 图例）+ render_helper 标记
+  GET  /api/tiles/{z}/{x}/{y}.png   把 RenderSpec 翻成查询串，代理到 ttserver
+  GET  /api/preview   同上，出整幅预览图
+  GET  /api/bounds    栅格四角转 WGS84，给前端 fitBounds 用
+  GET  /              出 webui/index.html
+
+catalog 侧（口径全在 minigis.catalog，这里只翻成 HTTP）：
+
+  GET  /api/catalog           已挂载的目录 + 视图计数
+  GET  /api/catalog/view      资源视图（resources + skipped + counts）
+  POST /api/catalog/mount     接一个物理文件夹
+  POST /api/catalog/unmount   摘掉
+  POST /api/catalog/inspect   入图资格（ready / source / advice）
+  POST /api/catalog/convert   生成概览 / 转 COG（auto 内部优先）
+  POST /api/catalog/delete    删数据集，连带清旁车
+
+响应里的 render_helper 说明这份 spec 是谁选的：
+  "recommend"  服务端按 RenderHelper 的规则替用户选（调用方没给 render）
+  "none"       调用方自己给了 render，服务端一条规则都没参与
+渲染参数只有一个来源：调用方传 `render`（core.render 的 config JSON），
+不传就走 quick_render()。两条线都落到 RenderSpec.to_titiler，没有第三份口径。
+'''
+from __future__ import annotations
+
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, JSONResponse, Response
+from starlette.middleware.cors import CORSMiddleware
+from starlette.requests import Request
+
+from minigis.catalog import Catalog
+from minigis.core import render
+from minigis.core.rasterslv import detect
+
+ROOT = Path(__file__).resolve().parents[2]          # E:\github\minigis
+WEBUI = Path(__file__).resolve().parents[1] / "webui" / "index.html"
+DEMO = Path(os.environ.get("MINIGIS_DEMO") or ROOT / "test_data" / "2019_autumn.cog.tif")
+TITILER = os.environ.get("TITILER_URL", "http://127.0.0.1:8000").rstrip("/")
+
+app = FastAPI(title="minigis gisserver")
+app.add_middleware(
+    CORSMiddleware, allow_origins=["*"], allow_credentials=True,
+    allow_methods=["*"], allow_headers=["*"],
+)
+
+
+@app.exception_handler(render.GeoError)
+def _bad_render(_req: Request, exc: render.GeoError) -> JSONResponse:
+    """契约层拒绝的参数一律 422，别让它变成 500 盖住真正原因。"""
+    return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
+# ------------------------------------------------------------------ 参数装配
+
+@lru_cache(maxsize=16)
+def _auto(path: str) -> render.RenderSpec:
+    """默认档：quick_render 要读一遍最粗 ovr，同一文件在一块画布里会被问几百次，缓存住。"""
+    return render.RenderHelper.quick_render(path)
+
+
+def _spec(path: str, raw: str | None) -> tuple[render.RenderSpec, str]:
+    """-> (spec, render_helper)。render_helper 只有两个值：
+
+    "recommend"  服务端按 RenderHelper 的规则替用户选（没给 render）
+    "none"       调用方自己给了 render，服务端一条规则都没参与
+    """
+    if raw:
+        try:
+            return render.parse_render(json.loads(raw), strict=True), "none"
+        except json.JSONDecodeError as exc:                            # HTTP 边界不相信调用方
+            raise HTTPException(422, f"render 不是合法 JSON：{exc}") from exc
+    return _auto(path), "recommend"
+
+
+def _row(path: str) -> dict[str, Any]:
+    """给 to_titiler 的兜底统计：只有"没给拉伸"的 spec 才用得上。"""
+    import numpy as np
+
+    from minigis.core.primitives import nodata_mask
+    from minigis.core.rasterslv import sample
+
+    meta = detect(path)
+    arr, _ = sample(path, bidx=tuple(range(1, meta.bands_count + 1)))
+    stats: list[dict[str, Any]] = []
+    for index, band in enumerate(arr, 1):
+        values = band[nodata_mask(band, meta.nodata)]
+        if not values.size:
+            continue
+        low, high = (float(v) for v in np.percentile(values, (2, 98)))
+        item: dict[str, Any] = {"band": index, "p2": low, "p98": high}
+        if np.issubdtype(values.dtype, np.integer) and np.unique(values).size <= 512:
+            item["values"] = [int(v) for v in np.unique(values)]
+        stats.append(item)
+    return {"nodata": meta.nodata, "stats": stats}
+
+
+def _titiler_url(path: str, spec: render.RenderSpec, suffix: str) -> str:
+    row = None if spec.base.stretch.spans else _row(path)
+    params = spec.to_titiler(source=path, row=row)
+    return f"{TITILER}{suffix}?" + urllib.parse.urlencode(params)
+
+
+def _fetch(url: str) -> Response:
+    try:
+        with urllib.request.urlopen(url, timeout=60) as resp:
+            return Response(content=resp.read(),
+                            media_type=resp.headers.get_content_type())
+    except urllib.error.HTTPError as exc:
+        body = exc.read()[:400].decode("utf-8", "replace")
+        raise HTTPException(exc.code, f"titiler 返回 {exc.code}：{body}") from exc
+    except urllib.error.URLError as exc:
+        raise HTTPException(502, f"连不上 ttserver（{TITILER}）：{exc.reason}") from exc
+
+
+def _meta(path: str) -> dict[str, Any]:
+    meta = detect(path)
+    return {"bands": meta.bands_count, "dtype": "/".join(meta.dtypes),
+            "shape": list(meta.shape), "epsg": meta.crs, "nodata": meta.nodata,
+            "palette": meta.palette, "ovrs": list(meta.ovrs), "is_cog": meta.is_cog}
+
+
+def _legend(spec: render.RenderSpec) -> dict[str, Any]:
+    try:
+        kind = render.legend_kind(spec)
+    except render.GeoError:
+        return {"kind": "none"}
+    cfg = spec.to_config()
+    keep = ("colormap", "colors", "labels", "breaks", "palette", "rescale")
+    return {"kind": kind, **{k: cfg[k] for k in keep if k in cfg}}
+
+
+# ------------------------------------------------------------------ catalog
+
+CATALOG = Catalog()
+
+
+def _mount_env_roots() -> None:
+    """启动时按 MINIGIS_ROOTS 挂目录（os.pathsep 分隔）；坏路径只警告，不拦启动。"""
+    raw = os.environ.get("MINIGIS_ROOTS", "")
+    for item in (part for part in raw.split(os.pathsep) if part):
+        try:
+            CATALOG.mount(item)
+        except OSError as exc:
+            print(f"[gisserver] 跳过 {item}：{exc}")
+
+
+_mount_env_roots()
+
+
+def _catalog_failure(exc: Exception) -> HTTPException:
+    """catalog 的异常谱系翻成状态码：冲突 409、没有 404、参数 422、其余 500。"""
+    if isinstance(exc, HTTPException):
+        return exc                      # _need_path 这些自己抛的，别被二次包装成 500
+    if isinstance(exc, FileExistsError):
+        return HTTPException(409, str(exc))
+    if isinstance(exc, FileNotFoundError):
+        return HTTPException(404, str(exc))
+    if isinstance(exc, NotADirectoryError):
+        return HTTPException(400, str(exc))
+    if isinstance(exc, KeyError):
+        return HTTPException(404, f"目录未挂载：{exc}")
+    if isinstance(exc, ValueError):
+        return HTTPException(422, str(exc))
+    return HTTPException(500, str(exc))
+
+
+def _need_path(body: dict[str, Any]) -> str:
+    path = body.get("path")
+    if not isinstance(path, str) or not path.strip():
+        raise HTTPException(422, "path 必填（字符串）")
+    return path
+
+
+@app.get("/api/catalog")
+def api_catalog() -> dict[str, Any]:
+    """面板启动先打这一枪：有哪些根、各有多少资源。"""
+    return {"roots": [r.as_posix() for r in CATALOG.roots],
+            "counts": CATALOG.view().counts}
+
+
+@app.get("/api/catalog/view")
+def api_catalog_view(root: str | None = None) -> dict[str, Any]:
+    try:
+        return CATALOG.view(root).to_dict()
+    except Exception as exc:                       # noqa: BLE001 — 统一映射，见 _catalog_failure
+        raise _catalog_failure(exc) from exc
+
+
+@app.post("/api/catalog/mount")
+def api_catalog_mount(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        CATALOG.mount(_need_path(body))
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+    return {"roots": [r.as_posix() for r in CATALOG.roots]}
+
+
+@app.post("/api/catalog/unmount")
+def api_catalog_unmount(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        CATALOG.unmount(_need_path(body))
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+    return {"roots": [r.as_posix() for r in CATALOG.roots]}
+
+
+@app.post("/api/catalog/inspect")
+def api_catalog_inspect(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        return CATALOG.inspect(_need_path(body)).to_dict()
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+
+
+@app.post("/api/catalog/convert")
+def api_catalog_convert(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """生成概览 / 转 COG。可能真要跑几秒（9MB 双线性也就 5s），所以是同步 def，让 FastAPI 丢线程池。"""
+    factors = body.get("factors")
+    if factors is not None:
+        if not isinstance(factors, list) or not all(isinstance(f, int) for f in factors):
+            raise HTTPException(422, "factors 必须是整数数组，如 [2, 4, 8]")
+        factors = tuple(factors)
+    resampling = body.get("resampling")
+    if resampling is not None and not isinstance(resampling, str):
+        raise HTTPException(422, "resampling 必须是字符串")
+    dest = body.get("dest")
+    if dest is not None and not isinstance(dest, str):
+        raise HTTPException(422, "dest 必须是字符串")
+    try:
+        result = CATALOG.convert(_need_path(body), mode=body.get("mode", "auto"),
+                                 factors=factors, resampling=resampling,
+                                 dest=dest, overwrite=bool(body.get("overwrite", False)))
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+    return result.to_dict()
+
+
+@app.post("/api/catalog/delete")
+def api_catalog_delete(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    try:
+        result = CATALOG.delete(_need_path(body),
+                                keep_sidecars=bool(body.get("keep_sidecars", False)))
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+    return result.to_dict()
+
+
+# ------------------------------------------------------------------ 路由
+
+@app.get("/healthz")
+def healthz() -> dict[str, Any]:
+    return {"ok": True, "titiler": TITILER, "demo": str(DEMO),
+            "roots": [r.as_posix() for r in CATALOG.roots]}
+
+
+@app.get("/api/spec")
+def api_spec(path: str | None = None,
+             render_raw: str | None = Query(None, alias="render")) -> dict[str, Any]:
+    path = path or str(DEMO)
+    spec, helper = _spec(path, render_raw)
+    return {"path": path, "render_helper": helper,
+            "config": spec.to_config(), "query": spec.to_query(),
+            "legend": _legend(spec), "meta": _meta(path)}
+
+
+@app.get("/api/quick")
+def api_quick(path: str | None = None) -> dict[str, Any]:
+    return api_spec(path, None)
+
+
+@app.get("/api/url")
+def api_url(path: str | None = None,
+            render_raw: str | None = Query(None, alias="render")) -> dict[str, Any]:
+    path = path or str(DEMO)
+    spec, helper = _spec(path, render_raw)
+    url = _titiler_url(path, spec, "/tiles/WebMercatorQuad/{z}/{x}/{y}.png")
+    return {"render_helper": helper, "titiler_url": url}
+
+
+@app.get("/api/bounds")
+def api_bounds(path: str | None = None) -> dict[str, Any]:
+    import rasterio
+    from rasterio.crs import CRS
+    from rasterio.warp import transform_bounds
+
+    path = path or str(DEMO)
+    with rasterio.open(path) as src:
+        west, south, east, north = transform_bounds(
+            src.crs, CRS.from_epsg(4326), *src.bounds, densify_pts=21)
+    return {"bounds": [[south, west], [north, east]]}
+
+
+@app.get("/api/preview")
+def api_preview(path: str | None = None,
+                render_raw: str | None = Query(None, alias="render")) -> Response:
+    path = path or str(DEMO)
+    spec, _helper = _spec(path, render_raw)
+    return _fetch(_titiler_url(path, spec, "/preview"))
+
+
+@app.get("/api/tiles/{z}/{x}/{y}.png")
+def api_tile(z: int, x: int, y: int,
+             path: str | None = None,
+             render_raw: str | None = Query(None, alias="render")) -> Response:
+    path = path or str(DEMO)
+    spec, _helper = _spec(path, render_raw)
+    suffix = f"/tiles/WebMercatorQuad/{z}/{x}/{y}.png"
+    return _fetch(_titiler_url(path, spec, suffix))
+
+
+@app.get("/")
+def index() -> FileResponse:
+    if not WEBUI.exists():
+        raise HTTPException(500, f"缺前端文件：{WEBUI}")
+    return FileResponse(WEBUI, media_type="text/html")
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", 8001)))

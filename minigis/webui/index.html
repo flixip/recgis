@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>minigis · 快速渲染 demo</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --bg:#12161c; --panel:#1a202a; --line:#2b333f; --ink:#e6ebf2; --dim:#8b98a9; --accent:#4ea1ff; }
+  * { box-sizing:border-box; }
+  body { margin:0; height:100vh; display:grid; grid-template-columns: 1fr 380px; grid-template-rows: 46px 1fr;
+         background:var(--bg); color:var(--ink); font:13px/1.55 "Segoe UI",system-ui,sans-serif; }
+  header { grid-column:1/3; display:flex; align-items:center; gap:16px; padding:0 16px;
+           border-bottom:1px solid var(--line); background:var(--panel); }
+  header b { font-weight:600; letter-spacing:.3px; }
+  .badge { padding:1px 8px; border:1px solid var(--accent); border-radius:10px; color:var(--accent); font-size:12px; }
+  .meta { color:var(--dim); font-size:12px; margin-left:auto; }
+  #map { background:#0c0f13; }
+  aside { border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+  .block { padding:12px 14px; border-bottom:1px solid var(--line); }
+  .block h4 { margin:0 0 8px; font-size:12px; font-weight:600; color:var(--dim); letter-spacing:.5px; text-transform:uppercase; }
+  .legend { display:flex; flex-wrap:wrap; gap:6px; }
+  .sw { display:flex; align-items:center; gap:5px; font-size:11px; color:var(--dim); }
+  .sw i { width:14px; height:14px; border-radius:3px; display:block; }
+  .ramp { height:14px; border-radius:3px; background:linear-gradient(90deg,#2b2b2b,#f5f5f5); }
+  pre { margin:0; padding:12px 14px; overflow:auto; flex:1; min-height:0; font:12px/1.5 ui-monospace,Consolas,monospace;
+        color:#b8c4d4; white-space:pre-wrap; word-break:break-all; }
+  a { color:var(--accent); text-decoration:none; }
+  code { color:#9fd0ff; }
+  #err { color:#ff8080; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <b>minigis</b><span class="badge" id="mode">…</span>
+  <span class="meta" id="meta">正在读最粗概览…</span>
+</header>
+<div id="map"></div>
+<aside>
+  <div class="block"><h4>图例</h4><div class="legend" id="legend">—</div></div>
+  <div class="block"><h4>RenderSpec（render.py 出的 config）</h4>
+    <div style="color:var(--dim)">这份是 <code>RenderHelper.quick_render()</code> 的默认档，
+      <code>render_helper=recommend</code>；要按它出图把这段 JSON 当 <code>render</code>
+      传给 <code>/api/tiles</code> 即可（注意它表达不了"用文件自带色表"）</div></div>
+  <pre id="json">…</pre>
+</aside>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const map = L.map('map', { zoomControl:true, attributionControl:true });
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, opacity:.35 }).addTo(map);
+map.setView([34.6, 113.6], 6);
+
+const $ = id => document.getElementById(id);
+let layer = null;
+
+function drawLegend(legend, cfg) {
+  const box = $('legend'); box.innerHTML = '';
+  if (legend.kind === 'entries') {
+    const colors = legend.colors || {};
+    const keys = Object.keys(colors);
+    if (!keys.length) { box.textContent = '文件自带色表（未逐项展开）'; return; }
+    keys.forEach(k => {
+      const sw = document.createElement('span'); sw.className = 'sw';
+      sw.innerHTML = `<i style="background:${colors[k]}"></i>${k}`;
+      box.appendChild(sw);
+    });
+  } else if (legend.kind === 'ramp') {
+    const bar = document.createElement('div'); bar.className = 'ramp';
+    bar.style.width = '100%';
+    box.appendChild(bar);
+    const t = document.createElement('div');
+    t.className = 'sw';
+    t.textContent = `${legend.colormap || ''} ${cfg.rescale ? '· rescale ' + cfg.rescale : '· 无拉伸'}`;
+    box.appendChild(t);
+  } else if (legend.kind === 'none') {
+    box.textContent = 'RGB 合成，无分类图例';
+  } else {
+    box.textContent = legend.kind;
+  }
+}
+
+async function main() {
+  const t0 = performance.now();
+  const spec = await fetch('/api/quick').then(r => r.json());
+  const dt = (performance.now() - t0).toFixed(0);
+  const cfg = spec.config;
+  $('mode').textContent = cfg.mode || 'rgb';
+  $('meta').textContent = `${spec.meta.shape[1]}×${spec.meta.shape[0]} · ${spec.meta.dtype} · ${spec.meta.bands} 波段 · EPSG:${spec.meta.epsg} · render_helper=${spec.render_helper} · ${dt}ms`;
+  $('json').textContent = JSON.stringify(spec, null, 2);
+  drawLegend(spec.legend, cfg);
+
+  // 只传 path、不把 quick 的 config 回传成 render：
+  // quick 是"用户没填参数"时服务端的决策，序列化再传回会被 parse_render 当成
+  // "用户给了参数"，FilePalette 的语义就丢了（会退成 tab20）。
+  if (layer) layer.remove();
+  layer = L.tileLayer('/api/tiles/{z}/{x}/{y}.png', { maxZoom:20, maxNativeZoom:18, tileSize:256 });
+  layer.addTo(map);
+  const b = await fetch('/api/bounds').then(r => r.json());
+  map.fitBounds(b.bounds);
+}
+main().catch(err => {
+  $('json').innerHTML = `<span id="err">${err}</span>`;
+  $('mode').textContent = 'error';
+});
+</script>
+</body>
+</html>
