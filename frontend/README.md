@@ -37,3 +37,20 @@ another platform" 再 `pnpm approve-builds` 放行即可。
 | `App` | 状态与动作编排 | 不写样式细节 |
 
 样式全部 scoped 在 `.mgis-` 前缀下——以后要嵌进 DSH 侧栏，不能抢宿主全局。
+
+## 主题：只认 `--mgis-*` 变量
+
+`src/styles.css` 顶部是唯一一份 token 表（颜色 / 字号 / 圆角 / 阴影 / 遮罩），组件规则里不写裸色值。
+换主题 = 覆盖变量，不碰规则；变量名带 `--mgis-` 前缀，宿主覆盖也不会撞。通常这么用：
+
+```css
+/* DSH 侧栏里换个主色 */
+.mgis-app { --mgis-accent: #0f9d78; --mgis-accent-hover: #0b8564; --mgis-accent-ring: #34b998; }
+```
+
+几档字号的语义：`--mgis-fs-xs`(10) < `--mgis-fs-sm`(11) < `--mgis-fs`(12) < `--mgis-fs-lg`(13)，
+密度改造（紧凑/宽松）只动这几个值。
+
+**没进 token、也不该进的两处**：图例颜色来自服务端 `spec.legend`（数据语义，不是主题）；
+OSM 底图瓦片的观感由 Leaflet 控制。深色主题还没做——真要加就补一组
+`.mgis-app[data-theme="dark"] { --mgis-bg: …; --mgis-surface: … }`，规则一行都不用改。
