@@ -10,6 +10,10 @@ pnpm -C frontend dev         # 开发服 5173，/api 代理到 127.0.0.1:8001
 pnpm -C frontend build       # tsc --noEmit && vite build → ../minigis/webui/dist
 ```
 
+安装时 pnpm 会拦下 `esbuild` 的 postinstall（v10 默认策略）。本机实测构建不受影响
+（esbuild 的平台二进制是可选依赖，不走脚本）；真遇到 "You installed esbuild for
+another platform" 再 `pnpm approve-builds` 放行即可。
+
 `gisserver` 的 `/` 优先托管 `minigis/webui/dist/index.html`，没有构建产物时回退到旧的
 `minigis/webui/index.html`（单页 demo）。
 
