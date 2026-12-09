@@ -47,6 +47,8 @@ from minigis.core.rasterslv import detect
 
 ROOT = Path(__file__).resolve().parents[2]          # E:\github\minigis
 WEBUI = Path(__file__).resolve().parents[1] / "webui" / "index.html"
+# 新前端（frontend/ 的构建产物）。存在就优先，旧单页留着当兜底。
+DIST = Path(__file__).resolve().parents[1] / "webui" / "dist"
 DEMO = Path(os.environ.get("MINIGIS_DEMO") or ROOT / "test_data" / "2019_autumn.cog.tif")
 TITILER = os.environ.get("TITILER_URL", "http://127.0.0.1:8000").rstrip("/")
 
@@ -132,14 +134,55 @@ def _meta(path: str) -> dict[str, Any]:
             "palette": meta.palette, "ovrs": list(meta.ovrs), "is_cog": meta.is_cog}
 
 
-def _legend(spec: render.RenderSpec) -> dict[str, Any]:
+def _palette_entries(path: str) -> list[dict[str, Any]]:
+    """文件自带色板 -> 图例条目：只报"图上真出现的值"，最多 32 条。
+
+    色板表本身永远是 256 项（rasterio 会补齐），直接摊开会把没用的槽位也画出来；
+    所以用最粗概览抽一遍像元，取实际出现的值。抽样会漏极稀疏的类别，图例按
+    "看到的"给，不按"理论上有的"给。
+    """
+    import numpy as np
+    import rasterio
+
+    from minigis.core.rasterslv import sample
+
+    try:
+        with rasterio.open(path) as src:
+            table = src.colormap(1)
+    except (OSError, ValueError, IndexError):
+        return []
+
+    try:
+        arr, _factor = sample(path, bidx=1)
+        used = {int(value) for value in np.unique(arr)}
+    except (OSError, ValueError):
+        used = set(table)
+
+    entries: list[dict[str, Any]] = []
+    for value in sorted(used):
+        rgba = table.get(value)
+        if rgba is None or (len(rgba) > 3 and rgba[3] == 0):
+            continue
+        entries.append({"value": value, "color": f"#{rgba[0]:02x}{rgba[1]:02x}{rgba[2]:02x}"})
+        if len(entries) >= 32:
+            break
+    return entries
+
+
+def _legend(spec: render.RenderSpec, path: str) -> dict[str, Any]:
     try:
         kind = render.legend_kind(spec)
     except render.GeoError:
         return {"kind": "none"}
     cfg = spec.to_config()
     keep = ("colormap", "colors", "labels", "breaks", "palette", "rescale")
-    return {"kind": kind, **{k: cfg[k] for k in keep if k in cfg}}
+    legend = {"kind": kind, **{k: cfg[k] for k in keep if k in cfg}}
+    if kind == "entries" and "colors" not in cfg:
+        # FilePalette：色板在文件里，config 只有 {mode, bidx}，得从元数据导出
+        entries = _palette_entries(path)
+        if entries:
+            legend["entries"] = entries
+    return legend
 
 
 # ------------------------------------------------------------------ catalog
@@ -273,7 +316,7 @@ def api_spec(path: str | None = None,
     spec, helper = _spec(path, render_raw)
     return {"path": path, "render_helper": helper,
             "config": spec.to_config(), "query": spec.to_query(),
-            "legend": _legend(spec), "meta": _meta(path)}
+            "legend": _legend(spec, path), "meta": _meta(path)}
 
 
 @app.get("/api/quick")
@@ -323,9 +366,23 @@ def api_tile(z: int, x: int, y: int,
 
 @app.get("/")
 def index() -> FileResponse:
-    if not WEBUI.exists():
-        raise HTTPException(500, f"缺前端文件：{WEBUI}")
-    return FileResponse(WEBUI, media_type="text/html")
+    built = DIST / "index.html"
+    if built.exists():
+        return FileResponse(built, media_type="text/html")
+    if WEBUI.exists():
+        return FileResponse(WEBUI, media_type="text/html")
+    raise HTTPException(500, f"缺前端产物：先 `pnpm -C frontend build`（期望 {built}）")
+
+
+@app.get("/assets/{name}")
+def asset(name: str) -> FileResponse:
+    """Vite 产物的静态托管。名字里不许有路径分隔符，杜绝 ../ 穿越。"""
+    if not name or "/" in name or "\\" in name:
+        raise HTTPException(404, "unknown asset")
+    target = DIST / "assets" / name
+    if not target.is_file():
+        raise HTTPException(404, "unknown asset")
+    return FileResponse(target)
 
 
 if __name__ == "__main__":

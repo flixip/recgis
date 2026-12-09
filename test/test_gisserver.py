@@ -89,3 +89,31 @@ def test_missing_path_is_404(root):
 def test_bad_body_is_422():
     assert client.post("/api/catalog/delete", json={}).status_code == 422
     assert client.post("/api/catalog/mount", json={"path": "  "}).status_code == 422
+
+
+def test_index_and_assets():
+    """前端产物存在就托管它；不存在也不许 500（旧单页兜底或明确缺产物）。"""
+    response = client.get("/")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+
+    assert client.get("/assets/nope.js").status_code == 404
+    assert client.get("/assets/..%2F..%2Fetc").status_code in (404, 422)
+
+
+def test_legend_exports_file_palette(make_tif):
+    """FilePalette 的图例颜色在文件里，服务端要导出来，前端不许自己去读 tif。"""
+    palette = {
+        0: (0, 0, 0, 0),        # alpha=0：不给
+        1: (214, 47, 39, 255),
+        2: (26, 152, 80, 255),
+    }
+    grid = [[1 if (row + col) % 2 else 2 for col in range(64)] for row in range(64)]
+    path = make_tif("pal/one.tif", values=[grid], palette=palette)
+    spec = client.get("/api/spec", params={"path": str(path)}).json()
+    assert spec["render_helper"] == "recommend"
+    assert spec["legend"]["kind"] == "entries"
+    assert spec["legend"]["entries"] == [
+        {"value": 1, "color": "#d62f27"},
+        {"value": 2, "color": "#1a9850"},
+    ]

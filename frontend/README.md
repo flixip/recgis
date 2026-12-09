@@ -1,0 +1,34 @@
+# minigis 工作台（frontend）
+
+React + TypeScript + Vite 的前端壳。只管三件事：目录（catalog）、渲染参数（spec）、瓦片（tiles）。
+
+**只用 pnpm**（npm 会被拦；本仓库也统一 pnpm）。
+
+```bash
+pnpm -C frontend install     # 装依赖
+pnpm -C frontend dev         # 开发服 5173，/api 代理到 127.0.0.1:8001
+pnpm -C frontend build       # tsc --noEmit && vite build → ../minigis/webui/dist
+```
+
+`gisserver` 的 `/` 优先托管 `minigis/webui/dist/index.html`，没有构建产物时回退到旧的
+`minigis/webui/index.html`（单页 demo）。
+
+## baseURL 必须可注入
+
+`src/api.ts` 只从两处取地址，代码里不写死端口：
+
+1. `window.__MGIS_BASE__ = 'http://127.0.0.1:<port>'`（桌面壳 / DSH 插件注入）
+2. 构建期 `VITE_MGIS_BASE`
+
+开发期两者都没有，走 Vite 的相对路径代理。
+
+## 组件边界
+
+| 组件 | 职责 | 不做什么 |
+|---|---|---|
+| `MapCanvas` | 一个命令式 Leaflet 实例，按 `layers` 同步 TileLayer | 不认识服务地址、不存业务状态 |
+| `CatalogPanel` | mount → 视图 → 选中 → inspect → 转化/删除 | 不直接拼 HTTP，全部走 `api` |
+| `Legend` | 按 `legend.kind`（ramp/blocks/entries）画 | 不猜渲染语义 |
+| `App` | 状态与动作编排 | 不写样式细节 |
+
+样式全部 scoped 在 `.mgis-` 前缀下——以后要嵌进 DSH 侧栏，不能抢宿主全局。
