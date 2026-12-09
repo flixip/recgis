@@ -14,8 +14,8 @@ pnpm -C frontend build       # tsc --noEmit && vite build → ../minigis/webui/d
 （esbuild 的平台二进制是可选依赖，不走脚本）；真遇到 "You installed esbuild for
 another platform" 再 `pnpm approve-builds` 放行即可。
 
-`gisserver` 的 `/` 优先托管 `minigis/webui/dist/index.html`，没有构建产物时回退到旧的
-`minigis/webui/index.html`（单页 demo）。
+`gisserver` 的 `/` 只托管 `minigis/webui/dist/index.html`——旧单页 `webui/index.html` 已删，
+没有产物就直接 500 报"缺前端产物"，不做任何回退（两份前端会让人分不清看到的是哪个版本）。
 
 ## baseURL 必须可注入
 
@@ -31,7 +31,8 @@ another platform" 再 `pnpm approve-builds` 放行即可。
 | 组件 | 职责 | 不做什么 |
 |---|---|---|
 | `MapCanvas` | 一个命令式 Leaflet 实例，按 `layers` 同步 TileLayer | 不认识服务地址、不存业务状态 |
-| `CatalogPanel` | mount → 视图 → 选中 → inspect → 转化/删除 | 不直接拼 HTTP，全部走 `api` |
+| `FolderPicker` | 服务端目录树（盘符/上一级/子目录）→ 选文件夹 | 不手输路径；不碰 mount |
+| `CatalogPanel` | 选文件夹 → 视图 → 选中 → inspect → 转化/删除 | 不直接拼 HTTP，全部走 `api` |
 | `Legend` | 按 `legend.kind`（ramp/blocks/entries）画 | 不猜渲染语义 |
 | `App` | 状态与动作编排 | 不写样式细节 |
 

@@ -4,7 +4,7 @@
  * 注入方式：`window.__MGIS_BASE__ = 'http://127.0.0.1:端口'`，或构建期 VITE_MGIS_BASE。
  */
 import type {
-  CogStateDto, ConversionDto, Counts, DeletionDto, SpecDto, ViewDto,
+  BrowseDto, CogStateDto, ConversionDto, Counts, DeletionDto, SpecDto, ViewDto,
 } from './types'
 
 const BASE: string =
@@ -45,6 +45,10 @@ const json = (payload: unknown): RequestInit => ({
 export const api = {
   /** 面板启动：已挂载根 + 计数 */
   catalog: () => request<{ roots: string[]; counts: Counts }>('/api/catalog'),
+
+  /** 目录树：path 留空 = 此电脑（盘符/根） */
+  browse: (path?: string | null) =>
+    request<BrowseDto>(`/api/catalog/browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
 
   view: (root?: string) =>
     request<ViewDto>(`/api/catalog/view${root ? `?root=${encodeURIComponent(root)}` : ''}`),

@@ -12,6 +12,7 @@
 catalog 侧（口径全在 minigis.catalog，这里只翻成 HTTP）：
 
   GET  /api/catalog           已挂载的目录 + 视图计数
+  GET  /api/catalog/browse    目录树（给"选文件夹"用：盘符 / 上一级 / 子目录）
   GET  /api/catalog/view      资源视图（resources + skipped + counts）
   POST /api/catalog/mount     接一个物理文件夹
   POST /api/catalog/unmount   摘掉
@@ -29,6 +30,7 @@ from __future__ import annotations
 
 import json
 import os
+import string
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -46,11 +48,16 @@ from minigis.core import render
 from minigis.core.rasterslv import detect
 
 ROOT = Path(__file__).resolve().parents[2]          # E:\github\minigis
-WEBUI = Path(__file__).resolve().parents[1] / "webui" / "index.html"
-# 新前端（frontend/ 的构建产物）。存在就优先，旧单页留着当兜底。
+# 前端产物：frontend/ 用 pnpm build 生成。只认这一份，不再留旧单页兜底——
+# 两份前端会让人分不清"看到的是哪个版本"。
 DIST = Path(__file__).resolve().parents[1] / "webui" / "dist"
 DEMO = Path(os.environ.get("MINIGIS_DEMO") or ROOT / "test_data" / "2019_autumn.cog.tif")
 TITILER = os.environ.get("TITILER_URL", "http://127.0.0.1:8000").rstrip("/")
+
+# 选文件夹时这些目录不列（Linux 的隐藏目录由前导点统一挡掉）
+HIDDEN_DIRS = frozenset({".git", ".svn", ".idea", "__pycache__", "node_modules",
+                         "$recycle.bin", "system volume information"})
+BROWSE_LIMIT = 300
 
 app = FastAPI(title="minigis gisserver")
 app.add_middleware(
@@ -234,6 +241,56 @@ def api_catalog() -> dict[str, Any]:
             "counts": CATALOG.view().counts}
 
 
+@app.get("/api/catalog/browse")
+def api_catalog_browse(path: str | None = None) -> dict[str, Any]:
+    """选文件夹用的目录树。
+
+    没给 path 就是"此电脑"：Windows 列盘符，其它系统列 `/`。
+    给了 path 必须存在且是目录；只列子目录（选文件夹不需要看文件），
+    但会报这个目录里有多少个文件，方便判断"这是不是我要的那层"。
+    """
+    roots = [r.as_posix() for r in CATALOG.roots]
+
+    if not path:
+        if os.name == "nt":
+            entries = [{"name": f"{ch}:", "path": f"{ch}:/", "type": "dir", "mounted": False}
+                       for ch in string.ascii_uppercase if Path(f"{ch}:\\").exists()]
+        else:
+            entries = [{"name": "/", "path": "/", "type": "dir", "mounted": False}]
+        return {"path": None, "parent": None, "entries": entries, "roots": roots,
+                "files": 0, "truncated": False}
+
+    target = Path(path).expanduser()
+    if not target.exists():
+        raise HTTPException(404, f"目录不存在：{target}")
+    if not target.is_dir():
+        raise HTTPException(400, f"不是目录：{target}")
+
+    entries: list[dict[str, Any]] = []
+    files = 0
+    truncated = False
+    try:
+        for child in sorted(target.iterdir(), key=lambda item: item.name.lower()):
+            if child.is_dir():
+                if child.name.startswith(".") or child.name.lower() in HIDDEN_DIRS:
+                    continue
+                if len(entries) >= BROWSE_LIMIT:
+                    truncated = True
+                    continue
+                entries.append({"name": child.name, "path": child.as_posix(),
+                                "type": "dir", "mounted": child.as_posix() in roots})
+            elif child.is_file():
+                files += 1
+    except PermissionError as exc:
+        raise HTTPException(403, f"没有权限读这个目录：{target}（{exc.strerror}）") from exc
+
+    parent = target.parent.as_posix()
+    if parent == target.as_posix():
+        parent = None
+    return {"path": target.as_posix(), "parent": parent, "entries": entries,
+            "roots": roots, "files": files, "truncated": truncated}
+
+
 @app.get("/api/catalog/view")
 def api_catalog_view(root: str | None = None) -> dict[str, Any]:
     try:
@@ -367,11 +424,9 @@ def api_tile(z: int, x: int, y: int,
 @app.get("/")
 def index() -> FileResponse:
     built = DIST / "index.html"
-    if built.exists():
-        return FileResponse(built, media_type="text/html")
-    if WEBUI.exists():
-        return FileResponse(WEBUI, media_type="text/html")
-    raise HTTPException(500, f"缺前端产物：先 `pnpm -C frontend build`（期望 {built}）")
+    if not built.exists():
+        raise HTTPException(500, f"缺前端产物：先 `pnpm -C frontend build`（期望 {built}）")
+    return FileResponse(built, media_type="text/html")
 
 
 @app.get("/assets/{name}")

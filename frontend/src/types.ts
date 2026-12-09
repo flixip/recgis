@@ -107,3 +107,20 @@ export interface Layer {
   spec: SpecDto
   visible: boolean
 }
+
+/** GET /api/catalog/browse 的返回：选文件夹用的目录树 */
+export interface BrowseEntry {
+  name: string
+  path: string
+  type: 'dir'
+  mounted: boolean
+}
+
+export interface BrowseDto {
+  path: string | null
+  parent: string | null
+  entries: BrowseEntry[]
+  roots: string[]
+  files: number
+  truncated: boolean
+}

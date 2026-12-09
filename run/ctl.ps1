@@ -27,7 +27,7 @@ $Services = @(
     [pscustomobject]@{ name = 'tiles'; module = 'minigis.services.ttserver:app';
                        port = 8000; health = '/healthz'; note = 'titiler 动态切片' },
     [pscustomobject]@{ name = 'gis';   module = 'minigis.services.gisserver:app';
-                       port = 8001; health = '/healthz'; note = 'demo 地图服务 + webui' }
+                       port = 8001; health = '/healthz'; note = 'GIS 服务（catalog + 渲染 + 瓦片代理，托管 webui/dist）' }
 )
 
 $Root   = Split-Path -Parent $PSScriptRoot      # E:\github\minigis

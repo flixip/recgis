@@ -117,3 +117,43 @@ def test_legend_exports_file_palette(make_tif):
         {"value": 1, "color": "#d62f27"},
         {"value": 2, "color": "#1a9850"},
     ]
+
+
+def test_browse_root_lists_drives_or_slash():
+    listing = client.get("/api/catalog/browse").json()
+    assert listing["path"] is None and listing["parent"] is None
+    assert listing["entries"], "根至少要给一个可进的入口"
+    assert {e["type"] for e in listing["entries"]} == {"dir"}
+
+
+def test_browse_lists_subdirs_and_parent(root):
+    top = client.get("/api/catalog/browse", params={"path": str(root)}).json()
+    assert top["path"] == root.as_posix()
+    assert top["parent"] == root.parent.as_posix()
+    assert [e["name"] for e in top["entries"]] == ["cat"]
+
+    inside = client.get("/api/catalog/browse", params={"path": str(root / "cat")}).json()
+    assert inside["path"] == (root / "cat").as_posix()
+    assert inside["parent"] == root.as_posix()
+    assert [e["name"] for e in inside["entries"]] == ["sub"]
+    assert inside["files"] == 3                     # a.tif / big.tif / notes.txt
+    assert root.resolve().as_posix() in inside["roots"]
+    assert inside["truncated"] is False
+
+
+def test_browse_flags_mounted_root(root):
+    listing = client.get("/api/catalog/browse", params={"path": str(root / "cat")}).json()
+    assert all(e["mounted"] is False for e in listing["entries"])   # 子目录没被挂载过
+    assert root.resolve().as_posix() in listing["roots"]
+
+
+def test_browse_missing_dir_is_404(tmp_path):
+    response = client.get("/api/catalog/browse", params={"path": str(tmp_path / "nope")})
+    assert response.status_code == 404
+
+
+def test_browse_file_is_400(tmp_path):
+    target = tmp_path / "one.txt"
+    target.write_text("x", encoding="utf-8")
+    response = client.get("/api/catalog/browse", params={"path": str(target)})
+    assert response.status_code == 400

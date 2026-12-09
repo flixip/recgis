@@ -1,4 +1,4 @@
-/** 目录面板：mount → 视图 → 选中 → 查资格 → 转化/删除 → 加入地图。 */
+/** 目录面板：选文件夹 → 视图 → 选中 → 查资格 → 转化/删除 → 加入地图。 */
 import { useState } from 'react'
 import type { CogStateDto, ResourceDto, ViewDto } from '../types'
 
@@ -22,7 +22,7 @@ interface Props {
   selected: ResourceDto | null
   state: CogStateDto | null
   busy: string | null
-  onMount: (path: string) => void
+  onBrowse: () => void
   onUnmount: (path: string) => void
   onSelect: (resource: ResourceDto) => void
   onAdd: (resource: ResourceDto) => void
@@ -38,28 +38,16 @@ function human(bytes: number): string {
 
 export function CatalogPanel(props: Props) {
   const { view, roots, selected, state, busy } = props
-  const [draft, setDraft] = useState('')
   const [showSkipped, setShowSkipped] = useState(false)
-
-  const connect = () => {
-    const path = draft.trim()
-    if (path) props.onMount(path)
-  }
 
   return (
     <aside className="mgis-panel">
       <section className="mgis-card">
-        <div className="mgis-card-title">连接文件夹</div>
+        <div className="mgis-card-title">文件夹</div>
         <div className="mgis-mount-row">
-          <input
-            className="mgis-input"
-            value={draft}
-            placeholder="E:\data\影像 或 /data/tifs"
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => { if (event.key === 'Enter') connect() }}
-          />
-          <button className="mgis-btn mgis-btn-primary" onClick={connect} disabled={busy === 'mount'}>
-            连接
+          <button className="mgis-btn mgis-btn-primary mgis-btn-wide"
+                  onClick={props.onBrowse}>
+            连接文件夹…
           </button>
         </div>
         {roots.length > 0 && (

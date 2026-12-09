@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from './api'
 import { MapCanvas } from './components/MapCanvas'
 import { CatalogPanel } from './components/CatalogPanel'
+import { FolderPicker } from './components/FolderPicker'
 import { Legend } from './components/Legend'
 import type { CogStateDto, Layer, ResourceDto, ViewDto } from './types'
 
@@ -16,6 +17,7 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice>(null)
   const [fit, setFit] = useState<{ path: string; key: number } | null>(null)
+  const [picking, setPicking] = useState(false)
 
   const refresh = async () => {
     const next = await api.view()
@@ -49,6 +51,11 @@ export function App() {
     await refresh()
     setNotice({ kind: 'ok', text: `已连接 ${path}` })
   })
+
+  const onPick = (path: string) => {
+    setPicking(false)
+    onMount(path)
+  }
 
   const onUnmount = (path: string) => run('unmount', async () => {
     await api.unmount(path)
@@ -135,7 +142,7 @@ export function App() {
           selected={selected}
           state={state}
           busy={busy}
-          onMount={onMount}
+          onBrowse={() => setPicking(true)}
           onUnmount={onUnmount}
           onSelect={onSelect}
           onAdd={onAdd}
@@ -184,6 +191,10 @@ export function App() {
           )}
         </div>
       </main>
+
+      {picking && (
+        <FolderPicker roots={roots} onClose={() => setPicking(false)} onPick={onPick} />
+      )}
     </div>
   )
 }
