@@ -7,7 +7,7 @@
   GET  /api/tiles/{z}/{x}/{y}.png   把 RenderSpec 翻成查询串，代理到 ttserver
   GET  /api/preview   同上，出整幅预览图
   GET  /api/bounds    栅格四角转 WGS84，给前端 fitBounds 用
-  GET  /              出 webui/index.html
+  GET  /              出 webui/dist 的首页（构建产物，缺了直接报错）
 
 catalog 侧（口径全在 minigis.catalog，这里只翻成 HTTP）：
 
@@ -185,7 +185,8 @@ def _legend(spec: render.RenderSpec, path: str) -> dict[str, Any]:
     keep = ("colormap", "colors", "labels", "breaks", "palette", "rescale")
     legend = {"kind": kind, **{k: cfg[k] for k in keep if k in cfg}}
     if kind == "entries" and "colors" not in cfg:
-        # FilePalette：色板在文件里，config 只有 {mode, bidx}，得从元数据导出
+        # FilePalette（config 带 use_file_palette，但没有 colors）：色板在文件里，
+        # 图例得从元数据导出，前端不许自己去读 tif。
         entries = _palette_entries(path)
         if entries:
             legend["entries"] = entries

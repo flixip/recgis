@@ -1,7 +1,7 @@
 """渲染契约：一份定义，三种投影。
 
     输入（宽松、可判）            规范态（严格、非法组合不存在）        下游（参数包）
-    RenderInput(9 键)   --parse-->   RenderSpec(4 态联合)   --方法-->  config / query / titiler
+    RenderInput(10 键)   --parse-->   RenderSpec(4 态联合)   --方法-->  config / query / titiler
 
 三条硬规矩：
   1. 按 mode 分派，不靠"色表长什么样"猜意图；
@@ -377,6 +377,10 @@ class UniqueRender(Render):
                 out["labels"] = labels
         elif isinstance(self.paint, RampPaint):
             out["colormap"] = self.paint.name
+        else:
+            # FilePalette 的参数就是"一条都不传"，光靠 mode/bidx 回读会被当成
+            # "没给颜色"→ 兜 tab20，文件色表就悄悄丢了。这个键只做存档，不进 query。
+            out["use_file_palette"] = True
         return out
 
     def to_query(self) -> dict[str, str]:
@@ -438,7 +442,7 @@ class ClassesRender(Render):
 type RenderSpec = RgbRender | ContinuousRender | UniqueRender | ClassesRender
 
 
-# ============================================================ 入口（9 键闭集）
+# ============================================================ 入口（10 键闭集）
 # legend 不在闭集里：图例是渲染的投影（见 legend_kind），它不会反过来改渲染参数。
 
 class RenderInput(TypedDict, total=False):
@@ -452,12 +456,13 @@ class RenderInput(TypedDict, total=False):
     breaks: list[float]
     palette: list[str]                          # 仅 query 形状（类比的 colors）
     ticks: list[float]
+    use_file_palette: bool                      # unique 专用：颜色取自源文件色表
 
 
 MODE_KEYS: Final[dict[Mode, frozenset[str]]] = {
     "rgb":        frozenset({"mode", "bidx", "rescale"}),
     "continuous": frozenset({"mode", "bidx", "rescale", "colormap", "ticks"}),
-    "unique":     frozenset({"mode", "bidx", "colors", "labels"}),
+    "unique":     frozenset({"mode", "bidx", "colors", "labels", "colormap", "use_file_palette"}),
     "classes":    frozenset({"mode", "bidx", "rescale", "breaks", "colors", "labels"}),
 }
 CONFIG_KEYS: Final[frozenset[str]] = frozenset(RenderInput.__annotations__) - {"palette"}
@@ -566,7 +571,11 @@ def parse_render(raw: Any, *, shape: Literal["config", "query"] = "config",
         colors = data.get("colors")
         entries: tuple[UniqueEntry, ...] = ()
         paint: Paint | None = None
-        if isinstance(colors, dict):
+        if data.get("use_file_palette"):
+            if colors or data.get("colormap"):
+                raise GeoError("use_file_palette 与 colors/colormap 只能二选一")
+            paint = FilePalette()
+        elif isinstance(colors, dict):
             Rule.limit(colors, MAX_UNIQUE, "唯一值")
             entries = tuple(
                 UniqueEntry(value=int(k), color=Hex(hex_color(v)),

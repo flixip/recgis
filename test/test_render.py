@@ -169,6 +169,24 @@ class TestUnique:
         assert spec.to_query() == {"bidx": "1", "mode": "unique"}
         assert "colormap" not in dict(spec.to_titiler(source="/x.tif", row={}))
 
+    def test_file_palette_survives_config_roundtrip(self):
+        """FilePalette 一条参数都不传，所以必须有个存档键，否则回读会兜成 tab20。"""
+        spec = R.UniqueRender(base=R.RenderBase(bands=(1,)), paint=R.FilePalette())
+        config = spec.to_config()
+        assert config["use_file_palette"] is True
+        back = R.parse_render(config)
+        assert isinstance(back.paint, R.FilePalette) and back == spec
+
+    def test_file_palette_is_config_only(self):
+        assert "use_file_palette" not in R.QUERY_KEYS
+        with pytest.raises(R.GeoError, match="不认识的渲染字段"):
+            R.parse_render({"mode": "unique", "use_file_palette": True}, shape="query")
+
+    def test_file_palette_conflicts_with_colors(self):
+        for extra in ({"colors": {"1": "#ffffff"}}, {"colormap": "tab20"}):
+            with pytest.raises(R.GeoError, match="只能二选一"):
+                R.parse_render({"mode": "unique", "use_file_palette": True, **extra})
+
     def test_entries_beat_paint_in_config(self):
         spec = R.parse_render({"mode": "unique",
                                "colors": {"1": "#e41a1c", "2": "#377eb8"}})
@@ -218,6 +236,8 @@ class TestProjections:
         {"mode": "continuous", "bidx": [1], "colormap": "gray", "ticks": [0, 0.5, 1]},
         {"mode": "unique", "bidx": [1], "colors": {"1": "#e41a1c", "2": "#377eb8"},
          "labels": {"1": "水", "2": "林"}},
+        {"mode": "unique", "bidx": [1], "use_file_palette": True},
+        {"mode": "unique", "bidx": [1], "colormap": "viridis"},
         {"mode": "classes", "bidx": [1], "breaks": [0, 20, 50, 100],
          "colors": ["#2c7bb6", "#abd9e9", "#fdae61"], "labels": ["低", "中", "高"]},
     ])
