@@ -66,39 +66,70 @@ def main() -> int:
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         page.goto(BASE + "/", wait_until="networkidle")
 
-        # 0. 属性面板：栅格看结构/统计/取值分布，矢量看几何构成/属性表
+        # 0. 详情浮层：栅格只有 General 一页，矢量多一页属性表
+        modal = page.locator(".mgis-modal")
         page.locator(".mgis-item", has_text="2019_autumn.tif").first.click()
-        page.wait_for_selector(".mgis-stats tbody tr")
-        rows = page.locator(".mgis-stats tbody tr").count()
+        modal.wait_for(state="visible")
+        page.wait_for_selector(".mgis-modal .mgis-stats tbody tr")
+
+        check("点一行弹出详情浮层", modal.count() == 1)
+        check("栅格只有一个页签（没有属性表）",
+              page.get_by_role("tab").count() == 1)
+        check("页签叫 General",
+              page.get_by_role("tab").first.inner_text().strip() == "General")
+        rows = modal.locator(".mgis-stats tbody tr").count()
         check("栅格统计一行一波段", rows == 1, str(rows))
-        kv = page.locator(".mgis-kv").inner_text()
+        kv = modal.locator(".mgis-kv").inner_text()
         check("基本信息给尺寸与坐标系",
               "14792 × 10799" in kv and "EPSG:32650" in kv, kv[:60].replace("\n", " "))
-        check("取值分布十类", page.locator(".mgis-class").count() == 10)
-        stats_head = page.locator(".mgis-sec-head").filter(has_text="统计").inner_text()
+        check("取值分布十类", modal.locator(".mgis-class").count() == 10)
+        stats_head = modal.locator(".mgis-sec-head").filter(has_text="统计").inner_text()
         check("抽样口径写在界面上", "1/21" in stats_head, stats_head)
-        check("栅格没有属性表", page.locator(".mgis-table").count() == 0)
+        check("侧栏不再被属性卡占住", page.locator(".mgis-panel .mgis-sec").count() == 0)
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "info-01-raster.png"))
 
+        page.keyboard.press("Escape")
+        modal.wait_for(state="detached")
+        check("Esc 关掉浮层", page.locator(".mgis-modal").count() == 0)
+
         page.locator(".mgis-item", has_text="河南省.geojson").first.click()
-        page.wait_for_selector(".mgis-table tbody tr")
-        badges = page.locator(".mgis-badges").inner_text()
-        check("矢量给要素数", "18 个要素" in badges, badges.replace("\n", " "))
-        geom = page.locator(".mgis-geom").inner_text()
-        check("几何构成是 18 个面", "18" in geom and "面" in geom, geom.replace("\n", " "))
-        check("属性表 18 行", page.locator(".mgis-table tbody tr").count() == 18)
-        first_row = page.locator(".mgis-table tbody tr").first.inner_text()
+        modal.wait_for(state="visible")
+        page.get_by_role("tab", name="属性表").wait_for()
+        check("矢量有两个页签", page.get_by_role("tab").count() == 2)
+        page.get_by_role("tab", name="属性表").click()
+        page.wait_for_selector(".mgis-modal .mgis-table tbody tr")
+        check("属性表 18 行", modal.locator(".mgis-table tbody tr").count() == 18)
+        first_row = modal.locator(".mgis-table tbody tr").first.inner_text()
         check("属性表首行是郑州", "郑州市" in first_row, first_row.replace("\n", " "))
         check("单页时下一页禁用",
-              page.get_by_role("button", name="下一页").is_disabled())
+              modal.get_by_role("button", name="下一页").is_disabled())
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "info-02-vector.png"))
+
+        page.get_by_role("tab", name="General").click()
+        badges = modal.locator(".mgis-badges").inner_text()
+        check("矢量给要素数", "18 个要素" in badges, badges.replace("\n", " "))
+        geom = modal.locator(".mgis-geom").inner_text()
+        check("几何构成是 18 个面", "18" in geom and "面" in geom, geom.replace("\n", " "))
+        check("字段列成小块", modal.locator(".mgis-field-chip").count() == 6)
+
+        # 换一个文件，页签回到 General（不继承上一份的页签位置）
+        page.get_by_role("tab", name="属性表").click()
+        page.keyboard.press("Escape")
+        page.locator(".mgis-modal").wait_for(state="detached")
+        page.locator(".mgis-item", has_text="2019_autumn.tif").first.click()
+        page.wait_for_selector(".mgis-modal .mgis-stats tbody tr")
+        check("换文件后回到 General",
+              page.get_by_role("tab", name="General").get_attribute("aria-selected") == "true")
+        page.keyboard.press("Escape")
+        page.locator(".mgis-modal").wait_for(state="detached")
 
         # 1. 先加矢量（河南省.geojson），再加栅格（2019_autumn.tif）
         page.locator(".mgis-item", has_text="河南省.geojson").first.click()
         page.get_by_role("button", name="加入地图").click()
         page.wait_for_timeout(800)
+        check("加入地图后浮层自动关掉", page.locator(".mgis-modal").count() == 0)
         page.locator(".mgis-item", has_text="2019_autumn.tif").first.click()
         page.get_by_role("button", name="加入地图").click()
         page.wait_for_timeout(2500)

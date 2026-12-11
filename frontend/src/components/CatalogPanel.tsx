@@ -1,13 +1,10 @@
-/** 目录面板：选文件夹 → 视图 → 选中 → 属性面板（ResourceInfo）/ 加入地图。
+/** 目录面板：选文件夹 → 视图 → 列表。
  *
- * 这里只管"有哪些文件、选哪个"；选中之后的属性、统计、属性表全在
- * ResourceInfo 里，两个组件各自对着一个后端能力，不互相知道细节。
+ * 这里只管"有哪些文件、点哪个"。属性详情是一个浮层（InfoDialog），
+ * 不占侧栏；行上的 ＋ 是"看准了直接加图"的快捷路径，不用先开详情。
  */
 import { useState } from 'react'
-import { ResourceInfo } from './ResourceInfo'
-import type {
-  CogStateDto, RasterInfoDto, ResourceDto, TableDto, VectorInfoDto, ViewDto,
-} from '../types'
+import type { ResourceDto, ViewDto } from '../types'
 
 const REASON_TEXT: Record<string, string> = {
   hidden: '隐藏文件',
@@ -21,20 +18,12 @@ interface Props {
   view: ViewDto | null
   roots: string[]
   selected: ResourceDto | null
-  state: CogStateDto | null
-  raster: RasterInfoDto | null
-  vector: VectorInfoDto | null
-  table: TableDto | null
-  tableBusy: boolean
-  loading: boolean
+  inspecting: boolean
   busy: string | null
   onBrowse: () => void
   onUnmount: (path: string) => void
   onSelect: (resource: ResourceDto) => void
   onAdd: (resource: ResourceDto) => void
-  onConvert: (mode: 'auto' | 'external' | 'internal' | 'cog') => void
-  onDelete: (resource: ResourceDto) => void
-  onPage: (offset: number) => void
 }
 
 function human(bytes: number): string {
@@ -44,7 +33,7 @@ function human(bytes: number): string {
 }
 
 export function CatalogPanel(props: Props) {
-  const { view, roots, selected, raster, vector, table, tableBusy, loading, busy } = props
+  const { view, roots, selected, inspecting, busy } = props
   const [showSkipped, setShowSkipped] = useState(false)
 
   return (
@@ -94,35 +83,31 @@ export function CatalogPanel(props: Props) {
           <ul className="mgis-list">
             {view.resources.map((resource) => (
               <li key={resource.path}
+                  title={`${resource.path}\n点击查看属性`}
                   className={`mgis-item${selected?.path === resource.path ? ' is-active' : ''}`}
                   onClick={() => props.onSelect(resource)}>
                 <span className={`mgis-kind mgis-kind--${resource.kind}`} />
-                <span className="mgis-item-name" title={resource.path}>{resource.name}</span>
+                <span className="mgis-item-name">{resource.name}</span>
                 {'has_external_overview' in resource && resource.has_external_overview && (
                   <span className="mgis-tag">.ovr</span>
                 )}
-                <span className="mgis-item-size">{human(resource.size)}</span>
+                <span className="mgis-item-ops">
+                  <button className="mgis-icon-btn"
+                          title="加入地图"
+                          aria-label={`加图：${resource.name}`}
+                          disabled={busy === 'add'}
+                          onClick={(event) => { event.stopPropagation(); props.onAdd(resource) }}>
+                    ＋
+                  </button>
+                </span>
+                <span className="mgis-item-size">
+                  {inspecting && selected?.path === resource.path ? '…' : human(resource.size)}
+                </span>
               </li>
             ))}
           </ul>
+          <div className="mgis-note">点一行看属性；行尾 ＋ 直接加到地图</div>
         </section>
-      )}
-
-      {selected && (
-        <ResourceInfo
-          resource={selected}
-          raster={raster}
-          vector={vector}
-          table={table}
-          tableBusy={tableBusy}
-          state={props.state}
-          loading={loading}
-          busy={busy}
-          onAdd={() => props.onAdd(selected)}
-          onConvert={props.onConvert}
-          onDelete={() => props.onDelete(selected)}
-          onPage={props.onPage}
-        />
       )}
     </aside>
   )

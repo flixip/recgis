@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import type { BrowseDto } from '../types'
+import { Modal } from './Modal'
 
 interface Props {
   roots: string[]
@@ -33,22 +34,31 @@ export function FolderPicker({ roots, onClose, onPick }: Props) {
 
   useEffect(() => {
     load(null)
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
   }, [])
 
   const current = listing?.path ?? null
   const mounted = current !== null && roots.includes(current.replace(/\\/g, '/'))
 
   return (
-    <div className="mgis-modal-mask" onClick={onClose}>
-      <div className="mgis-modal" onClick={(event) => event.stopPropagation()}>
-        <div className="mgis-modal-head">
-          <span>选择文件夹</span>
-          <button className="mgis-modal-x" onClick={onClose}>×</button>
-        </div>
-
+    <Modal
+      title="选择文件夹"
+      width={560}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="mgis-muted">
+            {listing && current ? `${listing.files} 个文件` : ''}
+          </span>
+          <span className="mgis-spacer" />
+          <button className="mgis-btn" onClick={onClose}>取消</button>
+          <button className="mgis-btn mgis-btn-primary" disabled={!current || busy || mounted}
+                  onClick={() => current && onPick(current)}>
+            {mounted ? '已连接' : '连接此文件夹'}
+          </button>
+        </>
+      }
+    >
+      <div className="mgis-modal-body">
         <div className="mgis-crumbs">
           <button className="mgis-btn mgis-btn-sm" disabled={!listing?.parent}
                   onClick={() => load(listing?.parent ?? null)}>
@@ -76,19 +86,7 @@ export function FolderPicker({ roots, onClose, onPick }: Props) {
           )}
           {listing?.truncated && <li className="mgis-tree-empty">目录太多，只列了前 300 个</li>}
         </ul>
-
-        <div className="mgis-modal-foot">
-          <span className="mgis-muted">
-            {listing && current ? `${listing.files} 个文件` : ''}
-          </span>
-          <span className="mgis-spacer" />
-          <button className="mgis-btn" onClick={onClose}>取消</button>
-          <button className="mgis-btn mgis-btn-primary" disabled={!current || busy || mounted}
-                  onClick={() => current && onPick(current)}>
-            {mounted ? '已连接' : '连接此文件夹'}
-          </button>
-        </div>
       </div>
-    </div>
+    </Modal>
   )
 }

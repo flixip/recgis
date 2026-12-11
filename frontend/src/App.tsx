@@ -5,6 +5,7 @@ import { CatalogPanel } from './components/CatalogPanel'
 import { FolderPicker } from './components/FolderPicker'
 import { LayerPanel } from './components/LayerPanel'
 import { Legend } from './components/Legend'
+import { InfoDialog } from './components/info/InfoDialog'
 import type {
   CogStateDto, Layer, RasterInfoDto, ResourceDto, TableDto, VectorInfoDto, ViewDto,
 } from './types'
@@ -30,6 +31,7 @@ export function App() {
   const [roots, setRoots] = useState<string[]>([])
   const [view, setView] = useState<ViewDto | null>(null)
   const [selected, setSelected] = useState<ResourceDto | null>(null)
+  const [infoOpen, setInfoOpen] = useState(false)
   const [state, setState] = useState<CogStateDto | null>(null)
   const [rasterInfo, setRasterInfo] = useState<RasterInfoDto | null>(null)
   const [vectorInfo, setVectorInfo] = useState<VectorInfoDto | null>(null)
@@ -85,24 +87,30 @@ export function App() {
     await refresh()
   })
 
-  const onSelect = (resource: ResourceDto) => run('inspect', async () => {
-    setSelected(resource)
-    setState(null)
-    setRasterInfo(null)
-    setVectorInfo(null)
-    setTable(null)
-    if (resource.kind === 'vector') {
-      const info = await api.vectorInfo(resource.path)
-      setVectorInfo(info)
-      setTable(await api.vectorTable(resource.path, info.layer, 0, TABLE_LIMIT))
-      return
-    }
-    const [cog, info] = await Promise.all([
-      api.inspect(resource.path), api.rasterInfo(resource.path),
-    ])
-    setState(cog)
-    setRasterInfo(info)
-  })
+  /** 点一行 = 打开详情浮层；数据没回来时浮层自己显示"读取属性…" */
+  const onSelect = (resource: ResourceDto) => {
+    setInfoOpen(true)
+    void run('inspect', async () => {
+      setSelected(resource)
+      setState(null)
+      setRasterInfo(null)
+      setVectorInfo(null)
+      setTable(null)
+      if (resource.kind === 'vector') {
+        const info = await api.vectorInfo(resource.path)
+        setVectorInfo(info)
+        setTable(await api.vectorTable(resource.path, info.layer, 0, TABLE_LIMIT))
+        return
+      }
+      const [cog, info] = await Promise.all([
+        api.inspect(resource.path), api.rasterInfo(resource.path),
+      ])
+      setState(cog)
+      setRasterInfo(info)
+    })
+  }
+
+  const closeInfo = () => setInfoOpen(false)
 
   /** 属性表翻页：只换表，不动选中态，失败也不清空当前页 */
   const onTablePage = async (offset: number) => {
@@ -149,6 +157,7 @@ export function App() {
         spec: null, feature: dto.features.geojson, url: null, color: LAYER_COLORS[0],
       })
       setFit({ id: resource.path, key: Date.now() })
+      setInfoOpen(false)
       const { returned, truncated } = dto.features
       setNotice({
         kind: 'ok',
@@ -166,6 +175,7 @@ export function App() {
       spec, feature: null, url: null, color: LAYER_COLORS[0],
     })
     setFit({ id: resource.path, key: Date.now() })
+    setInfoOpen(false)
     setNotice({
       kind: 'ok',
       text: spec.render_helper === 'recommend'
@@ -242,6 +252,7 @@ export function App() {
       setLayers((current) => current.filter((layer) => layer.path !== resource.path))
       setActiveId((current) => (current === resource.path ? null : current))
       setSelected(null)
+      setInfoOpen(false)
       setState(null)
       setRasterInfo(null)
       setVectorInfo(null)
@@ -277,20 +288,12 @@ export function App() {
           view={view}
           roots={roots}
           selected={selected}
-          state={state}
-          raster={rasterInfo}
-          vector={vectorInfo}
-          table={table}
-          tableBusy={tableBusy}
-          loading={busy === 'inspect'}
+          inspecting={busy === 'inspect'}
           busy={busy}
           onBrowse={() => setPicking(true)}
           onUnmount={onUnmount}
           onSelect={onSelect}
           onAdd={onAdd}
-          onConvert={onConvert}
-          onDelete={onDelete}
-          onPage={onTablePage}
         />
 
         <div className="mgis-stage">
@@ -347,6 +350,24 @@ export function App() {
 
       {picking && (
         <FolderPicker roots={roots} onClose={() => setPicking(false)} onPick={onPick} />
+      )}
+
+      {infoOpen && selected && (
+        <InfoDialog
+          resource={selected}
+          raster={rasterInfo}
+          vector={vectorInfo}
+          table={table}
+          tableBusy={tableBusy}
+          state={state}
+          loading={busy === 'inspect'}
+          busy={busy}
+          onClose={closeInfo}
+          onAdd={() => onAdd(selected)}
+          onConvert={onConvert}
+          onDelete={() => onDelete(selected)}
+          onPage={onTablePage}
+        />
       )}
     </div>
   )
