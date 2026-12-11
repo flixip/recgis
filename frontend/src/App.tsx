@@ -6,6 +6,7 @@ import { FolderPicker } from './components/FolderPicker'
 import { LayerPanel } from './components/LayerPanel'
 import { Legend } from './components/Legend'
 import { InfoDialog } from './components/info/InfoDialog'
+import { ServiceDialog } from './components/info/ServiceDialog'
 import type {
   CogStateDto, Layer, RasterInfoDto, ResourceDto, ServiceDto, TableDto, VectorInfoDto,
   ViewDto,
@@ -45,6 +46,8 @@ export function App() {
   const [notice, setNotice] = useState<Notice>(null)
   const [fit, setFit] = useState<{ id: string; key: number } | null>(null)
   const [picking, setPicking] = useState(false)
+  const [baseVisible, setBaseVisible] = useState(true)
+  const [serviceOpen, setServiceOpen] = useState<ServiceDto | null>(null)
 
   const refresh = async () => {
     const next = await api.view()
@@ -231,6 +234,21 @@ export function App() {
     })
   }
 
+  /** 服务详情里改完渲染：服务表换成新对象，已在图上的那层换瓦片与图例 */
+  const onServiceSaved = async (updated: ServiceDto) => {
+    setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+    setServiceOpen(updated)
+    if (!layers.some((layer) => layer.id === updated.id)) return
+    try {
+      const spec = updated.source === 'external' ? null : await api.serviceSpec(updated.id)
+      setLayers((current) => current.map((layer) => (layer.id === updated.id
+        ? { ...layer, service: updated, tiles: tilesOf(updated), spec: spec ?? layer.spec }
+        : layer)))
+    } catch (error) {
+      setNotice({ kind: 'error', text: (error as Error).message })
+    }
+  }
+
   const onToggle = (id: string) => setLayers((current) =>
     current.map((item) => (item.id === id ? { ...item, visible: !item.visible } : item)))
 
@@ -342,17 +360,20 @@ export function App() {
           selected={selected}
           inspecting={busy === 'inspect'}
           busy={busy}
+          baseVisible={baseVisible}
           onBrowse={() => setPicking(true)}
           onUnmount={onUnmount}
           onSelect={onSelect}
           onPublish={onPublish}
           onAddService={onAddService}
+          onOpenService={setServiceOpen}
           onDeleteService={onDeleteService}
           onPublishUrl={onPublishUrl}
+          onToggleBase={() => setBaseVisible((value) => !value)}
         />
 
         <div className="mgis-stage">
-          <MapCanvas layers={layers} fit={fit} />
+          <MapCanvas layers={layers} fit={fit} baseVisible={baseVisible} />
 
           <LayerPanel
             layers={layers}
@@ -364,6 +385,7 @@ export function App() {
             onReorder={onReorder}
             onRename={onRename}
             onLocate={onLocate}
+            onOpen={setServiceOpen}
             onRemove={onRemoveLayer}
             onClear={() => { setLayers([]); setActiveId(null) }}
           />
@@ -423,7 +445,18 @@ export function App() {
           onPage={onTablePage}
         />
       )}
+
+      {serviceOpen && (
+        <ServiceDialog
+          service={serviceOpen}
+          onClose={() => setServiceOpen(null)}
+          onSaved={onServiceSaved}
+          onAddToMap={(service) => { setServiceOpen(null); void onAddService(service) }}
+        />
+      )}
     </div>
   )
 }
+
+
 

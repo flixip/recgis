@@ -9,7 +9,7 @@
  * 因为把所有层都归一成"一个 URL + 一组显示参数"之后，管理起来才是一个东西。
  */
 import { useState } from 'react'
-import type { Layer } from '../types'
+import type { Layer, ServiceDto } from '../types'
 
 interface Props {
   layers: Layer[]                       // 底 → 顶
@@ -21,6 +21,7 @@ interface Props {
   onReorder: (idsTopFirst: string[]) => void
   onRename: (id: string, name: string) => void
   onLocate: (id: string) => void
+  onOpen: (service: ServiceDto) => void
   onRemove: (id: string) => void
   onClear: () => void
 }
@@ -136,6 +137,8 @@ export function LayerPanel(props: Props) {
                               onClick={(event) => { event.stopPropagation(); props.onMove(layer.id, -1) }}>↓</button>
                       <button className="mgis-icon-btn" title="缩放到这一层"
                               onClick={(event) => { event.stopPropagation(); props.onLocate(layer.id) }}>⌖</button>
+                      <button className="mgis-icon-btn" title="服务详情与渲染参数"
+                              onClick={(event) => { event.stopPropagation(); props.onOpen(layer.service) }}>≡</button>
                       <button className="mgis-icon-btn is-danger" title="移出地图"
                               onClick={(event) => { event.stopPropagation(); props.onRemove(layer.id) }}>×</button>
                     </span>
@@ -164,5 +167,6 @@ export function LayerPanel(props: Props) {
     </section>
   )
 }
+
 
 

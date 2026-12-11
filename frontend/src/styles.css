@@ -586,5 +586,90 @@ body {
   display: flex; gap: 6px; margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--mgis-line-soft);
 }
 .mgis-note--error { color: var(--mgis-danger-text); }
+.mgis-note--ok { color: var(--mgis-accent); }
+
+/* ------------------------------------------------- 底图（常驻服务，显示 URL） */
+.mgis-basemap {
+  flex: none; padding: 4px 6px 6px; margin-bottom: 4px;
+  border: 1px solid var(--mgis-line-soft); border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface-2);
+}
+.mgis-basemap .mgis-item { padding: 2px 0; }
+.mgis-basemap .mgis-item:hover { background: none; }
+.mgis-basemap.is-off { opacity: .6; }
+.mgis-basemap-url {
+  font-family: var(--mgis-font-mono, ui-monospace, Consolas, monospace);
+  font-size: 10px; line-height: 1.4; color: var(--mgis-text-faint);
+  padding-left: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mgis-eye.is-plain {
+  font-size: var(--mgis-fs); color: var(--mgis-text-faint); padding: 0 2px;
+}
+
+/* ------------------------------------------------------------ 可视化（渲染参数） */
+.mgis-render { display: flex; flex-direction: column; gap: 10px; }
+.mgis-render-modes {
+  display: flex; gap: 3px; padding: 3px; align-self: flex-start;
+  border: 1px solid var(--mgis-line-soft); border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface-3);
+}
+.mgis-render-mode {
+  border: 0; background: none; cursor: pointer; font-family: inherit;
+  font-size: var(--mgis-fs-sm); color: var(--mgis-text-mid); padding: 3px 12px;
+  border-radius: var(--mgis-radius-xs);
+}
+.mgis-render-mode:hover:not(:disabled) { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-render-mode.is-on {
+  background: var(--mgis-surface); color: var(--mgis-accent); font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--mgis-line-soft);
+}
+.mgis-render-mode:disabled { color: var(--mgis-text-faint); cursor: not-allowed; }
+
+.mgis-render-grid { display: flex; flex-direction: column; gap: 8px; }
+.mgis-render-row {
+  display: flex; align-items: center; gap: 6px; font-size: var(--mgis-fs-sm);
+}
+.mgis-render-row--top { align-items: flex-start; }
+.mgis-render-row > label {
+  flex: none; width: 76px; color: var(--mgis-text-mid); padding-top: 3px;
+}
+.mgis-render-row select, .mgis-render-row input[type=text],
+.mgis-render-row input:not([type]) {
+  font-family: inherit; font-size: var(--mgis-fs-sm); color: var(--mgis-text);
+  background: var(--mgis-surface); border: 1px solid var(--mgis-line-soft);
+  border-radius: var(--mgis-radius-xs); padding: 3px 6px; min-width: 0;
+}
+.mgis-render-row textarea {
+  flex: 1; font-family: var(--mgis-font-mono, ui-monospace, Consolas, monospace);
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text); background: var(--mgis-surface);
+  border: 1px solid var(--mgis-line-soft); border-radius: var(--mgis-radius-xs); padding: 4px 6px;
+  resize: vertical;
+}
+.mgis-render-num { width: 84px; }
+.mgis-render-sep { color: var(--mgis-text-faint); }
+.mgis-render-triple { display: flex; gap: 4px; }
+.mgis-render-choice { display: flex; gap: 10px; flex-wrap: wrap; }
+.mgis-check { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.mgis-render-steps { display: flex; gap: 4px; }
+.mgis-render-colors { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mgis-class-color, .mgis-unique-item {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid);
+  background: var(--mgis-surface-2); border: 1px solid var(--mgis-line-soft);
+  border-radius: var(--mgis-radius-xs); padding: 1px 5px 1px 2px;
+}
+.mgis-class-color input[type=color], .mgis-unique-item input[type=color] {
+  width: 18px; height: 18px; padding: 0; border: 0; background: none; cursor: pointer;
+}
+.mgis-unique-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.mgis-render-error {
+  font-size: var(--mgis-fs-sm); line-height: 1.45; color: var(--mgis-danger-text);
+  background: var(--mgis-danger-text-bg); border: 1px solid var(--mgis-danger-line);
+  border-radius: var(--mgis-radius-xs); padding: 5px 8px;
+}
+.mgis-render-foot {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding-top: 8px; border-top: 1px dashed var(--mgis-line-soft);
+}
 
 

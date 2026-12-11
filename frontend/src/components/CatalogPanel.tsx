@@ -5,6 +5,7 @@
  * 两张表各管一件事，不在这里做渲染——渲染属于服务，见 InfoDialog。
  */
 import { useState } from 'react'
+import { BASEMAP } from '../basemap'
 import type { ResourceDto, ServiceDto, ViewDto } from '../types'
 
 const REASON_TEXT: Record<string, string> = {
@@ -26,13 +27,16 @@ interface Props {
   selected: ResourceDto | null
   inspecting: boolean
   busy: string | null
+  baseVisible: boolean
   onBrowse: () => void
   onUnmount: (path: string) => void
   onSelect: (resource: ResourceDto) => void
   onPublish: (resource: ResourceDto) => void
   onAddService: (service: ServiceDto) => void
+  onOpenService: (service: ServiceDto) => void
   onDeleteService: (service: ServiceDto) => void
   onPublishUrl: (url: string) => void
+  onToggleBase: () => void
 }
 
 function human(bytes: number): string {
@@ -157,6 +161,22 @@ export function CatalogPanel(props: Props) {
 
       {tab === 'services' && (
         <section className="mgis-card mgis-grow">
+          {/* 底图也是服务：不能删、不进图层，只切显隐，URL 摆出来才说得清它是什么 */}
+          <div className={`mgis-basemap${props.baseVisible ? '' : ' is-off'}`}>
+            <div className="mgis-item mgis-item--service"
+                 title={`${BASEMAP.url}\n常驻底图，不进图层；点击${props.baseVisible ? '隐藏' : '显示'}`}
+                 onClick={props.onToggleBase}>
+              <span className="mgis-kind mgis-kind--raster" />
+              <span className="mgis-item-name">{BASEMAP.name}</span>
+              <span className="mgis-tag">常驻</span>
+              <span className="mgis-item-flex" />
+              <span className="mgis-item-size">{props.baseVisible ? '显示中' : '已隐藏'}</span>
+              <span className={`mgis-eye is-plain${props.baseVisible ? ' is-on' : ''}`}>
+                {props.baseVisible ? '◉' : '○'}
+              </span>
+            </div>
+            <div className="mgis-basemap-url" title={BASEMAP.url}>{BASEMAP.url}</div>
+          </div>
           {services.length > 0 ? (
             <ul className="mgis-list">
               {services.map((service) => (
@@ -175,6 +195,11 @@ export function CatalogPanel(props: Props) {
                   <span className="mgis-item-flex" />
                   <span className="mgis-item-size">v{service.rev}</span>
                   <span className="mgis-item-ops">
+                    <button className="mgis-icon-btn" title="属性与渲染参数"
+                            aria-label={`打开服务：${service.name}`}
+                            onClick={(event) => { event.stopPropagation(); props.onOpenService(service) }}>
+                      ≡
+                    </button>
                     <button className="mgis-icon-btn is-danger" title="删除服务（不动真源）"
                             aria-label={`删除服务：${service.name}`}
                             onClick={(event) => { event.stopPropagation(); props.onDeleteService(service) }}>
@@ -203,3 +228,4 @@ export function CatalogPanel(props: Props) {
     </aside>
   )
 }
+
