@@ -86,6 +86,12 @@ class TestStretch:
         with pytest.raises(R.GeoError, match="high > low"):
             R.parse_render({"mode": "continuous", "rescale": text})
 
+    @pytest.mark.parametrize("text", ["abc:10", "0:xyz", "1:2,foo:3"])
+    def test_non_numeric_rescale_is_geo_error(self, text):
+        """调用方写错数字必须收到 422，不能漏成 ValueError（HTTP 层的 500）。"""
+        with pytest.raises(R.GeoError, match="不是数字"):
+            R.parse_render({"mode": "continuous", "rescale": text})
+
     def test_span_count_must_match_bands(self):
         spec = R.parse_render({"mode": "rgb", "bidx": [1, 2, 3], "rescale": "0:1,0:2"})
         with pytest.raises(R.GeoError, match="不匹配"):

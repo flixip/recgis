@@ -176,7 +176,12 @@ class Stretch:
             low, sep, high = item.strip().partition(":")
             if not sep or not low.strip() or not high.strip():
                 raise GeoError("rescale 格式应为 low:high，多波段用逗号分隔")
-            spans.append((float(low), float(high)))
+            try:
+                spans.append((float(low), float(high)))
+            except ValueError:
+                # 边界一进来就得是 GeoError：HTTP 层只把它翻成 422，
+                # 漏成 ValueError 就是 500——调用方写错了数字却收到"服务器坏了"
+                raise GeoError(f"rescale 里 '{item.strip()}' 不是数字") from None
         return cls(tuple(spans))
 
     def text(self) -> str:
