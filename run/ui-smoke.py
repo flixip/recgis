@@ -164,17 +164,17 @@ def main() -> int:
 
         page.get_by_role("tab", name="服务").click()
         page.wait_for_timeout(300)
-        services = page.locator(".mgis-panel .mgis-grow .mgis-item").all_inner_texts()
+        services = page.locator(".mgis-panel .mgis-list .mgis-item").all_inner_texts()
         check("服务页签里有两个服务", len(services) == 2, str(services))
         check("服务行带模式标签",
-              page.locator(".mgis-panel .mgis-grow .mgis-item .mgis-tag").count() >= 1)
+              page.locator(".mgis-panel .mgis-list .mgis-item .mgis-tag").count() >= 1)
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "svc-01-list.png"))
 
         # 点服务上图（列表顺序：后发布的在上）
-        page.locator(".mgis-panel .mgis-grow .mgis-item", has_text="2019_autumn.cog").first.click()
+        page.locator(".mgis-panel .mgis-list .mgis-item", has_text="2019_autumn.cog").first.click()
         page.wait_for_timeout(2200)
-        page.locator(".mgis-panel .mgis-grow .mgis-item", has_text="河南省").first.click()
+        page.locator(".mgis-panel .mgis-list .mgis-item", has_text="河南省").first.click()
         page.wait_for_timeout(1200)
 
         names = row_names(page)
@@ -238,13 +238,13 @@ def main() -> int:
         page.locator(".mgis-service-add input").fill("https://tile.openstreetmap.org/{z}/{x}/{y}.png")
         page.get_by_role("button", name="添加服务").click()
         page.wait_for_timeout(1500)
-        services = page.locator(".mgis-panel .mgis-grow .mgis-item").all_inner_texts()
+        services = page.locator(".mgis-panel .mgis-list .mgis-item").all_inner_texts()
         check("外部服务进列表", any("tile.openstreetmap.org" in item for item in services),
               str(services))
         check("外部服务带「外部」标记",
-              page.locator(".mgis-panel .mgis-grow .mgis-item .mgis-layer-tag").count() == 1)
+              page.locator(".mgis-panel .mgis-list .mgis-item .mgis-layer-tag").count() == 1)
 
-        page.locator(".mgis-panel .mgis-grow .mgis-item",
+        page.locator(".mgis-panel .mgis-list .mgis-item",
                      has_text="tile.openstreetmap.org").first.click()
         page.wait_for_timeout(1500)
         names = row_names(page)
@@ -259,7 +259,7 @@ def main() -> int:
         page.wait_for_timeout(300)
         check("坏模板报错且不建服务",
               page.locator(".mgis-note--error").count() == 1
-              and len(page.locator(".mgis-panel .mgis-grow .mgis-item").all_inner_texts()) == 3)
+              and len(page.locator(".mgis-panel .mgis-list .mgis-item").all_inner_texts()) == 3)
 
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "layers-02-three.png"))
@@ -271,20 +271,101 @@ def main() -> int:
         check("× 只移出图层", len(row_names(page)) == 2, str(row_names(page)))
         page.get_by_role("tab", name="服务").click()
         check("移出后服务还在",
-              len(page.locator(".mgis-panel .mgis-grow .mgis-item").all_inner_texts()) == 3)
+              len(page.locator(".mgis-panel .mgis-list .mgis-item").all_inner_texts()) == 3)
 
-        # 6c. 删服务：确认框通过后图上那层一起下掉
+
+        # 7. 底图也是服务：常驻卡片把 URL 摆出来，点一下切显隐
+        base_row = page.locator(".mgis-basemap")
+        check("底图在服务页签里且常驻", base_row.count() == 1)
+        base_url = page.locator(".mgis-basemap-url").inner_text()
+        check("底图把 URL 显示出来", "{z}" in base_url and "autonavi" in base_url, base_url)
+
+        def base_tiles() -> int:
+            return page.locator(".leaflet-tile-pane img").count()
+
+        check("底图一开始在画", base_tiles() > 0, str(base_tiles()))
+        base_row.locator(".mgis-item").click()
+        page.wait_for_timeout(400)
+        check("点一下底图就撤掉", base_tiles() == 0, str(base_tiles()))
+        check("卡片上写着已隐藏", "已隐藏" in base_row.inner_text())
+        base_row.locator(".mgis-item").click()
+        page.wait_for_timeout(800)
+        check("再点一下回来", base_tiles() > 0, str(base_tiles()))
+
+        # 8. 服务详情 → 可视化页签：改渲染 → 保存 → rev+1、瓦片地址换、图上重画
+        page.locator(".mgis-panel .mgis-list .mgis-item",
+                     has_text="tile.openstreetmap.org").first \
+            .locator("[title='属性与渲染参数']").click()
+        modal = page.locator(".mgis-modal")
+        modal.wait_for(state="visible")
+        page.wait_for_selector(".mgis-modal .mgis-kv")
+        check("外部服务只有 General（没有可视化）", modal.get_by_role("tab").count() == 1)
+        page.keyboard.press("Escape")
+        modal.wait_for(state="detached")
+
+        page.locator(".mgis-panel .mgis-list .mgis-item",
+                     has_text="2019_autumn.cog").first \
+            .locator("[title='属性与渲染参数']").click()
+        modal.wait_for(state="visible")
+        page.get_by_role("tab", name="可视化").wait_for()
+        check("栅格服务有 General + 可视化两页", modal.get_by_role("tab").count() == 2)
+        page.get_by_role("tab", name="可视化").click()
+        page.wait_for_selector(".mgis-render")
+        modes = page.locator(".mgis-render-mode")
+        check("四种渲染形态都可选", modes.count() == 4, str(modes.all_inner_texts()))
+        check("当前形态是唯一值（数据带调色板）",
+              page.locator(".mgis-render-mode.is-on").inner_text().strip() == "唯一值")
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "render-01-unique.png"))
+
+        # 切到「连续」= 整份替换（不该留着 unique 的键）
+        page.get_by_role("radio", name="连续").click()
+        page.wait_for_timeout(200)
+        check("切形态后出现色带与拉伸", page.locator("#mgis-ramp").count() == 1)
+        page.locator("#mgis-ramp").fill("viridis")
+        page.get_by_role("button", name="用统计").click()
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "render-02-continuous.png"))
+        page.get_by_role("button", name="保存渲染").click()
+        page.wait_for_timeout(1500)
+        check("保存后提示已更新", "已更新" in modal.inner_text())
+        rev_text = page.locator(".mgis-panel .mgis-list .mgis-item",
+                                has_text="2019_autumn.cog").first.inner_text()
+        check("服务 rev 变成 v2", "v2" in rev_text, rev_text.replace("\n", " "))
+        check("图层上的瓦片地址带上了新 rev",
+              page.evaluate("""() => Array.from(document.querySelectorAll(
+                  '.leaflet-pane[class*="mgis-pane"] img')).some(
+                  (img) => img.src.includes('rev=2'))"""))
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "render-03-applied.png"))
+
+        # 9. 校验交给服务端：非法参数原文贴在表单下，rev 不动
+        page.locator("#mgis-ramp").fill("viridis")
+        page.locator(".mgis-render-num").first.fill("不是数字")
+        page.get_by_role("button", name="保存渲染").click()
+        page.wait_for_timeout(1200)
+        error_text = page.locator(".mgis-render-error").inner_text()
+        check("非法参数把服务端原文贴出来", len(error_text) > 0, error_text[:60])
+        rev_text = page.locator(".mgis-panel .mgis-list .mgis-item",
+                                has_text="2019_autumn.cog").first.inner_text()
+        check("失败不动 rev", "v2" in rev_text, rev_text.replace("\n", " "))
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "render-04-error.png"))
+        page.keyboard.press("Escape")
+        modal.wait_for(state="detached")
+
+        # 10. 删服务：确认框通过后图上那层一起下掉（放在最后，前面对它做过渲染实验）
         page.once("dialog", lambda dialog: dialog.accept())
-        page.locator(".mgis-panel .mgis-grow .mgis-item", has_text="2019_autumn.cog").first \
+        page.locator(".mgis-panel .mgis-list .mgis-item", has_text="2019_autumn.cog").first \
             .locator("[title='删除服务（不动真源）']").click()
         page.wait_for_timeout(1200)
         check("删服务后服务列表少一个",
-              len(page.locator(".mgis-panel .mgis-grow .mgis-item").all_inner_texts()) == 2)
+              len(page.locator(".mgis-panel .mgis-list .mgis-item").all_inner_texts()) == 2)
         check("引用它的图层也下掉", len(row_names(page)) == 1, str(row_names(page)))
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "svc-02-one-service.png"))
 
-        # 7. 窄一点也放得下（右侧面板不压死地图）
+        # 11. 窄一点也放得下（右侧面板不压死地图）
         page.set_viewport_size({"width": 1100, "height": 760})
         page.wait_for_timeout(600)
         box = page.locator(".mgis-layer-panel").bounding_box()
@@ -305,6 +386,8 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
 
 
 
