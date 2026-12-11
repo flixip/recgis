@@ -1,7 +1,8 @@
-"""图层管理器的浏览器冒烟：真起 chromium 点一遍，顺带截图。
+"""前端冒烟：真起 chromium 点一遍「资源 → 发布 → 服务 → 图层」，顺带截图。
 
 跑之前得有两个服务在跑：run/ctl.ps1 start（8000 titiler + 8001 gisserver），
 并且 test_data 已在 catalog 里挂上——脚本自己会去 POST mount，重复挂也没事。
+服务落盘在 .minigis/services.json，脚本开始前先清空，保证从零开始。
 
 跑法：
     E:\\miniconda3\\python.exe run\\ui-smoke.py
@@ -34,8 +35,13 @@ def post(path: str, payload: dict) -> dict:
         BASE + path,
         data=json.dumps(payload).encode(),
         headers={"content-type": "application/json"},
+        method="POST",
     )
     return json.loads(urllib.request.urlopen(request, timeout=15).read())
+
+
+def get(path: str) -> dict:
+    return json.loads(urllib.request.urlopen(BASE + path, timeout=15).read())
 
 
 def panes(page) -> list[dict]:
@@ -55,8 +61,30 @@ def row_names(page) -> list[str]:
     return page.locator(".mgis-layer-item .mgis-layer-name").all_inner_texts()
 
 
+def layer_z(page) -> dict[str, int]:
+    """图层 id -> 它的 pane 的 zIndex（pane 名里带服务 id）。"""
+    return page.evaluate(
+        """() => {
+             const panes = Array.from(document.querySelectorAll('.leaflet-pane'))
+               .filter((node) => node.className.includes('mgis-pane'))
+             const out = {}
+             for (const row of document.querySelectorAll('.mgis-layer-item')) {
+               const id = row.dataset.layerId
+               const pane = panes.find((node) => node.className.includes(id))
+               out[row.querySelector('.mgis-layer-name').innerText.trim()] =
+                 pane ? Number(pane.style.zIndex) : -1
+             }
+             return out
+           }"""
+    )
+
+
 def main() -> int:
     SHOTS.mkdir(exist_ok=True)
+    # 服务是落盘的，而且是内存单例：用 API 清干净，让"发布"这一步真的产生新服务
+    for service in get("/api/services")["services"]:
+        request = urllib.request.Request(BASE + f"/api/services/{service['id']}", method="DELETE")
+        urllib.request.urlopen(request, timeout=15).read()
     post("/api/catalog/mount", {"path": ROOT})
 
     with sync_playwright() as playwright:
@@ -74,9 +102,9 @@ def main() -> int:
 
         check("点一行弹出详情浮层", modal.count() == 1)
         check("栅格只有一个页签（没有属性表）",
-              page.get_by_role("tab").count() == 1)
+              modal.get_by_role("tab").count() == 1)
         check("页签叫 General",
-              page.get_by_role("tab").first.inner_text().strip() == "General")
+              modal.get_by_role("tab").first.inner_text().strip() == "General")
         rows = modal.locator(".mgis-stats tbody tr").count()
         check("栅格统计一行一波段", rows == 1, str(rows))
         kv = modal.locator(".mgis-kv").inner_text()
@@ -96,7 +124,7 @@ def main() -> int:
         page.locator(".mgis-item", has_text="河南省.geojson").first.click()
         modal.wait_for(state="visible")
         page.get_by_role("tab", name="属性表").wait_for()
-        check("矢量有两个页签", page.get_by_role("tab").count() == 2)
+        check("矢量有两个页签", modal.get_by_role("tab").count() == 2)
         page.get_by_role("tab", name="属性表").click()
         page.wait_for_selector(".mgis-modal .mgis-table tbody tr")
         check("属性表 18 行", modal.locator(".mgis-table tbody tr").count() == 18)
@@ -125,18 +153,32 @@ def main() -> int:
         page.keyboard.press("Escape")
         page.locator(".mgis-modal").wait_for(state="detached")
 
-        # 1. 先加矢量（河南省.geojson），再加栅格（2019_autumn.tif）
+        # 1. 资源 → 发布成服务 → 服务页签 → 点它上图
         page.locator(".mgis-item", has_text="河南省.geojson").first.click()
-        page.get_by_role("button", name="加入地图").click()
-        page.wait_for_timeout(800)
-        check("加入地图后浮层自动关掉", page.locator(".mgis-modal").count() == 0)
-        page.locator(".mgis-item", has_text="2019_autumn.tif").first.click()
-        page.get_by_role("button", name="加入地图").click()
+        page.get_by_role("button", name="发布为服务").click()
+        page.wait_for_timeout(1200)
+        check("发布后浮层自动关掉", page.locator(".mgis-modal").count() == 0)
+        page.locator(".mgis-item", has_text="2019_autumn.cog.tif").first.click()
+        page.get_by_role("button", name="发布为服务").click()
         page.wait_for_timeout(2500)
 
+        page.get_by_role("tab", name="服务").click()
+        page.wait_for_timeout(300)
+        services = page.locator(".mgis-panel .mgis-grow .mgis-item").all_inner_texts()
+        check("服务页签里有两个服务", len(services) == 2, str(services))
+        check("服务行带模式标签",
+              page.locator(".mgis-panel .mgis-grow .mgis-item .mgis-tag").count() >= 1)
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "svc-01-list.png"))
+
+        # 点服务上图（列表顺序：后发布的在上）
+        page.locator(".mgis-panel .mgis-grow .mgis-item", has_text="2019_autumn.cog").first.click()
+        page.wait_for_timeout(2200)
+        page.locator(".mgis-panel .mgis-grow .mgis-item", has_text="河南省").first.click()
+        page.wait_for_timeout(1200)
+
         names = row_names(page)
-        check("两层都在列表里", len(names) == 2, str(names))
-        check("后加的栅格在列表最上", names[:1] == ["2019_autumn.tif"], str(names[:1]))
+        check("两层都在列表里", sorted(names) == ["2019_autumn.cog", "河南省"], str(names))
 
         state = panes(page)
         check("每层一个 pane", len(state) == 2, json.dumps(state, ensure_ascii=False))
@@ -181,35 +223,66 @@ def main() -> int:
         check("瓦片透明度落到 DOM", any(abs(float(value) - 0.4) < 0.02 for value in opacities),
               str(opacities))
 
-        # 4. 叠放：把最上面那层往下挪一格
+        # 4. 叠放：把最上面那层往下挪一格，列表顺序和 pane 的 zIndex 都要对调
+        before = row_names(page)
         page.locator(".mgis-layer-item").first.locator("[title='下移一层']").click()
-        page.wait_for_timeout(300)
-        names = row_names(page)
-        check("下移后矢量到最上", names[:1] == ["河南省.geojson"], str(names))
-        zs = {item["name"]: int(item["z"]) for item in panes(page)}
-        vector_z = [value for key, value in zs.items() if "geojson" in key]
-        raster_z = [value for key, value in zs.items() if "tif" in key]
-        check("pane 的 zIndex 跟着换", bool(vector_z and raster_z and vector_z[0] > raster_z[0]),
-              json.dumps(zs, ensure_ascii=False))
+        page.wait_for_timeout(400)
+        after = row_names(page)
+        check("下移一层后顺序对调", after == [before[1], before[0]], str(after))
+        zs = layer_z(page)
+        check("列表最上的层 zIndex 更高",
+              zs[after[0]] > zs[after[1]], json.dumps(zs, ensure_ascii=False))
 
-        # 5. 手填一个瓦片模板
-        page.locator(".mgis-layer-foot input").fill("https://tile.openstreetmap.org/{z}/{x}/{y}.png")
-        page.get_by_role("button", name="加 URL").click()
-        page.wait_for_timeout(1200)
+        # 5. 服务页签里粘一个外部 XYZ 模板
+        page.get_by_role("tab", name="服务").click()
+        page.locator(".mgis-service-add input").fill("https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+        page.get_by_role("button", name="添加服务").click()
+        page.wait_for_timeout(1500)
+        services = page.locator(".mgis-panel .mgis-grow .mgis-item").all_inner_texts()
+        check("外部服务进列表", any("tile.openstreetmap.org" in item for item in services),
+              str(services))
+        check("外部服务带「外部」标记",
+              page.locator(".mgis-panel .mgis-grow .mgis-item .mgis-layer-tag").count() == 1)
+
+        page.locator(".mgis-panel .mgis-grow .mgis-item",
+                     has_text="tile.openstreetmap.org").first.click()
+        page.wait_for_timeout(1500)
         names = row_names(page)
-        check("URL 图层进列表", len(names) == 3 and names[0] == "tile.openstreetmap.org", str(names))
-        check("URL 层带 URL 标记",
+        check("外部服务也能上图",
+              sorted(names) == ["2019_autumn.cog", "tile.openstreetmap.org", "河南省"], str(names))
+        check("图上那层标了外部",
               page.locator(".mgis-layer-item").first.locator(".mgis-layer-tag").count() == 1)
 
-        # 6. 模板不合法要拦住，不能静默加个画不出来的层
-        page.locator(".mgis-layer-foot input").fill("这里没有占位符")
-        page.get_by_role("button", name="加 URL").click()
-        page.wait_for_timeout(200)
-        check("坏模板报错且不加层",
-              page.locator(".mgis-layer-error").count() == 1 and len(row_names(page)) == 3)
+        # 6. 模板不合法要拦住，不能静默建一个画不出来的服务
+        page.locator(".mgis-service-add input").fill("这里没有占位符")
+        page.get_by_role("button", name="添加服务").click()
+        page.wait_for_timeout(300)
+        check("坏模板报错且不建服务",
+              page.locator(".mgis-note--error").count() == 1
+              and len(page.locator(".mgis-panel .mgis-grow .mgis-item").all_inner_texts()) == 3)
 
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "layers-02-three.png"))
+
+        # 6b. 生命周期分离：图层上的 × 只移出地图，服务还在
+        page.locator(".mgis-layer-item", has_text="tile.openstreetmap.org").first \
+            .locator("[title='移出地图']").click()
+        page.wait_for_timeout(400)
+        check("× 只移出图层", len(row_names(page)) == 2, str(row_names(page)))
+        page.get_by_role("tab", name="服务").click()
+        check("移出后服务还在",
+              len(page.locator(".mgis-panel .mgis-grow .mgis-item").all_inner_texts()) == 3)
+
+        # 6c. 删服务：确认框通过后图上那层一起下掉
+        page.once("dialog", lambda dialog: dialog.accept())
+        page.locator(".mgis-panel .mgis-grow .mgis-item", has_text="2019_autumn.cog").first \
+            .locator("[title='删除服务（不动真源）']").click()
+        page.wait_for_timeout(1200)
+        check("删服务后服务列表少一个",
+              len(page.locator(".mgis-panel .mgis-grow .mgis-item").all_inner_texts()) == 2)
+        check("引用它的图层也下掉", len(row_names(page)) == 1, str(row_names(page)))
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "svc-02-one-service.png"))
 
         # 7. 窄一点也放得下（右侧面板不压死地图）
         page.set_viewport_size({"width": 1100, "height": 760})
@@ -232,4 +305,11 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+
+
+
+
+
 
