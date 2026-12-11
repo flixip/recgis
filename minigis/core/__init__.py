@@ -24,7 +24,8 @@ from minigis.core.rasterslv import (
 from minigis.core.rasterslv import detect as raster_detect
 from minigis.core.rasterslv import scan as raster_scan
 from minigis.core.vectorslv import (
-    VectorMeta, fix_all_monsters, save, scan_features, to_raster,
+    VectorMeta, crs_label, fix_all_monsters, layers, save, scan_features,
+    to_raster, view,
 )
 from minigis.core.vectorslv import detect as vector_detect
 from minigis.core.vectorslv import scan as vector_scan
@@ -42,7 +43,8 @@ __all__ = [
     'M_PER_DEG', 'RasterMeta', 'RasterStats', 'extract', 'histogram',
     'histogram_ovr', 'stats', 'to_vector',
     'raster_detect', 'raster_scan',
-    'VectorMeta', 'fix_all_monsters', 'save', 'scan_features', 'to_raster',
+    'VectorMeta', 'crs_label', 'fix_all_monsters', 'layers', 'save',
+    'scan_features', 'to_raster', 'view',
     'vector_detect', 'vector_scan',
     'RenderCapability', 'RenderHelper', 'RenderSpec', 'parse_render',
 ]

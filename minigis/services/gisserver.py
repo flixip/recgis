@@ -19,6 +19,8 @@ catalog 侧（口径全在 minigis.catalog，这里只翻成 HTTP）：
   POST /api/catalog/inspect   入图资格（ready / source / advice）
   POST /api/catalog/convert   生成概览 / 转 COG（auto 内部优先）
   POST /api/catalog/delete    删数据集，连带清旁车
+  GET  /api/vector            矢量：状态 + 要素页（WGS84 GeoJSON，前 limit 个）
+  GET  /api/vector/state      矢量：只给状态（面板选中用，不读几何）
 
 响应里的 render_helper 说明这份 spec 是谁选的：
   "recommend"  服务端按 RenderHelper 的规则替用户选（调用方没给 render）
@@ -235,6 +237,12 @@ def _need_path(body: dict[str, Any]) -> str:
     return path
 
 
+def _need_vector(path: str) -> None:
+    """矢量端点只吃白名单里的矢量后缀：栅格进来直接 400，别让它变成 500。"""
+    if CATALOG.RULE.kind_of(Path(path).name) != "vector":
+        raise HTTPException(400, f"不是矢量文件：{Path(path).name}（走 /api/spec 看栅格）")
+
+
 @app.get("/api/catalog")
 def api_catalog() -> dict[str, Any]:
     """面板启动先打这一枪：有哪些根、各有多少资源。"""
@@ -320,8 +328,11 @@ def api_catalog_unmount(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
 @app.post("/api/catalog/inspect")
 def api_catalog_inspect(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    path = _need_path(body)
+    if CATALOG.RULE.kind_of(Path(path).name) == "vector":
+        raise HTTPException(400, "矢量不走 inspect（概览那套只对栅格有意义），看 /api/vector/state")
     try:
-        return CATALOG.inspect(_need_path(body)).to_dict()
+        return CATALOG.inspect(path).to_dict()
     except Exception as exc:                       # noqa: BLE001
         raise _catalog_failure(exc) from exc
 
@@ -420,6 +431,37 @@ def api_tile(z: int, x: int, y: int,
     spec, _helper = _spec(path, render_raw)
     suffix = f"/tiles/WebMercatorQuad/{z}/{x}/{y}.png"
     return _fetch(_titiler_url(path, spec, suffix))
+
+
+@app.get("/api/vector/state")
+def api_vector_state(path: str | None = None, layer: str | None = None) -> dict[str, Any]:
+    """矢量详情：坐标系、字段、层清单、当前层要素数。不读几何，面板选中时用。"""
+    target = path or str(DEMO)
+    _need_vector(target)
+    try:
+        return CATALOG.vector(target, layer).to_dict()
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+
+
+@app.get("/api/vector")
+def api_vector(path: str | None = None,
+               layer: str | None = None,
+               limit: int = CATALOG.VECTOR_LIMIT,
+               simplify: float | None = None) -> dict[str, Any]:
+    """矢量入图：状态 + 要素页。要素已转 EPSG:4326，前端直接丢给 Leaflet。
+
+    limit 默认 2000（够画一张图），上限 VECTOR_MAX；多出来的部分由
+    truncated 说明，不假装给了全量。simplify 是抽稀容差（度）。
+    """
+    target = path or str(DEMO)
+    _need_vector(target)
+    try:
+        state = CATALOG.vector(target, layer)
+        page = CATALOG.features(target, layer=state.layer, limit=limit, simplify=simplify)
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+    return {"path": target, "state": state.to_dict(), "features": page.to_dict()}
 
 
 @app.get("/")

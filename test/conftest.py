@@ -9,6 +9,7 @@ GDAL_PAM 在这里 import 时就关掉，免得每跑一次在 tmp 旁边留一�
 '''
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -130,3 +131,34 @@ def with_ovr(make_tif):
     '''带 2/4 两级 nearest 概览——quick_render 的快路径就靠这个。'''
     return make_tif("ovr.tif", values=_tile(np.arange(6), (64, 64)),
                     nodata=0, overviews=(2, 4))
+
+
+def _polygon(x, y, size=1.0):
+    return [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]]
+
+
+@pytest.fixture
+def make_geojson(tmp_path):
+    '''造一个 GeoJSON（默认 WGS84、Polygon、带 name 字段）。
+
+    crs 给了就在文件里写老式 "crs" 成员——GDAL 仍认这一套，
+    重投影用例靠它造"不是 4326"的源。'''
+
+    def _make(name="vec.geojson", *, count=3, crs="EPSG:4326",
+              base=(113.0, 34.0), size=0.6):
+        features = [{
+            "type": "Feature",
+            "id": index,
+            "geometry": {"type": "Polygon", "coordinates": _polygon(
+                base[0] + index * size, base[1], size)},
+            "properties": {"name": f"块{index}", "rank": index},
+        } for index in range(count)]
+        payload = {"type": "FeatureCollection", "features": features}
+        if crs:
+            payload["crs"] = {"type": "name", "properties": {"name": crs}}
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        return path
+
+    return _make

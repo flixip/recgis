@@ -25,6 +25,7 @@ class VectorMeta:
     fields:tuple
     dtypes:tuple
     bounds:tuple        # (minx, miny, maxx, maxy)
+    driver:str|None = None
 
     def __repr__(self):
         return (
@@ -32,14 +33,14 @@ class VectorMeta:
             f'geometry_type:{self.geometry_type}, '
             f'feature_count:{self.feature_count}, '
             f'fields:{self.fields}, dtypes:{self.dtypes}, '
-            f'bounds:{self.bounds})'
+            f'bounds:{self.bounds}, driver:{self.driver})'
             )
 
 
-def detect(path):
+def detect(path, layer=None):
     '''从路径 文件检测元数据 -> VectorMeta 纯值快照。
     pyogrio.read_info 一次元信息采样，一个几何都不碰。'''
-    info = pyogrio.read_info(path)
+    info = pyogrio.read_info(path, layer=layer)
     return VectorMeta(
         path=path,
         crs=info['crs'],
@@ -48,7 +49,50 @@ def detect(path):
         fields=tuple(info['fields']),
         dtypes=tuple(str(d) for d in info['dtypes']),
         bounds=tuple(info['total_bounds']),
+        driver=info.get('driver'),
     )
+
+
+def layers(path):
+    '''文件里有几层：((层名, 几何类型), ...)。
+    shp/geojson 恒为一层，gpkg 可能多层——多层时"画哪一层"必须由调用方说清楚，
+    所以这里只报有什么，不替它选。'''
+    return tuple((str(name), str(geom)) for name, geom in pyogrio.list_layers(path))
+
+
+def crs_label(raw):
+    '''crs 归一成 "EPSG:32650" 这种可读标签；pyproj 认不出来就原样截断。
+    前端要的是"什么坐标系"，不是一整段 WKT。'''
+    if not raw:
+        return None
+    try:
+        from pyproj import CRS
+        return CRS.from_user_input(raw).to_string()
+    except Exception:
+        text = str(raw).strip()
+        return text[:64] or None
+
+
+def view(path, layer=None, limit=None, simplify=None):
+    '''读前 limit 个要素 -> (gdf, total)，gdf 已统一到 EPSG:4326。
+
+    地图（Leaflet / RFC 7946）只认经纬度，重投影在这里一次做完，调用方不许
+    自己再转。数量裁剪走驱动层（rows -> max_features），不读完整份再切；
+    total 是这层的真实总数，调用方据此判断"给的是不是全量"。
+
+    simplify 是抽稀容差（度），给小数时才是抽稀——0 和 None 都表示原样。
+    没有 crs 的数据直接报错：没有坐标系就没法落到地图上，别画到 (0,0)。'''
+    info = pyogrio.read_info(path, layer=layer)
+    total = int(info['features'])
+    gdf = gpd.read_file(path, layer=layer, rows=limit)
+    if gdf.crs is None:
+        raise ValueError('这份数据没有坐标系（缺 .prj / crs），没法定位到地图上')
+    if gdf.crs.to_epsg() != 4326:
+        gdf = gdf.to_crs(4326)
+    if simplify:
+        gdf = gdf.copy()                       # 就地改会污染调用方手里那份
+        gdf.geometry = gdf.geometry.simplify(simplify, preserve_topology=True)
+    return gdf, total
 
 
 def scan(path, callback, _iter):

@@ -120,6 +120,7 @@ DSH 插件是**两个半边**，不是"一个网页塞进侧栏"：
 | M1 | `MapClient` + `RenderSpec`/`Catalog` 的 JSON 序列化 | 前端不再猜字段；同一份 spec 往返 config/query 不丢语义 |
 | M2 | React 壳取代旧单页（Leaflet 包一层 `<MapCanvas>`；`webui/index.html` 已删，`/` 只认 `webui/dist`） | baseURL 改一个常量整页照跑；图例/边界/瓦片行为与旧页面一致 |
 | M2.5 | 选文件夹走服务端目录树（`FolderPicker` + `/api/catalog/browse`），不再手输路径 | 点一次按钮能进到盘符/根、逐层下钻、连上目标目录；`path` 留空列盘符 |
+| M2.6 | 矢量入图：`/api/vector` 出 WGS84 要素页，`MapCanvas` 用 `L.geoJSON` 叠加 | 选一个 shp/geojson 能直接画在地图上并定位；超过 limit 时明说只画了前 N 个 |
 | M3 | DSH 插件：Host 路由 + Client 面板 + 图层状态契约 | 侧栏面板能加层、改 render、删层；409 冲突自动重试；卸载无残留 style |
 | M4 | 桌面壳（Tauri 优先）：sidecar + 安装包 | 双击即起、端口随机、退出无残留进程；换机器（无 Python）可跑 |
 

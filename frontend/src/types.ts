@@ -104,8 +104,53 @@ export interface Layer {
   id: string
   path: string
   name: string
-  spec: SpecDto
+  kind: ResourceKind
   visible: boolean
+  color: string
+  spec: SpecDto | null          // 栅格：渲染三元组
+  feature: FeatureCollection | null  // 矢量：WGS84 GeoJSON
+}
+
+/** GeoJSON 的最小形状：前端只用 Leaflet 关心的那点结构。 */
+export interface FeatureCollection {
+  type: 'FeatureCollection'
+  features: {
+    type: 'Feature'
+    id?: string | number
+    geometry: { type: string; coordinates: unknown } | null
+    properties: Record<string, unknown> | null
+  }[]
+}
+
+export interface VectorLayerDto {
+  name: string
+  geometry: string | null
+}
+
+/** GET /api/vector/state：入图前的矢量详情（不读几何） */
+export interface VectorStateDto {
+  path: string
+  name: string
+  driver: string | null
+  crs: string | null
+  fields: string[]
+  layers: VectorLayerDto[]
+  layer: string | null
+  features: number
+  geometry: string | null
+  multi_layer: boolean
+}
+
+/** GET /api/vector：状态 + 要素页（要素已转 WGS84） */
+export interface VectorDto {
+  path: string
+  state: VectorStateDto
+  features: {
+    layer: string | null
+    returned: number
+    truncated: boolean
+    geojson: FeatureCollection
+  }
 }
 
 /** GET /api/catalog/browse 的返回：选文件夹用的目录树 */

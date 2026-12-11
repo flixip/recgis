@@ -4,15 +4,21 @@ import { MapCanvas } from './components/MapCanvas'
 import { CatalogPanel } from './components/CatalogPanel'
 import { FolderPicker } from './components/FolderPicker'
 import { Legend } from './components/Legend'
-import type { CogStateDto, Layer, ResourceDto, ViewDto } from './types'
+import type {
+  CogStateDto, Layer, ResourceDto, VectorStateDto, ViewDto,
+} from './types'
 
 type Notice = { kind: 'ok' | 'error'; text: string } | null
+
+/** 矢量描边色：按加入顺序轮转，同一层重画还是同一个颜色。 */
+const LAYER_COLORS = ['#17a06d', '#e8590c', '#7048e8', '#c2255c', '#0c8599', '#a16207']
 
 export function App() {
   const [roots, setRoots] = useState<string[]>([])
   const [view, setView] = useState<ViewDto | null>(null)
   const [selected, setSelected] = useState<ResourceDto | null>(null)
   const [state, setState] = useState<CogStateDto | null>(null)
+  const [vector, setVector] = useState<VectorStateDto | null>(null)
   const [layers, setLayers] = useState<Layer[]>([])
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice>(null)
@@ -65,13 +71,40 @@ export function App() {
   const onSelect = (resource: ResourceDto) => run('inspect', async () => {
     setSelected(resource)
     setState(null)
+    setVector(null)
+    if (resource.kind === 'vector') {
+      setVector(await api.vectorState(resource.path))
+      return
+    }
     setState(await api.inspect(resource.path))
   })
 
+  /** 加入地图：栅格要渲染参数，矢量要要素（服务端已转 WGS84）。 */
   const onAdd = (resource: ResourceDto) => run('add', async () => {
+    if (resource.kind === 'vector') {
+      const dto = await api.vector(resource.path)
+      const layer: Layer = {
+        id: resource.path, path: resource.path, name: resource.name,
+        kind: 'vector', visible: true, spec: null, feature: dto.features.geojson,
+        color: LAYER_COLORS[layers.length % LAYER_COLORS.length],
+      }
+      setLayers((current) => [...current.filter((item) => item.id !== layer.id), layer])
+      setFit({ path: resource.path, key: Date.now() })
+      const { returned, truncated } = dto.features
+      setNotice({
+        kind: 'ok',
+        text: truncated
+          ? `已加入地图：只画了前 ${returned} 个要素（共 ${dto.state.features} 个）`
+          : `已加入地图：${returned} 个要素（${dto.state.geometry ?? '未知几何'}）`,
+      })
+      return
+    }
+
     const spec = await api.spec(resource.path)
     const layer: Layer = {
-      id: resource.path, path: resource.path, name: resource.name, spec, visible: true,
+      id: resource.path, path: resource.path, name: resource.name,
+      kind: 'raster', visible: true, spec, feature: null,
+      color: LAYER_COLORS[layers.length % LAYER_COLORS.length],
     }
     setLayers((current) => {
       const index = current.findIndex((item) => item.id === layer.id)
@@ -111,6 +144,7 @@ export function App() {
       setLayers((current) => current.filter((layer) => layer.id !== resource.path))
       setSelected(null)
       setState(null)
+      setVector(null)
       await refresh()
       setNotice({
         kind: 'ok',
@@ -141,6 +175,7 @@ export function App() {
           roots={roots}
           selected={selected}
           state={state}
+          vector={vector}
           busy={busy}
           onBrowse={() => setPicking(true)}
           onUnmount={onUnmount}
@@ -163,6 +198,7 @@ export function App() {
                               ? { ...item, visible: !item.visible } : item))}>
                     {layer.visible ? '◉' : '○'}
                   </button>
+                  <span className={`mgis-kind mgis-kind--${layer.kind}`} />
                   <span className="mgis-layer-name" title={layer.path}>{layer.name}</span>
                   <button className="mgis-link" onClick={() => setFit({ path: layer.path, key: Date.now() })}>
                     定位
@@ -180,13 +216,27 @@ export function App() {
             <div className="mgis-legend-box">
               <div className="mgis-legend-head">
                 {top.name}
-                <em>{top.spec.render_helper === 'recommend' ? '服务端推荐' : '调用方指定'}</em>
+                <em>{top.kind === 'vector'
+                  ? '矢量'
+                  : top.spec?.render_helper === 'recommend' ? '服务端推荐' : '调用方指定'}</em>
               </div>
-              <Legend legend={top.spec.legend} />
-              <div className="mgis-legend-meta">
-                {top.spec.meta.bands} 波段 · {top.spec.meta.shape[1]}×{top.spec.meta.shape[0]}
-                {top.spec.meta.ovrs.length > 0 && ` · ovr ${top.spec.meta.ovrs.join('/')}`}
-              </div>
+              {top.kind === 'vector' ? (
+                <div className="mgis-legend">
+                  <div className="mgis-legend-row">
+                    <i style={{ background: top.color }} />
+                    <span>{top.feature?.features.length ?? 0} 个要素</span>
+                  </div>
+                  <div className="mgis-legend-meta">描边与填充同色 · 悬停看名称</div>
+                </div>
+              ) : (
+                <>
+                  {top.spec && <Legend legend={top.spec.legend} />}
+                  <div className="mgis-legend-meta">
+                    {top.spec?.meta.bands} 波段 · {top.spec?.meta.shape[1]}×{top.spec?.meta.shape[0]}
+                    {(top.spec?.meta.ovrs.length ?? 0) > 0 && ` · ovr ${top.spec?.meta.ovrs.join('/')}`}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>

@@ -233,6 +233,10 @@ body {
 .mgis-badge.warn { background: var(--mgis-warn-soft); color: var(--mgis-warn); border-color: var(--mgis-warn-line); }
 
 .mgis-meta { font-size: var(--mgis-fs-sm); color: var(--mgis-text-mid); }
+.mgis-fields {
+  font-size: var(--mgis-fs-sm); color: var(--mgis-text-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .mgis-muted { font-size: var(--mgis-fs); color: var(--mgis-text-weak); }
 .mgis-advice {
   font-size: var(--mgis-fs-sm); line-height: 1.45; color: var(--mgis-warn-text);

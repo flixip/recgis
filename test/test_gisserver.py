@@ -157,3 +157,37 @@ def test_browse_file_is_400(tmp_path):
     target.write_text("x", encoding="utf-8")
     response = client.get("/api/catalog/browse", params={"path": str(target)})
     assert response.status_code == 400
+
+
+def test_vector_state_endpoint(root, make_geojson):
+    """面板选中：只要状态，不要几何——返回里不许出现 geojson。"""
+    path = make_geojson("cat/zones.geojson", count=4)
+    data = client.get("/api/vector/state", params={"path": str(path)}).json()
+    assert data["features"] == 4 and data["geometry"] == "Polygon"
+    assert "geojson" not in data
+
+
+def test_vector_endpoint_returns_wgs84_page(root, make_geojson):
+    path = make_geojson("cat/zones.geojson", count=4)
+    data = client.get("/api/vector", params={"path": str(path), "limit": 2}).json()
+
+    assert data["state"]["features"] == 4
+    assert data["features"]["returned"] == 2 and data["features"]["truncated"] is True
+    feature = data["features"]["geojson"]["features"][0]
+    assert feature["properties"]["name"] == "块0"
+    lon, lat = feature["geometry"]["coordinates"][0][0]
+    assert -180 <= lon <= 180 and -90 <= lat <= 90
+
+
+def test_vector_rejects_raster(root):
+    path = root / "cat" / "a.tif"
+    response = client.get("/api/vector", params={"path": str(path)})
+    assert response.status_code == 400
+    assert "不是矢量" in response.json()["detail"]
+
+
+def test_inspect_rejects_vector(root, make_geojson):
+    path = make_geojson("cat/zones.geojson", count=1)
+    response = client.post("/api/catalog/inspect", json={"path": str(path)})
+    assert response.status_code == 400
+    assert "/api/vector/state" in response.json()["detail"]

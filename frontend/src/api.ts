@@ -4,7 +4,8 @@
  * 注入方式：`window.__MGIS_BASE__ = 'http://127.0.0.1:端口'`，或构建期 VITE_MGIS_BASE。
  */
 import type {
-  BrowseDto, CogStateDto, ConversionDto, Counts, DeletionDto, SpecDto, ViewDto,
+  BrowseDto, CogStateDto, ConversionDto, Counts, DeletionDto, SpecDto,
+  VectorDto, VectorStateDto, ViewDto,
 } from './types'
 
 const BASE: string =
@@ -75,4 +76,14 @@ export const api = {
   /** 瓦片模板：Leaflet 自己填 {z}/{x}/{y}，其余参数原样带走 */
   tileUrl: (path: string) =>
     `${BASE}/api/tiles/{z}/{x}/{y}.png?path=${encodeURIComponent(path)}`,
+
+  /** 矢量详情：不读几何，面板选中时用 */
+  vectorState: (path: string, layer?: string | null) =>
+    request<VectorStateDto>(`/api/vector/state?path=${encodeURIComponent(path)}`
+      + (layer ? `&layer=${encodeURIComponent(layer)}` : '')),
+
+  /** 矢量入图：状态 + 要素页（服务端已转 WGS84） */
+  vector: (path: string, layer?: string | null) =>
+    request<VectorDto>(`/api/vector?path=${encodeURIComponent(path)}`
+      + (layer ? `&layer=${encodeURIComponent(layer)}` : '')),
 }

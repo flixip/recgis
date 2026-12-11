@@ -1,7 +1,7 @@
-'''Catalog：连接物理文件夹，给视图，转 COG。三个动作，别的都不做。
+'''Catalog：连接物理文件夹，给视图，转 COG，读矢量要素。
 
 它不缓存文件内容、不持有句柄、不认识前端——视图是"零打开"的纯文件名推断，
-详情（CogState）与转化才真正打开文件。
+详情（CogState / VectorState）与转化才真正打开文件。
 '''
 from __future__ import annotations
 
@@ -11,18 +11,23 @@ from typing import ClassVar
 
 from minigis.catalog.cog import FACTORS, MODES, RESAMPLING, check, convert
 from minigis.catalog.model import (
-    CogState, Conversion, ConversionMode, Deletion, Resource, View,
+    CogState, Conversion, ConversionMode, Deletion, FeaturePage, Resource,
+    VectorState, View,
 )
 from minigis.catalog.scan import Rule, Scanner
+from minigis.catalog.vector import VECTOR_LIMIT
+from minigis.catalog.vector import check as vector_check
+from minigis.catalog.vector import features as vector_features
 
 
 class Catalog:
-    '''一个 catalog = 一组挂载目录 + 三个能力（视图 / 检查 / 转化）。'''
+    '''一个 catalog = 一组挂载目录 + 五个能力（视图 / 栅格检查 / 矢量检查+要素 / 转化 / 删除）。'''
 
     FACTORS: ClassVar[tuple[int, ...]] = FACTORS
     RESAMPLING: ClassVar[str] = RESAMPLING
     MODES: ClassVar[tuple[ConversionMode, ...]] = MODES
     RULE: ClassVar[type[Rule]] = Rule
+    VECTOR_LIMIT: ClassVar[int] = VECTOR_LIMIT
 
     def __init__(self, *roots):
         self._roots: list[Path] = []
@@ -85,6 +90,16 @@ class Catalog:
     def inspect(self, path) -> CogState:
         '''能不能入图：有概览就给过，没有就给出下一步（见 CogState.advice）。'''
         return check(path)
+
+    def vector(self, path, layer: str | None = None) -> VectorState:
+        '''矢量能不能入图：坐标系、字段、层清单、当前层要素数（不读几何）。'''
+        return vector_check(path, layer)
+
+    def features(self, path, *, layer: str | None = None,
+                 limit: int = VECTOR_LIMIT,
+                 simplify: float | None = None) -> FeaturePage:
+        '''取前 limit 个要素，统一到 WGS84；给的是不是全量看 truncated。'''
+        return vector_features(path, layer=layer, limit=limit, simplify=simplify)
 
     def convert(self, path, *, mode: ConversionMode = "auto",
                 factors: tuple[int, ...] | None = None,

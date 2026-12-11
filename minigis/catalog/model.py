@@ -126,6 +126,65 @@ class View:
 
 
 @dataclass(frozen=True, slots=True)
+class VectorLayer:
+    '''矢量文件里的一层：名字 + 几何类型。shp/geojson 恒为一层，gpkg 可能多层。'''
+    name: str
+    geometry: str | None = None
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "geometry": self.geometry}
+
+
+@dataclass(frozen=True, slots=True)
+class VectorState:
+    '''一个矢量数据集的入图资格：坐标系、字段、几层、当前这层有多少要素。
+
+    与 CogState 对位：栅格问"能不能切片"，矢量问"是什么、多少、画哪层"。
+    矢量没有 ready/advice 那套——只要有坐标系就能画，没坐标系直接报错。
+    '''
+    path: Path
+    driver: str | None = None
+    crs: str | None = None
+    fields: tuple[str, ...] = ()
+    layers: tuple[VectorLayer, ...] = ()
+    layer: str | None = None
+    features: int = 0
+    geometry: str | None = None
+
+    @property
+    def name(self) -> str:
+        return self.path.name
+
+    @property
+    def multi_layer(self) -> bool:
+        return len(self.layers) > 1
+
+    def to_dict(self) -> dict:
+        '''前端拿到的形状：layer 是"实际画的那层"，不是调用方传进来的请求值。'''
+        return {"path": self.path.as_posix(), "name": self.name, "driver": self.driver,
+                "crs": self.crs, "fields": list(self.fields),
+                "layers": [layer.to_dict() for layer in self.layers],
+                "layer": self.layer, "features": self.features,
+                "geometry": self.geometry, "multi_layer": self.multi_layer}
+
+
+@dataclass(frozen=True, slots=True)
+class FeaturePage:
+    '''一次要素读取的结果：只给前 limit 个，truncated 明说"这不是全量"。
+
+    geojson 已经是 WGS84、RFC 7946 形状，前端不许再转坐标系。
+    '''
+    layer: str | None
+    returned: int
+    truncated: bool
+    geojson: dict
+
+    def to_dict(self) -> dict:
+        return {"layer": self.layer, "returned": self.returned,
+                "truncated": self.truncated, "geojson": self.geojson}
+
+
+@dataclass(frozen=True, slots=True)
 class CogState:
     '''单个文件的入图资格检查。ready 回答"能不能现在入图"，is_cog 回答"是不是最优形态"。'''
     path: Path

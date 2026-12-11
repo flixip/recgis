@@ -1,6 +1,10 @@
-/** 目录面板：选文件夹 → 视图 → 选中 → 查资格 → 转化/删除 → 加入地图。 */
+/** 目录面板：选文件夹 → 视图 → 选中 → 查资格 → 加入地图 / 转化 / 删除。
+ *
+ * 栅格与矢量在同一个列表里，但详情不同：栅格问"有没有概览"，矢量问
+ * "什么坐标系、多少要素、几个字段"。前者能补概览/转 COG，后者只谈入图。
+ */
 import { useState } from 'react'
-import type { CogStateDto, ResourceDto, ViewDto } from '../types'
+import type { CogStateDto, ResourceDto, VectorStateDto, ViewDto } from '../types'
 
 const REASON_TEXT: Record<string, string> = {
   hidden: '隐藏文件',
@@ -21,6 +25,7 @@ interface Props {
   roots: string[]
   selected: ResourceDto | null
   state: CogStateDto | null
+  vector: VectorStateDto | null
   busy: string | null
   onBrowse: () => void
   onUnmount: (path: string) => void
@@ -37,7 +42,7 @@ function human(bytes: number): string {
 }
 
 export function CatalogPanel(props: Props) {
-  const { view, roots, selected, state, busy } = props
+  const { view, roots, selected, state, vector, busy } = props
   const [showSkipped, setShowSkipped] = useState(false)
 
   return (
@@ -123,21 +128,46 @@ export function CatalogPanel(props: Props) {
               {state.advice && <div className="mgis-advice">{state.advice}</div>}
             </>
           )}
+          {vector && (
+            <>
+              <div className="mgis-badges">
+                <span className="mgis-badge ok">{vector.features} 个要素</span>
+                <span className="mgis-badge">{vector.geometry ?? '未知几何'}</span>
+                <span className="mgis-badge">{vector.crs ?? '无坐标系'}</span>
+                {vector.multi_layer && (
+                  <span className="mgis-badge warn">{vector.layers.length} 层（只画这层）</span>
+                )}
+              </div>
+              <div className="mgis-meta">
+                {vector.driver ?? '未知驱动'} · {vector.layer ?? '—'} · {vector.fields.length} 个字段
+              </div>
+              {vector.fields.length > 0 && (
+                <div className="mgis-fields" title={vector.fields.join(' / ')}>
+                  {vector.fields.slice(0, 6).join(' · ')}
+                  {vector.fields.length > 6 && ` …+${vector.fields.length - 6}`}
+                </div>
+              )}
+            </>
+          )}
           <div className="mgis-actions">
             <button className="mgis-btn mgis-btn-primary"
                     disabled={busy === 'add'}
                     onClick={() => props.onAdd(selected)}>
               加入地图
             </button>
-            <button className="mgis-btn" disabled={!state || busy === 'convert'}
-                    title="内部优先：已有内嵌就继续内嵌，否则外挂"
-                    onClick={() => props.onConvert('auto')}>
-              补概览
-            </button>
-            <button className="mgis-btn" disabled={!state || busy === 'convert'}
-                    onClick={() => props.onConvert('cog')}>
-              转 COG
-            </button>
+            {selected.kind === 'raster' && (
+              <>
+                <button className="mgis-btn" disabled={!state || busy === 'convert'}
+                        title="内部优先：已有内嵌就继续内嵌，否则外挂"
+                        onClick={() => props.onConvert('auto')}>
+                  补概览
+                </button>
+                <button className="mgis-btn" disabled={!state || busy === 'convert'}
+                        onClick={() => props.onConvert('cog')}>
+                  转 COG
+                </button>
+              </>
+            )}
             <button className="mgis-btn mgis-btn-danger" disabled={busy === 'delete'}
                     onClick={() => props.onDelete(selected)}>
               删除

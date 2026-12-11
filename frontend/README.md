@@ -30,9 +30,9 @@ another platform" 再 `pnpm approve-builds` 放行即可。
 
 | 组件 | 职责 | 不做什么 |
 |---|---|---|
-| `MapCanvas` | 一个命令式 Leaflet 实例，按 `layers` 同步 TileLayer | 不认识服务地址、不存业务状态 |
+| `MapCanvas` | 一个命令式 Leaflet 实例；栅格走 TileLayer，矢量走 L.geoJSON，按 `layers` 同步 | 不认识服务地址、不转坐标系、不存业务状态 |
 | `FolderPicker` | 服务端目录树（盘符/上一级/子目录）→ 选文件夹 | 不手输路径；不碰 mount |
-| `CatalogPanel` | 选文件夹 → 视图 → 选中 → inspect → 转化/删除 | 不直接拼 HTTP，全部走 `api` |
+| `CatalogPanel` | 选文件夹 → 视图 → 选中 → 查资格（栅格 CogState / 矢量 VectorState）→ 转化/删除 | 不直接拼 HTTP，全部走 `api` |
 | `Legend` | 按 `legend.kind`（ramp/blocks/entries）画 | 不猜渲染语义 |
 | `App` | 状态与动作编排 | 不写样式细节 |
 
