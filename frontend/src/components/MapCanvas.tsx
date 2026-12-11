@@ -40,6 +40,7 @@ export function MapCanvas({ layers, fit }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const tilesRef = useRef<Map<string, L.TileLayer>>(new Map())
+  const urlsRef = useRef<Map<string, string>>(new Map())
   const shapesRef = useRef<Map<string, L.GeoJSON>>(new Map())
 
   useEffect(() => {
@@ -76,19 +77,23 @@ export function MapCanvas({ layers, fit }: Props) {
     return name
   }
 
-  /** 栅格：一层瓦片（目录图层走 titiler，URL 图层直接用模板） */
+  /** 栅格：一层瓦片（本地服务走 /api/services 代理，外部服务直接用它的模板） */
   const syncTile = (map: L.Map, layer: Layer, pane: string) => {
     let tile = tilesRef.current.get(layer.id)
     if (!tile) {
-      const url = layer.url ?? api.tileUrl(layer.path as string)
-      tile = L.tileLayer(url, {
+      tile = L.tileLayer(layer.tiles, {
         pane,
         maxZoom: 22,
         maxNativeZoom: 22,
         opacity: layer.opacity,
-        attribution: layer.source === 'url' ? layer.name : 'minigis · titiler',
+        attribution: layer.service.source === 'external' ? layer.service.name : 'minigis · titiler',
       })
       tilesRef.current.set(layer.id, tile)
+      urlsRef.current.set(layer.id, layer.tiles)
+    } else if (urlsRef.current.get(layer.id) !== layer.tiles) {
+      // 服务的 rev 变了（渲染改了）→ 模板变了 → 只重载这一层的瓦片
+      tile.setUrl(layer.tiles)
+      urlsRef.current.set(layer.id, layer.tiles)
     }
     if (layer.visible) {
       if (!map.hasLayer(tile)) tile.addTo(map)
@@ -114,7 +119,7 @@ export function MapCanvas({ layers, fit }: Props) {
           }),
         onEachFeature: (feature, target) => {
           const props = (feature.properties ?? null) as Record<string, unknown> | null
-          target.bindTooltip(labelOf(props, String(feature.id ?? layer.name)),
+          target.bindTooltip(labelOf(props, String(feature.id ?? layer.service.name)),
             { sticky: true, direction: 'top' })
         },
       })
@@ -171,11 +176,12 @@ export function MapCanvas({ layers, fit }: Props) {
       if (bounds?.isValid()) map.fitBounds(bounds, { padding: [24, 24] })
       return
     }
-    if (!layer.path) return
-    api.bounds(layer.path)
+    if (!layer.service.path) return
+    api.bounds(layer.service.path)
       .then(({ bounds }) => map.fitBounds(bounds as L.LatLngBoundsExpression, { padding: [24, 24] }))
       .catch(() => { /* 视野失败不该拦住出图 */ })
   }, [fit, layers])
 
   return <div className="mgis-map" ref={hostRef} />
 }
+

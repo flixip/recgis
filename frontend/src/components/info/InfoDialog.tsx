@@ -25,7 +25,7 @@ interface Props {
   loading: boolean
   busy: string | null
   onClose: () => void
-  onAdd: () => void
+  onPublish: () => void
   onConvert: (mode: 'auto' | 'external' | 'internal' | 'cog') => void
   onDelete: () => void
   onPage: (offset: number) => void
@@ -48,6 +48,8 @@ export function InfoDialog(props: Props) {
   ]
 
   const dir = resource.path.replace(/[\\/][^\\/]+$/, '')
+  // 发布门槛在服务端（栅格要有概览）：界面上提前说清楚，别等点了才弹 422
+  const publishable = isVector || !state || state.ready
 
   return (
     <Modal
@@ -61,9 +63,12 @@ export function InfoDialog(props: Props) {
       footer={
         <>
           <button className="mgis-btn mgis-btn-primary"
-                  disabled={busy === 'add'}
-                  onClick={props.onAdd}>
-            加入地图
+                  disabled={busy === 'publish' || !publishable}
+                  title={publishable
+                    ? '真源只有属性；发布成服务后才带渲染参数、才能进图层'
+                    : '还没有概览层：先「补概览」或「转 COG」，否则首屏要扫全图'}
+                  onClick={props.onPublish}>
+            发布为服务
           </button>
           {resource.kind === 'raster' && (
             <>
@@ -116,3 +121,4 @@ export function InfoDialog(props: Props) {
     </Modal>
   )
 }
+

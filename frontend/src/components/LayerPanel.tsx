@@ -22,7 +22,6 @@ interface Props {
   onRename: (id: string, name: string) => void
   onLocate: (id: string) => void
   onRemove: (id: string) => void
-  onAddUrl: (url: string) => void
   onClear: () => void
 }
 
@@ -35,27 +34,9 @@ export function LayerPanel(props: Props) {
   const [dropId, setDropId] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
-  const [url, setUrl] = useState('')
-  const [error, setError] = useState<string | null>(null)
 
   /** 显示顺序：上 → 下 */
   const rows = [...layers].reverse()
-
-  const submitUrl = () => {
-    const text = url.trim()
-    if (!text) {
-      setError('先粘一个瓦片模板')
-      return
-    }
-    const missing = ['{z}', '{x}', '{y}'].filter((token) => !text.includes(token))
-    if (missing.length > 0) {
-      setError(`模板里缺 ${missing.join(' / ')}（形如 …/{z}/{x}/{y}.png）`)
-      return
-    }
-    setError(null)
-    setUrl('')
-    props.onAddUrl(text)
-  }
 
   /** 拖到某一行的位置 = 放到那一行上面（显示顺序），再换算回叠放顺序 */
   const drop = (targetId: string) => {
@@ -95,7 +76,7 @@ export function LayerPanel(props: Props) {
         <>
           <div className="mgis-layer-body">
             {rows.length === 0 && (
-              <div className="mgis-layer-empty">左侧选中文件，点“加入地图”</div>
+              <div className="mgis-layer-empty">左侧「服务」页签点一个，就能加到地图</div>
             )}
             {rows.map((layer) => {
               const active = layer.id === activeId
@@ -140,12 +121,13 @@ export function LayerPanel(props: Props) {
                              }} />
                     ) : (
                       <span className="mgis-layer-name"
-                            title={`${layer.path ?? layer.url ?? layer.name}　双击改名`}
-                            onDoubleClick={() => { setEditing(layer.id); setDraft(layer.name) }}>
-                        {layer.name}
+                            title={`${layer.service.path ?? layer.service.url ?? layer.service.name}　双击改名`}
+                            onDoubleClick={() => { setEditing(layer.id); setDraft(layer.service.name) }}>
+                        {layer.service.name}
                       </span>
                     )}
-                    {layer.source === 'url' && <span className="mgis-layer-tag">URL</span>}
+                    {layer.service.source === 'external' && <span className="mgis-layer-tag">外部</span>}
+                    {layer.service.stale && <span className="mgis-layer-tag is-warn">失效</span>}
                     <span className={`mgis-layer-kind mgis-kind--${layer.kind}`}>{KIND_LABEL[layer.kind]}</span>
                     <span className="mgis-layer-ops">
                       <button className="mgis-icon-btn" title="上移一层"
@@ -173,19 +155,14 @@ export function LayerPanel(props: Props) {
           </div>
 
           <div className="mgis-layer-foot">
-            <div className="mgis-layer-foot-row">
-              <input className="mgis-input" placeholder="…/{z}/{x}/{y}.png"
-                     value={url}
-                     onChange={(event) => { setUrl(event.target.value); setError(null) }}
-                     onKeyDown={(event) => { if (event.key === 'Enter') submitUrl() }} />
-              <button className="mgis-btn mgis-btn-sm" onClick={submitUrl}>加 URL</button>
+            <div className="mgis-layer-hint">
+              拖拽换叠放顺序 · × 只移出地图，服务还在「服务」页签里
             </div>
-            {error
-              ? <div className="mgis-layer-error">{error}</div>
-              : <div className="mgis-layer-hint">拖拽换叠放顺序 · 暂不落盘</div>}
           </div>
         </>
       )}
     </section>
   )
 }
+
+

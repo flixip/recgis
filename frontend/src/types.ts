@@ -68,6 +68,8 @@ export interface DeletionDto {
   removed: string[]
   sidecars: string[]
   freed_bytes: number
+  /** 级联删掉的服务 id（真源没了，服务也就没了） */
+  services_removed?: string[]
 }
 
 /** 服务端 /api/spec 的图例载荷：图例形态由渲染形态唯一决定。 */
@@ -100,23 +102,44 @@ export interface SpecDto {
   }
 }
 
-/** 地图上的一层。数组顺序 = 叠放顺序（0 在最下），与 dsh-vrms 的 MapState 同口径。
+/** 渲染形态：与 minigis/core/render.py 的 MODES 一一对应，改一处必须改另一处。 */
+export type RenderMode = 'rgb' | 'continuous' | 'unique' | 'classes'
+
+/** 服务来源：local = 目录真源发布出来的；external = 粘进来的 XYZ 模板（只读）。
  *
- * 归一化口径：不管从目录来的还是手填的，一层就是"一张瓦片模板（或一份要素）
- * + 一组显示参数"，这样图层管理器才只需管同一件事。
+ * 服务是入图的唯一入口——图层不持有文件路径，只持有 serviceId。
+ * rev 只随渲染变（改名不动），瓦片 URL 带 rev 只为破浏览器缓存。
+ */
+export interface ServiceDto {
+  id: string
+  name: string
+  source: 'local' | 'external'
+  kind: ResourceKind          // raster = 瓦片服务；vector = 要素服务（无渲染）
+  path: string | null
+  url: string | null
+  render: Record<string, unknown> | null
+  mode: RenderMode | null
+  rev: number
+  created_at: number
+  updated_at: number
+  stale: boolean
+}
+
+/** 地图上的一层：一个服务 = 一层（显示参数在这里，不在服务里）。
+ *
+ * 数组顺序 = 叠放顺序（0 在最下）。tiles 是"服务 + rev"派生出来的快照，
+ * 服务改了渲染就重新生成；不要手改它，那是两套真值的开端。
  */
 export interface Layer {
-  id: string
-  path: string | null           // 目录图层：服务端路径；URL 图层为 null
-  name: string
-  kind: ResourceKind            // URL 图层是栅格（瓦片）
-  source: 'catalog' | 'url'
+  id: string                   // = service.id
+  service: ServiceDto
+  kind: ResourceKind           // 外部服务一律 raster（瓦片）
   visible: boolean
-  opacity: number               // 0–1
-  color: string                 // 列表小方块 / 矢量描边色
-  spec: SpecDto | null          // 栅格：渲染三元组
+  opacity: number              // 0–1
+  color: string                // 列表小方块 / 矢量描边色
+  spec: SpecDto | null         // 栅格：渲染三元组
   feature: FeatureCollection | null  // 矢量：WGS84 GeoJSON
-  url: string | null            // 外部 XYZ 模板
+  tiles: string                // Leaflet 用的瓦片模板（含 {z}/{x}/{y}）
 }
 
 /** GeoJSON 的最小形状：前端只用 Leaflet 关心的那点结构。 */

@@ -4,8 +4,8 @@
  * 注入方式：`window.__MGIS_BASE__ = 'http://127.0.0.1:端口'`，或构建期 VITE_MGIS_BASE。
  */
 import type {
-  BrowseDto, CogStateDto, ConversionDto, Counts, DeletionDto, RasterInfoDto, SpecDto,
-  TableDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
+  BrowseDto, CogStateDto, ConversionDto, Counts, DeletionDto, RasterInfoDto, ServiceDto,
+  SpecDto, TableDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
 } from './types'
 
 const BASE: string =
@@ -73,9 +73,35 @@ export const api = {
       `/api/bounds?path=${encodeURIComponent(path)}`,
     ),
 
-  /** 瓦片模板：Leaflet 自己填 {z}/{x}/{y}，其余参数原样带走 */
-  tileUrl: (path: string) =>
-    `${BASE}/api/tiles/{z}/{x}/{y}.png?path=${encodeURIComponent(path)}`,
+  /** 瓦片模板：Leaflet 自己填 {z}/{x}/{y}，服务 id + rev 决定地址 */
+  tileUrl: (serviceId: string, rev: number) =>
+    `${BASE}/api/services/${encodeURIComponent(serviceId)}/tiles/{z}/{x}/{y}.png?rev=${rev}`,
+
+  /* -------------------------------------------------------------- 服务层 */
+
+  /** 服务列表：没有真源的（stale）也在里面，前端自己标 */
+  services: () => request<{ services: ServiceDto[]; home: string }>('/api/services'),
+
+  /** 从目录发布：render 缺省 = 服务端推荐档 */
+  publish: (path: string, render?: Record<string, unknown> | null, name?: string) =>
+    request<ServiceDto>('/api/services', json({ path, render, name })),
+
+  /** 外部服务：粘一个含 {z}/{x}/{y} 的模板，只读 */
+  publishUrl: (url: string, name?: string) =>
+    request<ServiceDto>('/api/services', json({ url, name })),
+
+  /** 改服务：render 传了才 bump rev；remark 只改名 */
+  updateService: (id: string, patch: { render?: Record<string, unknown> | null; name?: string }) =>
+    request<ServiceDto>(`/api/services/${encodeURIComponent(id)}`,
+      { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) }),
+
+  deleteService: (id: string) =>
+    request<{ deleted: boolean; id: string }>(`/api/services/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }),
+
+  /** 服务自己的 spec（渲染来自服务，不是调用方） */
+  serviceSpec: (id: string) =>
+    request<SpecDto & { service: ServiceDto }>(`/api/services/${encodeURIComponent(id)}/spec`),
 
   /** 矢量详情：不读几何，面板选中时用 */
   vectorState: (path: string, layer?: string | null) =>

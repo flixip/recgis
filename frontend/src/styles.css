@@ -563,4 +563,28 @@ body {
 .mgis-item:hover .mgis-item-ops,
 .mgis-item.is-active .mgis-item-ops { opacity: 1; }
 
+/* ------------------------------------------------- 侧栏内页签（资源 / 服务） */
+.mgis-tabs--panel {
+  padding: 3px; gap: 3px; border: 1px solid var(--mgis-line-soft); border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface-3);
+}
+.mgis-tabs--panel .mgis-tab {
+  flex: 1; padding: 4px 0 5px; margin-bottom: 0; border-bottom: 0; text-align: center;
+  border-radius: var(--mgis-radius-xs); font-size: var(--mgis-fs-sm);
+}
+.mgis-tabs--panel .mgis-tab.is-on { background: var(--mgis-surface); box-shadow: inset 0 0 0 1px var(--mgis-line-soft); }
+.mgis-tag--warn {
+  color: var(--mgis-warn); background: var(--mgis-warn-soft); box-shadow: inset 0 0 0 1px var(--mgis-warn-line);
+}
+.mgis-item.is-stale .mgis-item-name { color: var(--mgis-text-faint); }
+/* 服务行：名字只占内容宽，后面紧跟模式标签，v1 与 × 固定贴右 */
+.mgis-item--service .mgis-item-name { flex: 0 1 auto; }
+.mgis-item-flex { flex: 1; min-width: 4px; }
+.mgis-item--service .mgis-item-ops { opacity: .35; }
+.mgis-item--service:hover .mgis-item-ops { opacity: 1; }
+.mgis-service-add {
+  display: flex; gap: 6px; margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--mgis-line-soft);
+}
+.mgis-note--error { color: var(--mgis-danger-text); }
+
 

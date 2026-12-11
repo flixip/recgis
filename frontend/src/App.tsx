@@ -7,7 +7,8 @@ import { LayerPanel } from './components/LayerPanel'
 import { Legend } from './components/Legend'
 import { InfoDialog } from './components/info/InfoDialog'
 import type {
-  CogStateDto, Layer, RasterInfoDto, ResourceDto, TableDto, VectorInfoDto, ViewDto,
+  CogStateDto, Layer, RasterInfoDto, ResourceDto, ServiceDto, TableDto, VectorInfoDto,
+  ViewDto,
 } from './types'
 
 type Notice = { kind: 'ok' | 'error'; text: string } | null
@@ -38,6 +39,7 @@ export function App() {
   const [table, setTable] = useState<TableDto | null>(null)
   const [tableBusy, setTableBusy] = useState(false)
   const [layers, setLayers] = useState<Layer[]>([])
+  const [services, setServices] = useState<ServiceDto[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice>(null)
@@ -50,6 +52,11 @@ export function App() {
     setRoots(next.roots)
   }
 
+  /** 服务列表是另一个真源（落盘），刷新页面/发布之后都要重读 */
+  const refreshServices = async () => {
+    setServices((await api.services()).services)
+  }
+
   useEffect(() => {
     api.catalog()
       .then(({ roots: known }) => {
@@ -57,6 +64,8 @@ export function App() {
         if (known.length > 0) return refresh()
       })
       .catch((error: Error) => setNotice({ kind: 'error', text: `连不上服务：${error.message}` }))
+    refreshServices().catch((error: Error) =>
+      setNotice({ kind: 'error', text: `读服务列表失败：${error.message}` }))
   }, [])
 
   const run = async (tag: string, action: () => Promise<void>) => {
@@ -125,7 +134,7 @@ export function App() {
     }
   }
 
-  /** 新层一律插到最上面；同 id 再加 = 原位置替换（保留已有的显隐/透明度/颜色） */
+  /** 新层一律插到最上面；同一服务再加 = 原位置刷新（保留显隐/透明度/颜色） */
   const addLayer = (layer: Layer) => {
     setLayers((current) => {
       const index = current.findIndex((item) => item.id === layer.id)
@@ -147,17 +156,31 @@ export function App() {
     setActiveId(layer.id)
   }
 
-  /** 加入地图：栅格要渲染参数，矢量要要素（服务端已转 WGS84）。 */
-  const onAdd = (resource: ResourceDto) => run('add', async () => {
-    if (resource.kind === 'vector') {
-      const dto = await api.vector(resource.path)
+  /** 服务的瓦片地址：外部服务直接用它的模板；本地服务走代理，rev 破缓存 */
+  const tilesOf = (service: ServiceDto) =>
+    service.source === 'external' && service.url
+      ? service.url
+      : api.tileUrl(service.id, service.rev)
+
+  /** 服务入图：本地栅格要 spec（图例+meta），本地矢量要要素页，外部服务什么都没有 */
+  const onAddService = (service: ServiceDto) => run('add', async () => {
+    if (service.source === 'external') {
       addLayer({
-        id: resource.path, path: resource.path, name: resource.name,
-        kind: 'vector', source: 'catalog', visible: true, opacity: 1,
-        spec: null, feature: dto.features.geojson, url: null, color: LAYER_COLORS[0],
+        id: service.id, service, kind: 'raster', visible: true, opacity: 1,
+        spec: null, feature: null, tiles: service.url ?? '', color: LAYER_COLORS[0],
       })
-      setFit({ id: resource.path, key: Date.now() })
-      setInfoOpen(false)
+      setNotice({ kind: 'ok', text: `已加入外部服务：${service.name}` })
+      return
+    }
+    if (service.stale || !service.path) throw new Error('这个服务的真源不在了，先重新发布')
+
+    if (service.kind === 'vector') {
+      const dto = await api.vector(service.path)
+      addLayer({
+        id: service.id, service, kind: 'vector', visible: true, opacity: 1,
+        spec: null, feature: dto.features.geojson, tiles: '', color: LAYER_COLORS[0],
+      })
+      setFit({ id: service.id, key: Date.now() })
       const { returned, truncated } = dto.features
       setNotice({
         kind: 'ok',
@@ -168,30 +191,44 @@ export function App() {
       return
     }
 
-    const spec = await api.spec(resource.path)
+    const spec = await api.serviceSpec(service.id)
     addLayer({
-      id: resource.path, path: resource.path, name: resource.name,
-      kind: 'raster', source: 'catalog', visible: true, opacity: 1,
-      spec, feature: null, url: null, color: LAYER_COLORS[0],
+      id: service.id, service, kind: 'raster', visible: true, opacity: 1,
+      spec, feature: null, tiles: tilesOf(service), color: LAYER_COLORS[0],
     })
-    setFit({ id: resource.path, key: Date.now() })
-    setInfoOpen(false)
+    setFit({ id: service.id, key: Date.now() })
     setNotice({
       kind: 'ok',
       text: spec.render_helper === 'recommend'
-        ? '已加入地图：服务端按规则推荐了渲染参数'
-        : '已加入地图：按调用方参数渲染',
+        ? `已加入服务：${service.name}（服务端推荐渲染）`
+        : `已加入服务：${service.name}`,
     })
   })
 
-  /** 手填一层瓦片：合法性和连通性都不在这里查，报错会出现在瓦片请求里 */
-  const onAddUrl = (url: string) => {
-    const id = `url:${url}`
-    addLayer({
-      id, path: null, name: urlLabel(url), kind: 'raster', source: 'url',
-      visible: true, opacity: 1, spec: null, feature: null, url, color: LAYER_COLORS[0],
+  /** 发布真源为服务：发布成功就把这层加到地图上，省一次点击 */
+  const onPublish = (resource: ResourceDto) => run('publish', async () => {
+    const service = await api.publish(resource.path)
+    await refreshServices()
+    setInfoOpen(false)
+    await onAddService(service)
+  })
+
+  /** 粘一个 XYZ 模板 = 建一个外部服务（只读），不是直接塞一层 */
+  const onPublishUrl = (url: string) => run('publish', async () => {
+    const service = await api.publishUrl(url)
+    await refreshServices()
+    setNotice({ kind: 'ok', text: `已添加外部服务：${service.name}` })
+  })
+
+  const onDeleteService = (service: ServiceDto) => {
+    if (!window.confirm(`删除服务「${service.name}」？真源文件不会被删。`)) return
+    run('service-delete', async () => {
+      await api.deleteService(service.id)
+      setLayers((current) => current.filter((item) => item.id !== service.id))
+      setActiveId((current) => (current === service.id ? null : current))
+      await refreshServices()
+      setNotice({ kind: 'ok', text: `已删除服务：${service.name}` })
     })
-    setNotice({ kind: 'ok', text: `已加入外部瓦片：${urlLabel(url)}` })
   }
 
   const onToggle = (id: string) => setLayers((current) =>
@@ -200,8 +237,16 @@ export function App() {
   const onOpacity = (id: string, opacity: number) => setLayers((current) =>
     current.map((item) => (item.id === id ? { ...item, opacity } : item)))
 
-  const onRename = (id: string, name: string) => setLayers((current) =>
-    current.map((item) => (item.id === id ? { ...item, name } : item)))
+  /** 图层改名 = 改服务名（图层没有自己的名字，名字只在服务上） */
+  const onRename = async (id: string, name: string) => {
+    try {
+      const service = await api.updateService(id, { name })
+      setServices((current) => current.map((item) => (item.id === id ? service : item)))
+      setLayers((current) => current.map((item) => (item.id === id ? { ...item, service } : item)))
+    } catch (error) {
+      setNotice({ kind: 'error', text: (error as Error).message })
+    }
+  }
 
   const onMove = (id: string, delta: number) => setLayers((current) => {
     const from = current.findIndex((item) => item.id === id)
@@ -246,11 +291,15 @@ export function App() {
   }
 
   const onDelete = (resource: ResourceDto) => {
-    if (!window.confirm(`删除 ${resource.name} 及其旁车（.ovr/.aux.xml 等）？`)) return
+    if (!window.confirm(`删除 ${resource.name} 及其旁车（.ovr/.aux.xml 等）？\n指向它的服务也会一起删掉。`)) return
     run('delete', async () => {
       const result = await api.remove(resource.path)
-      setLayers((current) => current.filter((layer) => layer.path !== resource.path))
-      setActiveId((current) => (current === resource.path ? null : current))
+      // 服务被级联删了：图层跟着下掉（手动挪文件不会走到这里，那种情况靠 stale）
+      const { services: next } = await api.services()
+      setServices(next)
+      const alive = new Set(next.map((item) => item.id))
+      setLayers((current) => current.filter((layer) => alive.has(layer.id)))
+      setActiveId((current) => (current && !alive.has(current) ? null : current))
       setSelected(null)
       setInfoOpen(false)
       setState(null)
@@ -258,9 +307,11 @@ export function App() {
       setVectorInfo(null)
       setTable(null)
       await refresh()
+      const cascaded = result.services_removed?.length ?? 0
       setNotice({
         kind: 'ok',
-        text: `删了 ${result.removed.length} 个文件，释放 ${(result.freed_bytes / 1024 ** 2).toFixed(2)} MB`,
+        text: `删了 ${result.removed.length} 个文件，释放 ${(result.freed_bytes / 1024 ** 2).toFixed(2)} MB`
+          + (cascaded > 0 ? `，连带 ${cascaded} 个服务` : ''),
       })
     })
   }
@@ -287,13 +338,17 @@ export function App() {
         <CatalogPanel
           view={view}
           roots={roots}
+          services={services}
           selected={selected}
           inspecting={busy === 'inspect'}
           busy={busy}
           onBrowse={() => setPicking(true)}
           onUnmount={onUnmount}
           onSelect={onSelect}
-          onAdd={onAdd}
+          onPublish={onPublish}
+          onAddService={onAddService}
+          onDeleteService={onDeleteService}
+          onPublishUrl={onPublishUrl}
         />
 
         <div className="mgis-stage">
@@ -310,19 +365,18 @@ export function App() {
             onRename={onRename}
             onLocate={onLocate}
             onRemove={onRemoveLayer}
-            onAddUrl={onAddUrl}
             onClear={() => { setLayers([]); setActiveId(null) }}
           />
 
           {shown && (
             <div className="mgis-legend-box">
               <div className="mgis-legend-head">
-                {shown.name}
+                {shown.service.name}
                 <em>{shown.kind === 'vector'
                   ? '矢量'
-                  : shown.source === 'url'
-                    ? '外部瓦片'
-                    : shown.spec?.render_helper === 'recommend' ? '服务端推荐' : '调用方指定'}</em>
+                  : shown.service.source === 'external'
+                    ? '外部服务'
+                    : shown.spec?.render_helper === 'recommend' ? '服务端推荐' : '服务渲染'}</em>
               </div>
               {shown.kind === 'vector' ? (
                 <div className="mgis-legend">
@@ -332,8 +386,8 @@ export function App() {
                   </div>
                   <div className="mgis-legend-meta">描边与填充同色 · 悬停看名称</div>
                 </div>
-              ) : shown.source === 'url' ? (
-                <div className="mgis-legend-meta">{shown.url}</div>
+              ) : shown.service.source === 'external' ? (
+                <div className="mgis-legend-meta">{shown.service.url}</div>
               ) : (
                 <>
                   {shown.spec && <Legend legend={shown.spec.legend} />}
@@ -363,7 +417,7 @@ export function App() {
           loading={busy === 'inspect'}
           busy={busy}
           onClose={closeInfo}
-          onAdd={() => onAdd(selected)}
+          onPublish={() => onPublish(selected)}
           onConvert={onConvert}
           onDelete={() => onDelete(selected)}
           onPage={onTablePage}
@@ -372,3 +426,4 @@ export function App() {
     </div>
   )
 }
+
