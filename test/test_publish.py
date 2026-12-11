@@ -31,14 +31,18 @@ def test_local_service_canonicalizes_render(store, tif):
     assert service.render["colormap"] == "viridis"
     assert service.render["rescale"] == "1:10"
     assert service.rev == 1
-    assert service.name == "a·连续"
+    assert service.name == "a"          # 名字只认数据，不带渲染
     assert service.stale is False
 
 
-def test_no_render_means_recommend(store, tif):
+def test_no_render_stays_null_at_store_level(store, tif):
+    """存储层允许 render=None（"到时候按推荐"），但 gisserver 发布时会当场算成具体值。
+
+    这一层不做推荐计算：读栅格是 gisserver/渲染层的事，store 只管存。
+    """
     service = store.create(path=tif)
     assert service.render is None and service.mode is None
-    assert service.name == "a·推荐"
+    assert service.name == "a"
 
 
 def test_bad_render_is_rejected_before_persist(store, tif):
@@ -108,3 +112,4 @@ def test_broken_row_does_not_kill_the_table(store, tif):
     raw["services"].append({"name": "half written"})
     store.path.write_text(json.dumps(raw), encoding="utf-8")
     assert [s.id for s in ServiceStore(store.path).all()] == [service.id]
+

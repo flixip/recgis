@@ -258,20 +258,26 @@ def test_publish_local_service(root, services):
     path = str(root / "cat" / "a.tif")          # 64×64，没有概览也算 ready
     service = client.post("/api/services", json={"path": path}).json()
     assert service["source"] == "local" and service["rev"] == 1
-    assert service["mode"] is None and service["stale"] is False
-    assert service["name"] == "a·推荐"
+    # 发布时就把推荐档算成具体值：服务没有"到时候再说"的渲染
+    assert service["render"] and service["mode"]
+    assert service["stale"] is False
+    assert service["name"] == "a"          # 名字不带渲染，模式另算
 
     listed = client.get("/api/services", params={"path": path}).json()
     assert [s["id"] for s in listed["services"]] == [service["id"]]
 
 
-def test_publish_refuses_unready_and_vector(root, services, make_geojson):
+def test_publish_refuses_unready_and_accepts_vector(root, services, make_geojson):
     big = client.post("/api/services", json={"path": str(root / "cat" / "big.tif")})
     assert big.status_code == 422 and "概览" in big.json()["detail"]
 
+    # 矢量也能发布成服务（只是没有渲染参数），否则矢量根本上不了图
     vector = client.post("/api/services",
                          json={"path": str(make_geojson("cat/one.geojson", count=1))})
-    assert vector.status_code == 400 and "不是栅格" in vector.json()["detail"]
+    assert vector.status_code == 200 and vector.json()["kind"] == "vector"
+    assert client.get(f"/api/services/{vector.json()['id']}/spec").status_code == 400
+    assert client.patch(f"/api/services/{vector.json()['id']}",
+                        json={"render": {"mode": "continuous", "bidx": [1]}}).status_code == 422
 
     missing = client.post("/api/services", json={})
     assert missing.status_code == 422
@@ -344,4 +350,6 @@ def test_stale_service_is_listed_but_404s(services, tmp_path, make_tif):
     listed = client.get("/api/services").json()["services"]
     assert [s["stale"] for s in listed if s["id"] == sid] == [True]
     assert client.get(f"/api/services/{sid}/spec").status_code == 404
+
+
 

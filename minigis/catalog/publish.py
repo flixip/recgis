@@ -23,6 +23,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
+from minigis.catalog.scan import Rule
 from minigis.core import render
 
 Source = Literal["local", "external"]
@@ -49,9 +50,10 @@ class Service:
     id: str
     name: str
     source: Source
+    kind: str = "raster"                  # raster | vector（矢量服务没有渲染参数）
     path: Path | None = None          # local 才有
     url: str | None = None            # external 才有（含 {z}/{x}/{y} 的模板）
-    render: dict[str, Any] | None = None   # local 才有；None = 服务端推荐档
+    render: dict[str, Any] | None = None   # local 栅格才有；None = 服务端推荐档
     rev: int = 1
     created_at: float = 0.0
     updated_at: float = 0.0
@@ -66,17 +68,20 @@ class Service:
         return self.path is not None and not self.path.exists()
 
     def to_dict(self) -> dict[str, Any]:
-        return {"id": self.id, "name": self.name, "source": self.source,
+        return {"id": self.id, "name": self.name, "source": self.source, "kind": self.kind,
                 "path": self.path.as_posix() if self.path else None,
                 "url": self.url, "render": self.render, "mode": self.mode,
                 "rev": self.rev, "created_at": self.created_at,
                 "updated_at": self.updated_at, "stale": self.stale}
 
 
-def _default_name(path: Path | None, url: str | None, mode: str | None) -> str:
+def _default_name(path: Path | None, url: str | None, mode: str | None = None) -> str:
+    """默认名只取"这是哪份数据"，不带渲染——名字是人的标签，渲染是服务的属性，
+
+    把"·分级"写进名字，改一次渲染名字就打脸了（模式由前端单独显示）。
+    """
     if path is not None:
-        return f"{path.stem}·{MODE_LABEL.get(mode or '', '推荐')}"
-    host = ""
+        return path.stem
     try:
         host = url.split("//", 1)[-1].split("/", 1)[0] if url else ""
     except ValueError:
@@ -124,6 +129,7 @@ class ServiceStore:
                         id=str(row["id"]),
                         name=str(row.get("name") or row["id"]),
                         source=row.get("source", "local"),
+                        kind=row.get("kind", "raster"),
                         path=Path(row["path"]) if row.get("path") else None,
                         url=row.get("url"),
                         render=row.get("render"),
@@ -180,9 +186,12 @@ class ServiceStore:
                                   created_at=now, updated_at=now)
             else:
                 target = Path(path).expanduser()
+                kind = Rule.kind_of(target.name)
+                if kind not in ("raster", "vector"):
+                    raise ServiceError(f"不认识的数据类型：{target.name}")
                 config = _canonical_render(render_raw)
-                service = Service(id=uuid.uuid4().hex[:10],
-                                  name=name or _default_name(target, None, (config or {}).get("mode")),
+                base_name = name or _default_name(target, None, (config or {}).get("mode"))
+                service = Service(id=uuid.uuid4().hex[:10], name=base_name, kind=kind,
                                   source="local", path=target, render=config,
                                   created_at=now, updated_at=now)
             items[service.id] = service

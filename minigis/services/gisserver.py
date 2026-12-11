@@ -408,6 +408,8 @@ def _service_source(service) -> Path:
     """本地服务指向的真源；文件没了就 404——失效是常态，不在这里做数据完整性兜底。"""
     if service.source != "local" or service.path is None:
         raise HTTPException(400, "外部服务没有真源，也没有渲染参数可算")
+    if service.kind != "raster":
+        raise HTTPException(400, "矢量服务没有渲染参数；要素走 /api/vector")
     if not service.path.exists():
         raise HTTPException(404, f"服务指向的真源不在了：{service.path.as_posix()}")
     return service.path
@@ -424,12 +426,25 @@ def _bands_ok(path: Path, raw: Any) -> None:
         raise HTTPException(422, f"渲染用了第 {over} 波段，这份数据只有 {bands} 个波段")
 
 
-def _need_publishable(path: str) -> None:
-    """发布前的门槛：是栅格，且现在就能出图（有概览，或者小到不用概览）。"""
-    _need_raster(path)
+def _need_publishable(path: str) -> str:
+    """发布前的门槛：栅格要现在就能出图（有概览或小到不用），矢量要能读。
+
+    返回 kind —— 服务要记住自己是矢量还是栅格，否则前端拿到服务不知道
+    该要 spec 还是要要素。
+    """
+    target = Path(path)
+    if not target.exists():
+        raise HTTPException(404, f"文件不存在：{path}")
+    kind = CATALOG.RULE.kind_of(target.name)
+    if kind == "vector":
+        CATALOG.vector(path)                     # 坏文件在这里就报，别等前端要要素
+        return "vector"
+    if kind != "raster":
+        raise HTTPException(400, f"不认识的数据类型：{target.name}")
     state = CATALOG.inspect(path)
     if not state.ready:
         raise HTTPException(422, f"还不能发布：{state.advice or '缺少概览层'}")
+    return "raster"
 
 
 @app.get("/api/services")
@@ -452,11 +467,23 @@ def api_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     if not has_path and not has_url:
         raise HTTPException(422, "path 或 url 必填：前者从目录发布，后者粘 XYZ 模板")
     if has_path:
-        _need_publishable(path)
-        _bands_ok(Path(path).expanduser(), body.get("render"))
+        kind = _need_publishable(path)
+        if kind == "raster":
+            render_raw = body.get("render")
+            _bands_ok(Path(path).expanduser(), render_raw)
+            # 服务的渲染必须是**具体值**，不能是"到时候再说"：没给就现在算推荐档存下来。
+            # 否则 render=None 会让 mode/rev/图例三处都变成"看情况"，服务就不再是自洽的身份。
+            if not render_raw:
+                render_raw = _auto(str(Path(path).expanduser())).to_config()
+        elif body.get("render"):
+            raise HTTPException(422, "矢量服务没有渲染参数（描边/填充是图层的事）")
+        else:
+            render_raw = body.get("render")
+    else:
+        render_raw = body.get("render")
     service = SERVICES.create(path=path if has_path else None,
                               url=url if has_url else None,
-                              render_raw=body.get("render"),
+                              render_raw=render_raw,
                               name=(body.get("name") or None))
     return service.to_dict()
 
@@ -464,12 +491,25 @@ def api_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 @app.patch("/api/services/{sid}")
 def api_service_update(sid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     service = _need_service(sid)
-    if service.source == "local" and service.path is not None and "render" in body:
-        _bands_ok(service.path, body.get("render"))
+    render_raw = UNSET
+    if "render" in body and service.source == "external":
+        raise HTTPException(422, "外部服务没有渲染参数可改（URL 就是它的全部事实）")
+    if "render" in body and service.source == "local":
+        if service.kind != "raster":
+            raise HTTPException(422, "矢量服务没有渲染参数")
+        raw = body.get("render")
+        if raw is None:
+            # 传 null = 回到推荐档：也是当场算成具体值，不存"回头看"的空档
+            if service.path is None:
+                raise HTTPException(422, "这个服务没有真源，算不出推荐渲染")
+            raw = _auto(str(service.path)).to_config()
+        if service.path is not None:
+            _bands_ok(service.path, raw)
+        render_raw = raw
     try:
         changed = SERVICES.update(
             sid,
-            render_raw=body["render"] if "render" in body else UNSET,
+            render_raw=render_raw,
             name=body["name"] if "name" in body else UNSET,
         )
     except KeyError:
