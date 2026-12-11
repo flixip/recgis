@@ -10,6 +10,9 @@ run/logs/
 run/shots/
 run/demo_preview.png
 
+# 工作区状态：服务注册表（发布出来的服务是本机的，不进库）
+.minigis/
+
 # GDAL 旁车：.ovr / .aux.xml 都是"算出来的"，不该跟着数据进库
 *.ovr
 *.aux.xml

@@ -238,3 +238,110 @@ def test_info_endpoints_reject_wrong_kind(root, make_geojson):
 def test_raster_info_missing_file_is_404(tmp_path):
     response = client.get("/api/raster/info", params={"path": str(tmp_path / "nope.tif")})
     assert response.status_code == 404
+
+
+# ------------------------------------------------------------------ 服务层
+
+
+@pytest.fixture
+def services(tmp_path):
+    """服务注册表是模块级单例，测试里换成临时文件，别写进仓库的 .minigis/。"""
+    from minigis.catalog import ServiceStore
+
+    original = server.SERVICES
+    server.SERVICES = ServiceStore(tmp_path / "state" / "services.json")
+    yield server.SERVICES
+    server.SERVICES = original
+
+
+def test_publish_local_service(root, services):
+    path = str(root / "cat" / "a.tif")          # 64×64，没有概览也算 ready
+    service = client.post("/api/services", json={"path": path}).json()
+    assert service["source"] == "local" and service["rev"] == 1
+    assert service["mode"] is None and service["stale"] is False
+    assert service["name"] == "a·推荐"
+
+    listed = client.get("/api/services", params={"path": path}).json()
+    assert [s["id"] for s in listed["services"]] == [service["id"]]
+
+
+def test_publish_refuses_unready_and_vector(root, services, make_geojson):
+    big = client.post("/api/services", json={"path": str(root / "cat" / "big.tif")})
+    assert big.status_code == 422 and "概览" in big.json()["detail"]
+
+    vector = client.post("/api/services",
+                         json={"path": str(make_geojson("cat/one.geojson", count=1))})
+    assert vector.status_code == 400 and "不是栅格" in vector.json()["detail"]
+
+    missing = client.post("/api/services", json={})
+    assert missing.status_code == 422
+
+
+def test_patch_bumps_rev_and_guards_bands(root, services):
+    path = str(root / "cat" / "a.tif")
+    sid = client.post("/api/services", json={"path": path}).json()["id"]
+
+    too_many = client.patch(f"/api/services/{sid}", json={"render": {"mode": "continuous", "bidx": [5]}})
+    assert too_many.status_code == 422 and "1 个波段" in too_many.json()["detail"]
+
+    changed = client.patch(f"/api/services/{sid}",
+                           json={"render": {"mode": "continuous", "bidx": [1],
+                                            "colormap": "magma", "rescale": "1:10"}}).json()
+    assert changed["rev"] == 2 and changed["mode"] == "continuous"
+
+    renamed = client.patch(f"/api/services/{sid}", json={"name": "秋天"}).json()
+    assert renamed["rev"] == 2 and renamed["name"] == "秋天"     # 改名不动 rev
+
+
+def test_external_service_is_read_only(services):
+    created = client.post("/api/services",
+                          json={"url": "https://tiles.example.com/{z}/{x}/{y}.png"})
+    assert created.status_code == 200
+    service = created.json()
+    assert service["source"] == "external" and service["path"] is None
+
+    # 外部服务：没有瓦片代理、没有 spec、不能改渲染
+    assert client.get(f"/api/services/{service['id']}/tiles/1/1/1.png").status_code == 400
+    assert client.get(f"/api/services/{service['id']}/spec").status_code == 400
+    assert client.patch(f"/api/services/{service['id']}",
+                        json={"render": {"mode": "continuous"}}).status_code == 422
+
+    bad = client.post("/api/services", json={"url": "https://tiles.example.com/{z}/{x}.png"})
+    assert bad.status_code == 422 and "{y}" in bad.json()["detail"]
+
+
+def test_service_spec_uses_its_own_render(root, services):
+    path = str(root / "cat" / "a.tif")
+    sid = client.post("/api/services", json={
+        "path": path,
+        "render": {"mode": "continuous", "bidx": [1], "colormap": "viridis", "rescale": "1:10"},
+    }).json()["id"]
+
+    spec = client.get(f"/api/services/{sid}/spec").json()
+    assert spec["render_helper"] == "none"
+    assert spec["config"]["colormap"] == "viridis" and spec["config"]["rescale"] == "1:10"
+    assert spec["legend"]["kind"] == "ramp"
+    assert spec["service"]["id"] == sid
+
+
+def test_deleting_source_cascades_services(root, services, make_tif):
+    path = str(root / "cat" / "a.tif")
+    kept = make_tif("cat/keep.tif", size=(32, 32), tiled=True)
+    keep = client.post("/api/services", json={"path": str(kept)}).json()["id"]
+    doomed = client.post("/api/services", json={"path": path}).json()["id"]
+
+    gone = client.post("/api/catalog/delete", json={"path": path}).json()
+    assert gone["services_removed"] == [doomed]
+    assert client.get(f"/api/services/{doomed}/spec").status_code == 404
+    assert client.get(f"/api/services/{keep}/spec").status_code == 200
+
+
+def test_stale_service_is_listed_but_404s(services, tmp_path, make_tif):
+    path = make_tif("gone.tif", size=(32, 32), tiled=True)
+    sid = client.post("/api/services", json={"path": str(path)}).json()["id"]
+    path.unlink()
+
+    listed = client.get("/api/services").json()["services"]
+    assert [s["stale"] for s in listed if s["id"] == sid] == [True]
+    assert client.get(f"/api/services/{sid}/spec").status_code == 404
+

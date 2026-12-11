@@ -10,6 +10,8 @@
   VectorInfo   矢量属性：基本信息 + 点/线/面构成 + 字段表
   AttributePage 属性表一页（不含几何，offset/limit 分页）
   FeaturePage  矢量要素页：只给前 limit 个，truncated 明说不是全量
+  Service      服务：真源 + 渲染（或外部 XYZ），入图的唯一入口
+  ServiceStore 服务注册表（落 .minigis/services.json）
 
 九个动作全挂在一个门面上：
 
@@ -33,6 +35,9 @@ from minigis.catalog.model import (
     RasterInfo, ResidenceMode, Resource, ResourceKind, Sidecar, SidecarRole,
     SkipReason, Skipped, VectorInfo, VectorLayer, VectorState, View,
 )
+from minigis.catalog.publish import (
+    DEFAULT_HOME, MODE_LABEL, UNSET, Service, ServiceError, ServiceStore,
+)
 from minigis.catalog.scan import Rule, Scanner
 from minigis.catalog.vector import VECTOR_LIMIT, VECTOR_MAX
 from minigis.catalog.vector import check as vector_check
@@ -49,5 +54,6 @@ __all__ = [
     'GeometryCount', 'AttributePage',
     'TABLE_LIMIT', 'TABLE_MAX', 'attribute_page', 'raster_info', 'vector_info',
     'VECTOR_LIMIT', 'VECTOR_MAX', 'vector_check', 'vector_features',
+    'Service', 'ServiceStore', 'ServiceError', 'MODE_LABEL', 'DEFAULT_HOME', 'UNSET',
 ]
 

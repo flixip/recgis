@@ -1,0 +1,237 @@
+'''服务层：真源 -> 可入图的服务。
+
+catalog 是数据真源，只有属性、没有渲染。渲染参数属于**服务**：
+  一个真源可以发布多个服务（不同波段组合 / 色带 / 分级），每个服务带一份渲染；
+  一个服务最多占地图上的一个图层，但"服务存在"和"已加入图层"是两件事——
+  服务落盘（这里），图层是会话状态（前端）。
+
+服务有两种来源，字段互斥：
+  local      catalog 里的文件 + 渲染参数；属性从真源继承，渲染可改（改 = bump rev）
+  external   用户粘进来的 XYZ 模板；没有真源、没有属性、不可改渲染，只读
+
+URL 是服务的派生物，不是它的身份：`/api/services/{id}/tiles/...?rev=N`。
+渲染一改 rev 就加一，URL 跟着变，浏览器缓存自然失效；id 永远不变。
+'''
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import uuid
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any, Literal
+
+from minigis.core import render
+
+Source = Literal["local", "external"]
+
+# 默认落在仓库根的 .minigis/ 下：服务是工作区状态，不该往数据目录里写旁车
+# （数据目录要保持干净，GDAL 的 PAM 也已经关掉了）。
+DEFAULT_HOME = Path(__file__).resolve().parents[2] / ".minigis"
+
+MODE_LABEL = {"rgb": "RGB", "continuous": "连续", "unique": "唯一值", "classes": "分级"}
+
+XYZ_SLOTS = ("{z}", "{x}", "{y}")
+
+_UNSET: Any = object()
+# 对外也暴露一下：PATCH 语义要区分"没传这个字段"和"传了 null"（null = 回到推荐档）
+UNSET = _UNSET
+
+
+class ServiceError(ValueError):
+    """服务层的参数问题：HTTP 层翻成 422，别让它变成 500。"""
+
+
+@dataclass(frozen=True, slots=True)
+class Service:
+    id: str
+    name: str
+    source: Source
+    path: Path | None = None          # local 才有
+    url: str | None = None            # external 才有（含 {z}/{x}/{y} 的模板）
+    render: dict[str, Any] | None = None   # local 才有；None = 服务端推荐档
+    rev: int = 1
+    created_at: float = 0.0
+    updated_at: float = 0.0
+
+    @property
+    def mode(self) -> str | None:
+        return (self.render or {}).get("mode")
+
+    @property
+    def stale(self) -> bool:
+        """真源不见了。失效是常态（文件被挪走/删掉），这里只标出来，不拦任何东西。"""
+        return self.path is not None and not self.path.exists()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "name": self.name, "source": self.source,
+                "path": self.path.as_posix() if self.path else None,
+                "url": self.url, "render": self.render, "mode": self.mode,
+                "rev": self.rev, "created_at": self.created_at,
+                "updated_at": self.updated_at, "stale": self.stale}
+
+
+def _default_name(path: Path | None, url: str | None, mode: str | None) -> str:
+    if path is not None:
+        return f"{path.stem}·{MODE_LABEL.get(mode or '', '推荐')}"
+    host = ""
+    try:
+        host = url.split("//", 1)[-1].split("/", 1)[0] if url else ""
+    except ValueError:
+        host = ""
+    return host or "外部服务"
+
+
+def _canonical_render(raw: Any) -> dict[str, Any] | None:
+    """把调用方给的东西折成规范 config；不合法的在这里就报，别存进文件。"""
+    if raw is _UNSET or raw is None:
+        return None
+    return render.parse_render(raw, shape="config", strict=True).to_config()
+
+
+class ServiceStore:
+    """服务注册表：一个 JSON 文件，进程内一把锁。
+
+    写入是"临时文件 + os.replace"，中途崩了也不会留下半个 JSON。
+    不做自动重扫：服务失效时 to_dict 里带 stale，由前端决定怎么显示。
+    """
+
+    def __init__(self, path: str | Path | None = None) -> None:
+        home = Path(os.environ.get("MINIGIS_HOME") or DEFAULT_HOME)
+        self._path = Path(path) if path else home / "services.json"
+        self._lock = threading.RLock()
+        self._items: dict[str, Service] | None = None
+
+    # -------------------------------------------------------------- 读
+    @property
+    def path(self) -> Path:
+        return self._path
+
+    def _load(self) -> dict[str, Service]:
+        if self._items is not None:
+            return self._items
+        items: dict[str, Service] = {}
+        if self._path.exists():
+            try:
+                raw = json.loads(self._path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                raw = {}
+            for row in raw.get("services", []) if isinstance(raw, dict) else []:
+                try:
+                    items[row["id"]] = Service(
+                        id=str(row["id"]),
+                        name=str(row.get("name") or row["id"]),
+                        source=row.get("source", "local"),
+                        path=Path(row["path"]) if row.get("path") else None,
+                        url=row.get("url"),
+                        render=row.get("render"),
+                        rev=int(row.get("rev") or 1),
+                        created_at=float(row.get("created_at") or 0),
+                        updated_at=float(row.get("updated_at") or 0),
+                    )
+                except (KeyError, TypeError, ValueError):
+                    continue          # 坏行跳掉：一个服务坏了不该拖垮整张表
+        self._items = items
+        return items
+
+    def _save(self, items: dict[str, Service]) -> None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        # stale 是读的时候现算的，不落盘（否则文件里躺着"上次看起来还好"的假状态）
+        payload = {"version": 1,
+                   "services": [{k: v for k, v in s.to_dict().items() if k != "stale"}
+                                for s in items.values()]}
+        tmp = self._path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, self._path)
+
+    def all(self) -> list[Service]:
+        with self._lock:
+            return sorted(self._load().values(), key=lambda s: (s.created_at, s.id))
+
+    def get(self, sid: str) -> Service | None:
+        with self._lock:
+            return self._load().get(sid)
+
+    def by_url(self, url: str) -> Service | None:
+        """外部服务按 URL 去重：同一个模板没必要有两个服务。"""
+        with self._lock:
+            return next((s for s in self._load().values()
+                         if s.source == "external" and s.url == url), None)
+
+    # -------------------------------------------------------------- 写
+    def create(self, *, path: str | Path | None = None, url: str | None = None,
+               render_raw: Any = _UNSET, name: str | None = None) -> Service:
+        if (path is None) == (url is None):
+            raise ServiceError("path 和 url 只能给一个：前者是本地发布，后者是外部服务")
+        with self._lock:
+            items = self._load()
+            now = time.time()
+            if url is not None:
+                text = str(url).strip()
+                missing = [slot for slot in XYZ_SLOTS if slot not in text]
+                if missing:
+                    raise ServiceError(f"XYZ 模板缺 {', '.join(missing)}；Leaflet 只做字符串替换")
+                if self.by_url(text) is not None:
+                    raise ServiceError("这个 URL 已经是一个服务了")
+                service = Service(id=uuid.uuid4().hex[:10], name=name or _default_name(None, text, None),
+                                  source="external", url=text,
+                                  created_at=now, updated_at=now)
+            else:
+                target = Path(path).expanduser()
+                config = _canonical_render(render_raw)
+                service = Service(id=uuid.uuid4().hex[:10],
+                                  name=name or _default_name(target, None, (config or {}).get("mode")),
+                                  source="local", path=target, render=config,
+                                  created_at=now, updated_at=now)
+            items[service.id] = service
+            self._save(items)
+            return service
+
+    def update(self, sid: str, *, render_raw: Any = _UNSET, name: Any = _UNSET) -> Service:
+        with self._lock:
+            items = self._load()
+            service = items.get(sid)
+            if service is None:
+                raise KeyError(sid)
+            if service.source == "external" and render_raw is not _UNSET:
+                raise ServiceError("外部服务没有渲染参数可改（URL 就是它的全部事实）")
+
+            changed = service
+            if name is not _UNSET and name is not None:
+                text = str(name).strip()
+                if text:
+                    changed = replace(changed, name=text[:120])
+            if render_raw is not _UNSET:
+                config = _canonical_render(render_raw)
+                if config != changed.render:
+                    # rev 只跟渲染走：改名不该让浏览器缓存全部失效
+                    changed = replace(changed, render=config, rev=changed.rev + 1)
+            if changed == service:
+                return service
+            changed = replace(changed, updated_at=time.time())
+            items[sid] = changed
+            self._save(items)
+            return changed
+
+    def delete(self, sid: str) -> bool:
+        with self._lock:
+            items = self._load()
+            if items.pop(sid, None) is None:
+                return False
+            self._save(items)
+            return True
+
+    def delete_by_path(self, path: str | Path) -> list[str]:
+        """真源被删时级联删服务（前端删除走这条）。手动挪文件不管，让它们 stale。"""
+        target = Path(path).expanduser()
+        with self._lock:
+            items = self._load()
+            doomed = [sid for sid, s in items.items()
+                      if s.source == "local" and s.path is not None and s.path == target]
+            for sid in doomed:
+                items.pop(sid)
+            if doomed:
+                self._save(items)
+            return doomed

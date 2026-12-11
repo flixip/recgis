@@ -45,7 +45,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 
-from minigis.catalog import Catalog
+from minigis.catalog import Catalog, ServiceError, ServiceStore, UNSET
 from minigis.core import render
 from minigis.core.rasterslv import detect
 
@@ -71,6 +71,12 @@ app.add_middleware(
 @app.exception_handler(render.GeoError)
 def _bad_render(_req: Request, exc: render.GeoError) -> JSONResponse:
     """契约层拒绝的参数一律 422，别让它变成 500 盖住真正原因。"""
+    return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
+@app.exception_handler(ServiceError)
+def _bad_service(_req: Request, exc: ServiceError) -> JSONResponse:
+    """服务层的参数问题（外部 URL 缺占位符、渲染形态不对）同样是 422。"""
     return JSONResponse({"detail": str(exc)}, status_code=422)
 
 
@@ -198,6 +204,8 @@ def _legend(spec: render.RenderSpec, path: str) -> dict[str, Any]:
 # ------------------------------------------------------------------ catalog
 
 CATALOG = Catalog()
+# 服务注册表：真源之外的另一个真源（服务定义要活过刷新），落 .minigis/services.json
+SERVICES = ServiceStore()
 
 
 def _mount_env_roots() -> None:
@@ -372,12 +380,131 @@ def api_catalog_convert(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
 @app.post("/api/catalog/delete")
 def api_catalog_delete(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    path = _need_path(body)
     try:
-        result = CATALOG.delete(_need_path(body),
-                                keep_sidecars=bool(body.get("keep_sidecars", False)))
+        result = CATALOG.delete(path, keep_sidecars=bool(body.get("keep_sidecars", False)))
     except Exception as exc:                       # noqa: BLE001
         raise _catalog_failure(exc) from exc
-    return result.to_dict()
+    # 真源没了，指向它的服务就是失效的；走前端的删除顺手级联清掉
+    return result.to_dict() | {"services_removed": SERVICES.delete_by_path(path)}
+
+
+# ------------------------------------------------------------------ 服务层
+#
+# 服务是入图的唯一入口：图层只认服务 id，不认文件路径。
+#   local     真源 + 渲染；属性从真源继承，渲染可改（rev +1）
+#   external  粘进来的 XYZ 模板；只读，没有属性，URL 就是全部事实
+# 瓦片地址 /api/services/{id}/tiles/...?rev=N 里带 rev 只为破缓存，渲染参数不进 URL。
+
+
+def _need_service(sid: str):
+    service = SERVICES.get(sid)
+    if service is None:
+        raise HTTPException(404, "服务不存在（可能已被删除）")
+    return service
+
+
+def _service_source(service) -> Path:
+    """本地服务指向的真源；文件没了就 404——失效是常态，不在这里做数据完整性兜底。"""
+    if service.source != "local" or service.path is None:
+        raise HTTPException(400, "外部服务没有真源，也没有渲染参数可算")
+    if not service.path.exists():
+        raise HTTPException(404, f"服务指向的真源不在了：{service.path.as_posix()}")
+    return service.path
+
+
+def _bands_ok(path: Path, raw: Any) -> None:
+    """渲染里点的波段号不能超过文件实际波段数，否则要到出瓦片时才炸。"""
+    if not raw:
+        return
+    spec = render.parse_render(raw, shape="config", strict=True)
+    bands = detect(path).bands_count
+    over = [b for b in spec.base.bands if b > bands]
+    if over:
+        raise HTTPException(422, f"渲染用了第 {over} 波段，这份数据只有 {bands} 个波段")
+
+
+def _need_publishable(path: str) -> None:
+    """发布前的门槛：是栅格，且现在就能出图（有概览，或者小到不用概览）。"""
+    _need_raster(path)
+    state = CATALOG.inspect(path)
+    if not state.ready:
+        raise HTTPException(422, f"还不能发布：{state.advice or '缺少概览层'}")
+
+
+@app.get("/api/services")
+def api_services(path: str | None = None) -> dict[str, Any]:
+    """服务列表。stale=True 表示真源已经不在了（服务还留着，点开才 404）。"""
+    items = SERVICES.all()
+    if path:
+        target = Path(path).expanduser()
+        items = [s for s in items if s.path is not None and s.path == target]
+    return {"services": [s.to_dict() for s in items],
+            "home": SERVICES.path.parent.as_posix()}
+
+
+@app.post("/api/services")
+def api_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    path = body.get("path")
+    url = body.get("url")
+    has_path = isinstance(path, str) and path.strip()
+    has_url = isinstance(url, str) and url.strip()
+    if not has_path and not has_url:
+        raise HTTPException(422, "path 或 url 必填：前者从目录发布，后者粘 XYZ 模板")
+    if has_path:
+        _need_publishable(path)
+        _bands_ok(Path(path).expanduser(), body.get("render"))
+    service = SERVICES.create(path=path if has_path else None,
+                              url=url if has_url else None,
+                              render_raw=body.get("render"),
+                              name=(body.get("name") or None))
+    return service.to_dict()
+
+
+@app.patch("/api/services/{sid}")
+def api_service_update(sid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    service = _need_service(sid)
+    if service.source == "local" and service.path is not None and "render" in body:
+        _bands_ok(service.path, body.get("render"))
+    try:
+        changed = SERVICES.update(
+            sid,
+            render_raw=body["render"] if "render" in body else UNSET,
+            name=body["name"] if "name" in body else UNSET,
+        )
+    except KeyError:
+        raise HTTPException(404, "服务不存在（可能已被删除）") from None
+    return changed.to_dict()
+
+
+@app.delete("/api/services/{sid}")
+def api_service_delete(sid: str) -> dict[str, Any]:
+    if not SERVICES.delete(sid):
+        raise HTTPException(404, "服务不存在（可能已被删除）")
+    return {"deleted": True, "id": sid}
+
+
+@app.get("/api/services/{sid}/spec")
+def api_service_spec(sid: str) -> dict[str, Any]:
+    """服务自己那份 spec：渲染参数来自服务，不是调用方；没有就退回推荐档。"""
+    service = _need_service(sid)
+    path = _service_source(service)
+    spec = (render.parse_render(service.render, strict=True) if service.render
+            else _auto(str(path)))
+    return {"service": service.to_dict(), "path": path.as_posix(),
+            "render_helper": "none" if service.render else "recommend",
+            "config": spec.to_config(), "query": spec.to_query(),
+            "legend": _legend(spec, str(path)), "meta": _meta(str(path))}
+
+
+@app.get("/api/services/{sid}/tiles/{z}/{x}/{y}.png")
+def api_service_tile(sid: str, z: int, x: int, y: int) -> Response:
+    """服务瓦片：rev 只当缓存键，永远按当前渲染出图（旧 rev 的 URL 不会再被请求）。"""
+    service = _need_service(sid)
+    path = _service_source(service)
+    spec = (render.parse_render(service.render, strict=True) if service.render
+            else _auto(str(path)))
+    return _fetch(_titiler_url(str(path), spec, f"/tiles/WebMercatorQuad/{z}/{x}/{y}.png"))
 
 
 # ------------------------------------------------------------------ 路由
