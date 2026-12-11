@@ -100,15 +100,23 @@ export interface SpecDto {
   }
 }
 
+/** 地图上的一层。数组顺序 = 叠放顺序（0 在最下），与 dsh-vrms 的 MapState 同口径。
+ *
+ * 归一化口径：不管从目录来的还是手填的，一层就是"一张瓦片模板（或一份要素）
+ * + 一组显示参数"，这样图层管理器才只需管同一件事。
+ */
 export interface Layer {
   id: string
-  path: string
+  path: string | null           // 目录图层：服务端路径；URL 图层为 null
   name: string
-  kind: ResourceKind
+  kind: ResourceKind            // URL 图层是栅格（瓦片）
+  source: 'catalog' | 'url'
   visible: boolean
-  color: string
+  opacity: number               // 0–1
+  color: string                 // 列表小方块 / 矢量描边色
   spec: SpecDto | null          // 栅格：渲染三元组
   feature: FeatureCollection | null  // 矢量：WGS84 GeoJSON
+  url: string | null            // 外部 XYZ 模板
 }
 
 /** GeoJSON 的最小形状：前端只用 Leaflet 关心的那点结构。 */

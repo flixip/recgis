@@ -110,6 +110,9 @@ DSH 插件是**两个半边**，不是"一个网页塞进侧栏"：
   **插件里不许自带一份 React**，否则 hooks 双实例、context 断链。
 - baseURL 一律可注入，代码里不许出现 `127.0.0.1:8001`。
 - 样式 scoped + 前缀（`.mgis-*`），不抢全局、不覆盖宿主 CSS。
+- 图层顺序只有一个真源：`layers` 数组（0 在最下）。画布给每层建一个 pane、
+  按数组下标写 `zIndex`——Leaflet 的 `tilePane`/`overlayPane` 是写死的两个桶，
+  栅格和矢量没法共用一个排序。
 - 客户端产物是单文件（或官方 tsdown 构建产物）；浏览器解析不了相对 import，
   别指望"多文件 + 原生 ESM"能直接跑。
 
@@ -121,6 +124,7 @@ DSH 插件是**两个半边**，不是"一个网页塞进侧栏"：
 | M2 | React 壳取代旧单页（Leaflet 包一层 `<MapCanvas>`；`webui/index.html` 已删，`/` 只认 `webui/dist`） | baseURL 改一个常量整页照跑；图例/边界/瓦片行为与旧页面一致 |
 | M2.5 | 选文件夹走服务端目录树（`FolderPicker` + `/api/catalog/browse`），不再手输路径 | 点一次按钮能进到盘符/根、逐层下钻、连上目标目录；`path` 留空列盘符 |
 | M2.6 | 矢量入图：`/api/vector` 出 WGS84 要素页，`MapCanvas` 用 `L.geoJSON` 叠加 | 选一个 shp/geojson 能直接画在地图上并定位；超过 limit 时明说只画了前 N 个 |
+| M2.7 | 图层管理器（不落盘）：`LayerPanel` 管显隐/透明度/叠放顺序，还能粘 XYZ 模板直接加层 | 拖拽或 ↑↓ 换序后 pane 的 zIndex 跟着变；关掉某层它的 pane 清空；`run/ui-smoke.py` 全绿 |
 | M3 | DSH 插件：Host 路由 + Client 面板 + 图层状态契约 | 侧栏面板能加层、改 render、删层；409 冲突自动重试；卸载无残留 style |
 | M4 | 桌面壳（Tauri 优先）：sidecar + 安装包 | 双击即起、端口随机、退出无残留进程；换机器（无 Python）可跑 |
 

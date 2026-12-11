@@ -1,10 +1,11 @@
 /** 地图画布：只有一个命令式 Leaflet 实例，React 只负责"同步图层列表"。
  *
- * 契约：图层 = (path, kind, spec | feature)。瓦片 URL 由 api 生成、要素由服务端
- * 转好 WGS84——画布不认识服务地址，也不转坐标系。
+ * 契约：图层 = (path | url, kind, spec | feature, visible, opacity)，数组顺序 = 叠放顺序。
+ * 瓦片 URL 由 api 生成、要素由服务端转好 WGS84——画布不认识服务地址，也不转坐标系。
  *
- * 栅格和矢量在 Leaflet 里是两种对象，但对外是同一份 layers：画布内部按 kind
- * 分桶，谁进来谁出去都用 id 认，不靠顺序。
+ * 叠放靠**每层一个 pane**：Leaflet 的 tilePane(200) / overlayPane(400) 是写死的
+ * 两个桶，栅格和矢量天生分家，没法统一排序。给每层建一个 pane、按数组下标写
+ * zIndex，两种图层才排得进同一条队（底图留在 tilePane，永远垫在最下面）。
  */
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
@@ -13,8 +14,11 @@ import type { Layer } from '../types'
 
 interface Props {
   layers: Layer[]
-  fit?: { path: string; key: number } | null
+  fit?: { id: string; key: number } | null
 }
+
+/** 图层 pane 的起点：底图在 200，Leaflet 的 popup 在 700，中间这段归图层用。 */
+const PANE_BASE = 300
 
 /** 要素上挂个名字，鼠标移上去能认出是谁（属性里没有就用要素 id）。 */
 const LABEL_FIELDS = ['name', 'NAME', 'Name', 'title', 'label', '名称', '省', '市']
@@ -29,6 +33,9 @@ function labelOf(properties: Record<string, unknown> | null, fallback: string): 
   return typeof firstString === 'string' && firstString.trim() ? firstString : fallback
 }
 
+/** 一层的 pane 名：id 是路径，得先洗成合法的 CSS/JS 标识符片段。 */
+const paneNameOf = (id: string) => `mgis-pane-${id.replace(/[^\w-]+/g, '_')}`
+
 export function MapCanvas({ layers, fit }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
@@ -38,10 +45,18 @@ export function MapCanvas({ layers, fit }: Props) {
   useEffect(() => {
     if (!hostRef.current || mapRef.current) return
     const map = L.map(hostRef.current, { zoomControl: true, attributionControl: true })
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    // 底图用高德影像：OSM 在本机取不到（tile.openstreetmap.org 连不上），
+    // 高德影像 + 注记两层和 dsh-earthlink-map 的原型页保持一致。
+    L.tileLayer('https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}', {
+      subdomains: ['1', '2', '3', '4'],
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap',
-      opacity: 0.45,
+      maxNativeZoom: 18,
+      attribution: '&copy; 高德地图',
+    }).addTo(map)
+    L.tileLayer('https://webst0{s}.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}', {
+      subdomains: ['1', '2', '3', '4'],
+      maxZoom: 19,
+      maxNativeZoom: 18,
     }).addTo(map)
     map.setView([34.8, 113.9], 6)
     mapRef.current = map
@@ -53,51 +68,64 @@ export function MapCanvas({ layers, fit }: Props) {
     }
   }, [])
 
-  /** 栅格：一层瓦片 */
-  const syncTile = (map: L.Map, layer: Layer) => {
+  /** 取（没有就建）这一层的 pane，并把 zIndex 摆到它现在的叠放位置 */
+  const paneFor = (map: L.Map, layer: Layer, index: number) => {
+    const name = paneNameOf(layer.id)
+    const pane = map.getPane(name) ?? map.createPane(name)
+    pane.style.zIndex = String(PANE_BASE + index)
+    return name
+  }
+
+  /** 栅格：一层瓦片（目录图层走 titiler，URL 图层直接用模板） */
+  const syncTile = (map: L.Map, layer: Layer, pane: string) => {
     let tile = tilesRef.current.get(layer.id)
     if (!tile) {
-      tile = L.tileLayer(api.tileUrl(layer.path), {
+      const url = layer.url ?? api.tileUrl(layer.path as string)
+      tile = L.tileLayer(url, {
+        pane,
         maxZoom: 22,
         maxNativeZoom: 22,
-        opacity: 1,
-        attribution: 'minigis · titiler',
+        opacity: layer.opacity,
+        attribution: layer.source === 'url' ? layer.name : 'minigis · titiler',
       })
-      tile.addTo(map)
       tilesRef.current.set(layer.id, tile)
-      // 第一层进来时把视野落上去，否则用户看不到东西
-      api.bounds(layer.path).then(({ bounds }) => {
-        if (tilesRef.current.has(layer.id)) map.fitBounds(bounds, { padding: [24, 24] })
-      }).catch(() => { /* 视野失败不该拦住出图 */ })
     }
     if (layer.visible) {
       if (!map.hasLayer(tile)) tile.addTo(map)
-      tile.setOpacity(1)
+      tile.setOpacity(layer.opacity)
     } else if (map.hasLayer(tile)) {
       map.removeLayer(tile)
     }
   }
 
-  /** 矢量：一层 GeoJSON，颜色按图层定，点到要素弹名字 */
-  const syncShape = (map: L.Map, layer: Layer) => {
+  /** 矢量：一层 GeoJSON，颜色按图层定，点到要素看名字 */
+  const syncShape = (map: L.Map, layer: Layer, pane: string) => {
     let shape = shapesRef.current.get(layer.id)
     if (!shape && layer.feature) {
+      const alpha = layer.opacity
       shape = L.geoJSON(layer.feature as unknown as GeoJSON.GeoJsonObject, {
-        style: () => ({ color: layer.color, weight: 1.6, fillOpacity: 0.22 }),
+        pane,
+        style: () => ({
+          color: layer.color, weight: 1.6, opacity: alpha, fillOpacity: 0.22 * alpha,
+        }),
         pointToLayer: (_feature, latlng) =>
-          L.circleMarker(latlng, { radius: 4, color: layer.color, fillOpacity: 0.7 }),
+          L.circleMarker(latlng, {
+            pane, radius: 4, color: layer.color, opacity: alpha, fillOpacity: 0.7 * alpha,
+          }),
         onEachFeature: (feature, target) => {
           const props = (feature.properties ?? null) as Record<string, unknown> | null
           target.bindTooltip(labelOf(props, String(feature.id ?? layer.name)),
             { sticky: true, direction: 'top' })
         },
       })
-      shape.addTo(map)
       shapesRef.current.set(layer.id, shape)
-      const bounds = shape.getBounds()
-      if (bounds.isValid()) map.fitBounds(bounds, { padding: [24, 24] })
     }
     if (!shape) return
+    // 透明度改了就顺手刷一遍子要素：面 0.22、点 0.7 是各自的底，乘同一个 alpha
+    shape.eachLayer((child) => {
+      const base = child instanceof L.CircleMarker ? 0.7 : 0.22
+      ;(child as L.Path).setStyle({ opacity: layer.opacity, fillOpacity: base * layer.opacity })
+    })
     if (layer.visible) {
       if (!map.hasLayer(shape)) shape.addTo(map)
     } else if (map.hasLayer(shape)) {
@@ -110,21 +138,24 @@ export function MapCanvas({ layers, fit }: Props) {
     if (!map) return
     const alive = new Set(layers.map((layer) => layer.id))
 
-    for (const layer of layers) {
-      if (layer.kind === 'vector') syncShape(map, layer)
-      else syncTile(map, layer)
-    }
+    layers.forEach((layer, index) => {
+      const pane = paneFor(map, layer, index)
+      if (layer.kind === 'vector') syncShape(map, layer, pane)
+      else syncTile(map, layer, pane)
+    })
 
     for (const [id, tile] of tilesRef.current) {
       if (!alive.has(id)) {
         map.removeLayer(tile)
         tilesRef.current.delete(id)
+        map.getPane(paneNameOf(id))?.remove()
       }
     }
     for (const [id, shape] of shapesRef.current) {
       if (!alive.has(id)) {
         map.removeLayer(shape)
         shapesRef.current.delete(id)
+        map.getPane(paneNameOf(id))?.remove()
       }
     }
   }, [layers])
@@ -132,16 +163,18 @@ export function MapCanvas({ layers, fit }: Props) {
   useEffect(() => {
     const map = mapRef.current
     if (!map || !fit) return
-    const layer = layers.find((item) => item.path === fit.path)
-    if (layer?.kind === 'vector') {
+    const layer = layers.find((item) => item.id === fit.id)
+    if (!layer) return
+    if (layer.kind === 'vector') {
       const shape = shapesRef.current.get(layer.id)
       const bounds = shape?.getBounds()
       if (bounds?.isValid()) map.fitBounds(bounds, { padding: [24, 24] })
       return
     }
-    api.bounds(fit.path)
+    if (!layer.path) return
+    api.bounds(layer.path)
       .then(({ bounds }) => map.fitBounds(bounds as L.LatLngBoundsExpression, { padding: [24, 24] }))
-      .catch(() => { /* 同上 */ })
+      .catch(() => { /* 视野失败不该拦住出图 */ })
   }, [fit, layers])
 
   return <div className="mgis-map" ref={hostRef} />

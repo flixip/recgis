@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from './api'
 import { MapCanvas } from './components/MapCanvas'
 import { CatalogPanel } from './components/CatalogPanel'
 import { FolderPicker } from './components/FolderPicker'
+import { LayerPanel } from './components/LayerPanel'
 import { Legend } from './components/Legend'
 import type {
   CogStateDto, Layer, ResourceDto, VectorStateDto, ViewDto,
@@ -10,8 +11,17 @@ import type {
 
 type Notice = { kind: 'ok' | 'error'; text: string } | null
 
-/** 矢量描边色：按加入顺序轮转，同一层重画还是同一个颜色。 */
+/** 图层配色：按加入顺序轮转，同一层重画还是同一个颜色。 */
 const LAYER_COLORS = ['#17a06d', '#e8590c', '#7048e8', '#c2255c', '#0c8599', '#a16207']
+
+/** 外部瓦片层叫什么：域名就够认人了，认不出就退回原串。 */
+function urlLabel(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '') || '外部瓦片'
+  } catch {
+    return url.replace(/^https?:\/\//, '').slice(0, 24) || '外部瓦片'
+  }
+}
 
 export function App() {
   const [roots, setRoots] = useState<string[]>([])
@@ -20,9 +30,10 @@ export function App() {
   const [state, setState] = useState<CogStateDto | null>(null)
   const [vector, setVector] = useState<VectorStateDto | null>(null)
   const [layers, setLayers] = useState<Layer[]>([])
+  const [activeId, setActiveId] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice>(null)
-  const [fit, setFit] = useState<{ path: string; key: number } | null>(null)
+  const [fit, setFit] = useState<{ id: string; key: number } | null>(null)
   const [picking, setPicking] = useState(false)
 
   const refresh = async () => {
@@ -79,17 +90,38 @@ export function App() {
     setState(await api.inspect(resource.path))
   })
 
+  /** 新层一律插到最上面；同 id 再加 = 原位置替换（保留已有的显隐/透明度/颜色） */
+  const addLayer = (layer: Layer) => {
+    setLayers((current) => {
+      const index = current.findIndex((item) => item.id === layer.id)
+      if (index < 0) {
+        const used = new Set(current.map((item) => item.color))
+        const color = LAYER_COLORS.find((item) => !used.has(item))
+          ?? LAYER_COLORS[current.length % LAYER_COLORS.length]
+        return [...current, { ...layer, color }]
+      }
+      const next = current.slice()
+      next[index] = {
+        ...layer,
+        color: current[index].color,
+        visible: current[index].visible,
+        opacity: current[index].opacity,
+      }
+      return next
+    })
+    setActiveId(layer.id)
+  }
+
   /** 加入地图：栅格要渲染参数，矢量要要素（服务端已转 WGS84）。 */
   const onAdd = (resource: ResourceDto) => run('add', async () => {
     if (resource.kind === 'vector') {
       const dto = await api.vector(resource.path)
-      const layer: Layer = {
+      addLayer({
         id: resource.path, path: resource.path, name: resource.name,
-        kind: 'vector', visible: true, spec: null, feature: dto.features.geojson,
-        color: LAYER_COLORS[layers.length % LAYER_COLORS.length],
-      }
-      setLayers((current) => [...current.filter((item) => item.id !== layer.id), layer])
-      setFit({ path: resource.path, key: Date.now() })
+        kind: 'vector', source: 'catalog', visible: true, opacity: 1,
+        spec: null, feature: dto.features.geojson, url: null, color: LAYER_COLORS[0],
+      })
+      setFit({ id: resource.path, key: Date.now() })
       const { returned, truncated } = dto.features
       setNotice({
         kind: 'ok',
@@ -101,19 +133,12 @@ export function App() {
     }
 
     const spec = await api.spec(resource.path)
-    const layer: Layer = {
+    addLayer({
       id: resource.path, path: resource.path, name: resource.name,
-      kind: 'raster', visible: true, spec, feature: null,
-      color: LAYER_COLORS[layers.length % LAYER_COLORS.length],
-    }
-    setLayers((current) => {
-      const index = current.findIndex((item) => item.id === layer.id)
-      if (index < 0) return [...current, layer]
-      const next = current.slice()
-      next[index] = layer
-      return next
+      kind: 'raster', source: 'catalog', visible: true, opacity: 1,
+      spec, feature: null, url: null, color: LAYER_COLORS[0],
     })
-    setFit({ path: resource.path, key: Date.now() })
+    setFit({ id: resource.path, key: Date.now() })
     setNotice({
       kind: 'ok',
       text: spec.render_helper === 'recommend'
@@ -121,6 +146,52 @@ export function App() {
         : '已加入地图：按调用方参数渲染',
     })
   })
+
+  /** 手填一层瓦片：合法性和连通性都不在这里查，报错会出现在瓦片请求里 */
+  const onAddUrl = (url: string) => {
+    const id = `url:${url}`
+    addLayer({
+      id, path: null, name: urlLabel(url), kind: 'raster', source: 'url',
+      visible: true, opacity: 1, spec: null, feature: null, url, color: LAYER_COLORS[0],
+    })
+    setNotice({ kind: 'ok', text: `已加入外部瓦片：${urlLabel(url)}` })
+  }
+
+  const onToggle = (id: string) => setLayers((current) =>
+    current.map((item) => (item.id === id ? { ...item, visible: !item.visible } : item)))
+
+  const onOpacity = (id: string, opacity: number) => setLayers((current) =>
+    current.map((item) => (item.id === id ? { ...item, opacity } : item)))
+
+  const onRename = (id: string, name: string) => setLayers((current) =>
+    current.map((item) => (item.id === id ? { ...item, name } : item)))
+
+  const onMove = (id: string, delta: number) => setLayers((current) => {
+    const from = current.findIndex((item) => item.id === id)
+    const to = from + delta
+    if (from < 0 || to < 0 || to >= current.length) return current
+    const next = current.slice()
+    const [moving] = next.splice(from, 1)
+    next.splice(to, 0, moving)
+    return next
+  })
+
+  /** 拖拽结果是"上层在前"的 id 表，这里翻回叠放顺序（0 在最下） */
+  const onReorder = (idsTopFirst: string[]) => setLayers((current) => {
+    const byId = new Map(current.map((item) => [item.id, item]))
+    const next = idsTopFirst
+      .map((id) => byId.get(id))
+      .filter((item): item is Layer => Boolean(item))
+      .reverse()
+    return next.length === current.length ? next : current
+  })
+
+  const onRemoveLayer = (id: string) => {
+    setLayers((current) => current.filter((item) => item.id !== id))
+    setActiveId((current) => (current === id ? null : current))
+  }
+
+  const onLocate = (id: string) => setFit({ id, key: Date.now() })
 
   const onConvert = (mode: 'auto' | 'external' | 'internal' | 'cog') => {
     if (!selected) return
@@ -141,7 +212,8 @@ export function App() {
     if (!window.confirm(`删除 ${resource.name} 及其旁车（.ovr/.aux.xml 等）？`)) return
     run('delete', async () => {
       const result = await api.remove(resource.path)
-      setLayers((current) => current.filter((layer) => layer.id !== resource.path))
+      setLayers((current) => current.filter((layer) => layer.path !== resource.path))
+      setActiveId((current) => (current === resource.path ? null : current))
       setSelected(null)
       setState(null)
       setVector(null)
@@ -153,7 +225,9 @@ export function App() {
     })
   }
 
-  const top = useMemo(() => [...layers].reverse().find((layer) => layer.visible), [layers])
+  /** 图例跟着"选中的那层"；没选就退到最上面一层可见的 */
+  const shown = layers.find((layer) => layer.id === activeId && layer.visible)
+    ?? [...layers].reverse().find((layer) => layer.visible)
 
   return (
     <div className="mgis-app">
@@ -188,52 +262,47 @@ export function App() {
         <div className="mgis-stage">
           <MapCanvas layers={layers} fit={fit} />
 
-          {layers.length > 0 && (
-            <div className="mgis-layers">
-              {layers.map((layer) => (
-                <div className="mgis-layer" key={layer.id}>
-                  <button className="mgis-eye" title={layer.visible ? '隐藏' : '显示'}
-                          onClick={() => setLayers((current) =>
-                            current.map((item) => item.id === layer.id
-                              ? { ...item, visible: !item.visible } : item))}>
-                    {layer.visible ? '◉' : '○'}
-                  </button>
-                  <span className={`mgis-kind mgis-kind--${layer.kind}`} />
-                  <span className="mgis-layer-name" title={layer.path}>{layer.name}</span>
-                  <button className="mgis-link" onClick={() => setFit({ path: layer.path, key: Date.now() })}>
-                    定位
-                  </button>
-                  <button className="mgis-link" title="从地图移除"
-                          onClick={() => setLayers((current) => current.filter((item) => item.id !== layer.id))}>
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+          <LayerPanel
+            layers={layers}
+            activeId={activeId}
+            onActive={setActiveId}
+            onToggle={onToggle}
+            onOpacity={onOpacity}
+            onMove={onMove}
+            onReorder={onReorder}
+            onRename={onRename}
+            onLocate={onLocate}
+            onRemove={onRemoveLayer}
+            onAddUrl={onAddUrl}
+            onClear={() => { setLayers([]); setActiveId(null) }}
+          />
 
-          {top && (
+          {shown && (
             <div className="mgis-legend-box">
               <div className="mgis-legend-head">
-                {top.name}
-                <em>{top.kind === 'vector'
+                {shown.name}
+                <em>{shown.kind === 'vector'
                   ? '矢量'
-                  : top.spec?.render_helper === 'recommend' ? '服务端推荐' : '调用方指定'}</em>
+                  : shown.source === 'url'
+                    ? '外部瓦片'
+                    : shown.spec?.render_helper === 'recommend' ? '服务端推荐' : '调用方指定'}</em>
               </div>
-              {top.kind === 'vector' ? (
+              {shown.kind === 'vector' ? (
                 <div className="mgis-legend">
                   <div className="mgis-legend-row">
-                    <i style={{ background: top.color }} />
-                    <span>{top.feature?.features.length ?? 0} 个要素</span>
+                    <i style={{ background: shown.color }} />
+                    <span>{shown.feature?.features.length ?? 0} 个要素</span>
                   </div>
                   <div className="mgis-legend-meta">描边与填充同色 · 悬停看名称</div>
                 </div>
+              ) : shown.source === 'url' ? (
+                <div className="mgis-legend-meta">{shown.url}</div>
               ) : (
                 <>
-                  {top.spec && <Legend legend={top.spec.legend} />}
+                  {shown.spec && <Legend legend={shown.spec.legend} />}
                   <div className="mgis-legend-meta">
-                    {top.spec?.meta.bands} 波段 · {top.spec?.meta.shape[1]}×{top.spec?.meta.shape[0]}
-                    {(top.spec?.meta.ovrs.length ?? 0) > 0 && ` · ovr ${top.spec?.meta.ovrs.join('/')}`}
+                    {shown.spec?.meta.bands} 波段 · {shown.spec?.meta.shape[1]}×{shown.spec?.meta.shape[0]}
+                    {(shown.spec?.meta.ovrs.length ?? 0) > 0 && ` · ovr ${shown.spec?.meta.ovrs.join('/')}`}
                   </div>
                 </>
               )}
