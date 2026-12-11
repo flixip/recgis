@@ -6,10 +6,13 @@ import { FolderPicker } from './components/FolderPicker'
 import { LayerPanel } from './components/LayerPanel'
 import { Legend } from './components/Legend'
 import type {
-  CogStateDto, Layer, ResourceDto, VectorStateDto, ViewDto,
+  CogStateDto, Layer, RasterInfoDto, ResourceDto, TableDto, VectorInfoDto, ViewDto,
 } from './types'
 
 type Notice = { kind: 'ok' | 'error'; text: string } | null
+
+/** 属性表一页的行数：面板窄，50 行足够翻，再多是滚动不是阅读 */
+const TABLE_LIMIT = 50
 
 /** 图层配色：按加入顺序轮转，同一层重画还是同一个颜色。 */
 const LAYER_COLORS = ['#17a06d', '#e8590c', '#7048e8', '#c2255c', '#0c8599', '#a16207']
@@ -28,7 +31,10 @@ export function App() {
   const [view, setView] = useState<ViewDto | null>(null)
   const [selected, setSelected] = useState<ResourceDto | null>(null)
   const [state, setState] = useState<CogStateDto | null>(null)
-  const [vector, setVector] = useState<VectorStateDto | null>(null)
+  const [rasterInfo, setRasterInfo] = useState<RasterInfoDto | null>(null)
+  const [vectorInfo, setVectorInfo] = useState<VectorInfoDto | null>(null)
+  const [table, setTable] = useState<TableDto | null>(null)
+  const [tableBusy, setTableBusy] = useState(false)
   const [layers, setLayers] = useState<Layer[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -82,13 +88,34 @@ export function App() {
   const onSelect = (resource: ResourceDto) => run('inspect', async () => {
     setSelected(resource)
     setState(null)
-    setVector(null)
+    setRasterInfo(null)
+    setVectorInfo(null)
+    setTable(null)
     if (resource.kind === 'vector') {
-      setVector(await api.vectorState(resource.path))
+      const info = await api.vectorInfo(resource.path)
+      setVectorInfo(info)
+      setTable(await api.vectorTable(resource.path, info.layer, 0, TABLE_LIMIT))
       return
     }
-    setState(await api.inspect(resource.path))
+    const [cog, info] = await Promise.all([
+      api.inspect(resource.path), api.rasterInfo(resource.path),
+    ])
+    setState(cog)
+    setRasterInfo(info)
   })
+
+  /** 属性表翻页：只换表，不动选中态，失败也不清空当前页 */
+  const onTablePage = async (offset: number) => {
+    if (!selected || !vectorInfo) return
+    setTableBusy(true)
+    try {
+      setTable(await api.vectorTable(selected.path, vectorInfo.layer, offset, TABLE_LIMIT))
+    } catch (error) {
+      setNotice({ kind: 'error', text: (error as Error).message })
+    } finally {
+      setTableBusy(false)
+    }
+  }
 
   /** 新层一律插到最上面；同 id 再加 = 原位置替换（保留已有的显隐/透明度/颜色） */
   const addLayer = (layer: Layer) => {
@@ -216,7 +243,9 @@ export function App() {
       setActiveId((current) => (current === resource.path ? null : current))
       setSelected(null)
       setState(null)
-      setVector(null)
+      setRasterInfo(null)
+      setVectorInfo(null)
+      setTable(null)
       await refresh()
       setNotice({
         kind: 'ok',
@@ -249,7 +278,11 @@ export function App() {
           roots={roots}
           selected={selected}
           state={state}
-          vector={vector}
+          raster={rasterInfo}
+          vector={vectorInfo}
+          table={table}
+          tableBusy={tableBusy}
+          loading={busy === 'inspect'}
           busy={busy}
           onBrowse={() => setPicking(true)}
           onUnmount={onUnmount}
@@ -257,6 +290,7 @@ export function App() {
           onAdd={onAdd}
           onConvert={onConvert}
           onDelete={onDelete}
+          onPage={onTablePage}
         />
 
         <div className="mgis-stage">

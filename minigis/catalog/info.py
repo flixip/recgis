@@ -1,0 +1,215 @@
+'''属性面板的数据面：这份数据到底长什么样（不是"能不能入图"）。
+
+分工：
+    cog.py     栅格能不能切片（概览、COG）
+    vector.py  矢量能不能画（坐标系、要素页）
+    本模块      属性：网格/结构、抽样统计、取值画像；矢量的几何构成与属性表
+
+统计口径**一律是抽样**：栅格走最粗概览（没有概览就长边约 512 的降采样读），
+返回里带 sample_factor / sample_pixels，前端必须把这句说给用户听——抽样值
+不能当全量真值用（连续影像的 mean/std 尤其）。
+'''
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+import numpy as np
+
+from minigis.catalog.model import (
+    AttributePage, BandStat, ClassBucket, FieldSpec, GeometryCount, RasterInfo,
+    VectorInfo,
+)
+from minigis.catalog.vector import check as vector_check
+from minigis.core import vectorslv
+from minigis.core.primitives import nodata_mask
+from minigis.core.rasterslv import detect, sample
+
+# 属性表一页多少行：面板只有 372px 宽，再多也看不过来
+TABLE_LIMIT = 50
+TABLE_MAX = 500
+# 离散取值超过这个数就不画"取值画像"（连续影像本来也没有类别可言）
+CLASS_MAX = 64
+# 数点线面最多扫多少要素：与 VECTOR_MAX 同口径，超了就说没数完
+GEOMETRY_SCAN_MAX = 20000
+
+
+def _bounds_wgs84(crs, bounds):
+    '''原生 bounds -> (west, south, east, north)。没有坐标系就 None，不猜。'''
+    if crs is None or bounds is None:
+        return None
+    from rasterio.crs import CRS as RioCRS
+    from rasterio.warp import transform_bounds
+
+    west, south, east, north = transform_bounds(
+        RioCRS.from_user_input(crs), RioCRS.from_epsg(4326), *bounds, densify_pts=21)
+    return (west, south, east, north)
+
+
+def _palette_colors(path):
+    '''文件自带色板 -> {值: '#rrggbb'}；全透明槽位跳过（和 /api/spec 的图例同规矩）。'''
+    import rasterio
+
+    try:
+        with rasterio.open(path) as src:
+            table = src.colormap(1)
+    except (OSError, ValueError, IndexError):
+        return {}
+    colors = {}
+    for value, rgba in table.items():
+        if len(rgba) > 3 and rgba[3] == 0:
+            continue
+        colors[int(value)] = f'#{rgba[0]:02x}{rgba[1]:02x}{rgba[2]:02x}'
+    return colors
+
+
+def _classes(path, meta, arr):
+    '''离散栅格的取值画像：只对单波段整数且类别不多的数据做，其余返回空。'''
+    if meta.bands_count != 1 or not np.issubdtype(arr.dtype, np.integer):
+        return ()
+    plane = arr[0]
+    values = plane[nodata_mask(plane, meta.nodata)]
+    if not values.size:
+        return ()
+    uniques, counts = np.unique(values, return_counts=True)
+    if uniques.size > CLASS_MAX:
+        return ()
+    colors = _palette_colors(path) if meta.palette else {}
+    total = int(values.size)
+    return tuple(
+        ClassBucket(value=int(value), count=int(count),
+                    percent=round(100.0 * int(count) / total, 2),
+                    color=colors.get(int(value)))
+        for value, count in zip(uniques, counts)
+    )
+
+
+def raster_info(path) -> RasterInfo:
+    '''栅格属性快照：网格 + 结构 + 每波段抽样统计 + 取值画像。'''
+    target = Path(path)
+    meta = detect(target)
+    arr, factor = sample(target)
+    stat = target.stat()
+
+    stats: list[BandStat] = []
+    for index, plane in enumerate(arr, 1):
+        total = int(plane.size)
+        values = plane[nodata_mask(plane, meta.nodata)]
+        if not values.size:
+            stats.append(BandStat(band=index, total=total))
+            continue
+        numbers = values.astype(np.float64, copy=False)
+        p2, p50, p98 = (float(item) for item in np.percentile(numbers, (2, 50, 98)))
+        stats.append(BandStat(
+            band=index,
+            min=float(numbers.min()), max=float(numbers.max()),
+            mean=float(numbers.mean()), std=float(numbers.std()),
+            p2=p2, p50=p50, p98=p98,
+            unique=int(np.unique(values).size),
+            valid=int(numbers.size), total=total,
+        ))
+
+    names = list(meta.descriptions or [])
+    names += [None] * (meta.bands_count - len(names))
+
+    return RasterInfo(
+        path=target, size=stat.st_size, mtime=stat.st_mtime,
+        shape=meta.shape, bands=meta.bands_count,
+        dtypes=tuple(str(item) for item in meta.dtypes),
+        crs=f'EPSG:{meta.crs}' if meta.crs else (meta.crs_string or None),
+        nodata=meta.nodata, res=meta.res,
+        res_unit='degree' if meta.is_geographic else 'metre',
+        driver=meta.driver, compression=meta.compress,
+        block_size=meta.blocksize, tiled=meta.tiled, layout=meta.layout,
+        interleave=meta.interleave, palette=meta.palette,
+        ovrs=tuple(meta.ovrs), is_cog=meta.is_cog,
+        band_names=tuple(names[:meta.bands_count]),
+        bounds=meta.bounds,
+        bounds_wgs84=_bounds_wgs84(meta.crs, meta.bounds),
+        sample_factor=int(factor),
+        sample_pixels=int(arr.size),
+        stats=tuple(stats),
+        classes=_classes(target, meta, arr),
+    )
+
+
+def kind_of(dtype) -> str:
+    '''pandas dtype -> 前端排版用的大类（number / text / time / bool）。'''
+    text = str(dtype).lower()
+    if text.startswith(('int', 'uint', 'float', 'decimal')):
+        return 'number'
+    if text.startswith(('datetime', 'date', 'time')):
+        return 'time'
+    if text.startswith('bool'):
+        return 'bool'
+    return 'text'
+
+
+def _jsonable(value):
+    '''DataFrame 里的值 -> JSON 可写的值：NaN 变 None，numpy 标量拆箱，时间转 ISO。'''
+    if value is None:
+        return None
+    if isinstance(value, (np.integer,)):
+        return int(value)
+    if isinstance(value, (float, np.floating)):
+        number = float(value)
+        return None if math.isnan(number) else number
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (bytes, bytearray)):
+        return value.decode('utf-8', 'replace')
+    if hasattr(value, 'isoformat'):        # Timestamp / date / datetime
+        return value.isoformat()
+    if isinstance(value, (str, int)):
+        return value
+    return str(value)
+
+
+def vector_info(path, layer: str | None = None) -> VectorInfo:
+    '''矢量属性快照：基本信息 + 几何构成（点/线/面各几个）。'''
+    state = vector_check(path, layer)
+    meta = vectorslv.detect(state.path, layer=state.layer)
+    counts = vectorslv.geometry_counts(state.path, layer=state.layer,
+                                       limit=GEOMETRY_SCAN_MAX)
+    stat = state.path.stat()
+    fields = tuple(
+        FieldSpec(name=str(name), dtype=str(dtype), kind=kind_of(dtype))
+        for name, dtype in zip(meta.fields, meta.dtypes)
+    )
+    return VectorInfo(
+        path=state.path, size=stat.st_size, mtime=stat.st_mtime,
+        driver=state.driver, layer=state.layer, layers=state.layers,
+        geometry=state.geometry, crs=state.crs, features=state.features,
+        fields=fields,
+        counts=GeometryCount(
+            point=int(counts['point']), line=int(counts['line']),
+            polygon=int(counts['polygon']), other=int(counts['other']),
+            scanned=int(counts['scanned']), truncated=bool(counts['truncated']),
+        ),
+        bounds=meta.bounds,
+        bounds_wgs84=_bounds_wgs84(meta.crs, meta.bounds),
+    )
+
+
+def attribute_page(path, layer: str | None = None,
+                   offset: int = 0, limit: int = TABLE_LIMIT) -> AttributePage:
+    '''属性表的一页。offset 越界给空页（不报错），limit 夹到 TABLE_MAX。'''
+    state = vector_check(path, layer)
+    start = max(0, int(offset or 0))
+    size = max(1, min(int(limit or TABLE_LIMIT), TABLE_MAX))
+    frame, total = vectorslv.table(state.path, layer=state.layer,
+                                   offset=start, limit=size)
+
+    if len(frame.columns):
+        columns = tuple(FieldSpec(str(name), str(dtype), kind_of(dtype))
+                        for name, dtype in frame.dtypes.items())
+    else:                                   # 越界翻页：列定义还得给，否则表头消失
+        meta = vectorslv.detect(state.path, layer=state.layer)
+        columns = tuple(FieldSpec(str(name), str(dtype), kind_of(dtype))
+                        for name, dtype in zip(meta.fields, meta.dtypes))
+
+    rows = tuple(tuple(_jsonable(value) for value in row)
+                 for row in frame.itertuples(index=False, name=None))
+    return AttributePage(layer=state.layer, columns=columns, rows=rows,
+                         offset=start, limit=size, total=total)
+

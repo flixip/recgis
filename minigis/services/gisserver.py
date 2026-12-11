@@ -239,8 +239,18 @@ def _need_path(body: dict[str, Any]) -> str:
 
 def _need_vector(path: str) -> None:
     """矢量端点只吃白名单里的矢量后缀：栅格进来直接 400，别让它变成 500。"""
+    if not Path(path).exists():
+        raise HTTPException(404, f"文件不存在：{path}")
     if CATALOG.RULE.kind_of(Path(path).name) != "vector":
         raise HTTPException(400, f"不是矢量文件：{Path(path).name}（走 /api/spec 看栅格）")
+
+
+def _need_raster(path: str) -> None:
+    """栅格属性端点只吃白名单里的栅格后缀；矢量进来 400 并指路。"""
+    if not Path(path).exists():
+        raise HTTPException(404, f"文件不存在：{path}")
+    if CATALOG.RULE.kind_of(Path(path).name) != "raster":
+        raise HTTPException(400, f"不是栅格文件：{Path(path).name}（矢量走 /api/vector/info）")
 
 
 @app.get("/api/catalog")
@@ -462,6 +472,48 @@ def api_vector(path: str | None = None,
     except Exception as exc:                       # noqa: BLE001
         raise _catalog_failure(exc) from exc
     return {"path": target, "state": state.to_dict(), "features": page.to_dict()}
+
+
+@app.get("/api/raster/info")
+def api_raster_info(path: str | None = None) -> dict[str, Any]:
+    """栅格属性面板：网格/结构 + 每波段抽样统计 + 取值画像。
+
+    统计是抽样（最粗概览或长边约 512 的降采样），响应里带 sample_factor /
+    sample_pixels；别把它当全量真值用。
+    """
+    target = path or str(DEMO)
+    _need_raster(target)
+    try:
+        return CATALOG.raster_info(target).to_dict()
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+
+
+@app.get("/api/vector/info")
+def api_vector_info(path: str | None = None, layer: str | None = None) -> dict[str, Any]:
+    """矢量属性面板：基本信息 + 点/线/面构成 + 字段表（不读属性行）。"""
+    target = path or str(DEMO)
+    _need_vector(target)
+    try:
+        return CATALOG.vector_info(target, layer).to_dict()
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+
+
+@app.get("/api/vector/table")
+def api_vector_table(path: str | None = None, layer: str | None = None,
+                     offset: int = 0, limit: int = CATALOG.TABLE_LIMIT) -> dict[str, Any]:
+    """属性表一页：不含几何，offset/limit 分页，limit 上限 TABLE_MAX。
+
+    越界翻页给空页 + total，不报错——前端把"最后一页"翻过去是正常操作。
+    """
+    target = path or str(DEMO)
+    _need_vector(target)
+    try:
+        return CATALOG.vector_table(target, layer=layer,
+                                    offset=offset, limit=limit).to_dict()
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
 
 
 @app.get("/")

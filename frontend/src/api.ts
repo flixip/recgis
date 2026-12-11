@@ -4,8 +4,8 @@
  * 注入方式：`window.__MGIS_BASE__ = 'http://127.0.0.1:端口'`，或构建期 VITE_MGIS_BASE。
  */
 import type {
-  BrowseDto, CogStateDto, ConversionDto, Counts, DeletionDto, SpecDto,
-  VectorDto, VectorStateDto, ViewDto,
+  BrowseDto, CogStateDto, ConversionDto, Counts, DeletionDto, RasterInfoDto, SpecDto,
+  TableDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
 } from './types'
 
 const BASE: string =
@@ -85,5 +85,19 @@ export const api = {
   /** 矢量入图：状态 + 要素页（服务端已转 WGS84） */
   vector: (path: string, layer?: string | null) =>
     request<VectorDto>(`/api/vector?path=${encodeURIComponent(path)}`
+      + (layer ? `&layer=${encodeURIComponent(layer)}` : '')),
+
+  /** 栅格属性：结构 + 抽样统计 + 取值画像 */
+  rasterInfo: (path: string) =>
+    request<RasterInfoDto>(`/api/raster/info?path=${encodeURIComponent(path)}`),
+
+  /** 矢量属性：基本信息 + 点/线/面构成 + 字段表 */
+  vectorInfo: (path: string, layer?: string | null) =>
+    request<VectorInfoDto>(`/api/vector/info?path=${encodeURIComponent(path)}`
+      + (layer ? `&layer=${encodeURIComponent(layer)}` : '')),
+
+  /** 属性表一页：不含几何，offset/limit 分页 */
+  vectorTable: (path: string, layer: string | null | undefined, offset: number, limit: number) =>
+    request<TableDto>(`/api/vector/table?path=${encodeURIComponent(path)}&offset=${offset}&limit=${limit}`
       + (layer ? `&layer=${encodeURIComponent(layer)}` : '')),
 }

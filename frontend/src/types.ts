@@ -177,3 +177,103 @@ export interface BrowseDto {
   files: number
   truncated: boolean
 }
+
+/* ---------------------------------------------------------------- 属性面板 */
+/* 形状与 minigis/catalog/model.py 的 RasterInfo / VectorInfo / AttributePage 对位。
+   统计一律是**抽样**：sample_factor / sample_pixels 必须如实展示给用户。 */
+
+export interface BandStatDto {
+  band: number
+  min: number | null
+  max: number | null
+  mean: number | null
+  std: number | null
+  p2: number | null
+  p50: number | null
+  p98: number | null
+  unique: number | null
+  valid: number
+  total: number
+  valid_percent: number | null
+}
+
+export interface ClassBucketDto {
+  value: number
+  count: number
+  percent: number
+  color: string | null
+}
+
+export interface RasterInfoDto {
+  path: string
+  name: string
+  size: number
+  mtime: number
+  shape: [number, number]
+  bands: number
+  dtypes: string[]
+  crs: string | null
+  nodata: number | null
+  res: [number, number]
+  res_unit: 'metre' | 'degree'
+  driver: string | null
+  compression: string | null
+  block_size: [number, number] | null
+  tiled: boolean
+  layout: string | null
+  interleave: string | null
+  palette: boolean
+  ovrs: number[]
+  is_cog: boolean
+  band_names: (string | null)[]
+  bounds: [number, number, number, number] | null
+  bounds_wgs84: [number, number, number, number] | null
+  sample_factor: number
+  sample_pixels: number
+  stats: BandStatDto[]
+  classes: ClassBucketDto[]
+}
+
+export interface FieldSpecDto {
+  name: string
+  dtype: string
+  kind: 'number' | 'text' | 'time' | 'bool'
+}
+
+export interface GeometryCountDto {
+  point: number
+  line: number
+  polygon: number
+  other: number
+  scanned: number
+  truncated: boolean
+}
+
+export interface VectorInfoDto {
+  path: string
+  name: string
+  size: number
+  mtime: number
+  driver: string | null
+  layer: string | null
+  layers: VectorLayerDto[]
+  geometry: string | null
+  crs: string | null
+  features: number
+  fields: FieldSpecDto[]
+  counts: GeometryCountDto
+  bounds: [number, number, number, number] | null
+  bounds_wgs84: [number, number, number, number] | null
+  multi_layer: boolean
+}
+
+/** GET /api/vector/table 的一页：rows 里不含几何，值已按列序摊平 */
+export interface TableDto {
+  layer: string | null
+  columns: FieldSpecDto[]
+  rows: (string | number | boolean | null)[][]
+  offset: number
+  limit: number
+  total: number
+  truncated: boolean
+}

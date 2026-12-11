@@ -10,9 +10,10 @@ from pathlib import Path
 from typing import ClassVar
 
 from minigis.catalog.cog import FACTORS, MODES, RESAMPLING, check, convert
+from minigis.catalog.info import TABLE_LIMIT, TABLE_MAX, attribute_page, raster_info, vector_info
 from minigis.catalog.model import (
-    CogState, Conversion, ConversionMode, Deletion, FeaturePage, Resource,
-    VectorState, View,
+    AttributePage, CogState, Conversion, ConversionMode, Deletion, FeaturePage,
+    RasterInfo, Resource, VectorInfo, VectorState, View,
 )
 from minigis.catalog.scan import Rule, Scanner
 from minigis.catalog.vector import VECTOR_LIMIT
@@ -21,13 +22,16 @@ from minigis.catalog.vector import features as vector_features
 
 
 class Catalog:
-    '''一个 catalog = 一组挂载目录 + 五个能力（视图 / 栅格检查 / 矢量检查+要素 / 转化 / 删除）。'''
+    '''一个 catalog = 一组挂载目录 + 八个能力（视图 / 栅格检查+属性 / 矢量检查+属性+要素 /
+    属性表 / 转化 / 删除）。'''
 
     FACTORS: ClassVar[tuple[int, ...]] = FACTORS
     RESAMPLING: ClassVar[str] = RESAMPLING
     MODES: ClassVar[tuple[ConversionMode, ...]] = MODES
     RULE: ClassVar[type[Rule]] = Rule
     VECTOR_LIMIT: ClassVar[int] = VECTOR_LIMIT
+    TABLE_LIMIT: ClassVar[int] = TABLE_LIMIT
+    TABLE_MAX: ClassVar[int] = TABLE_MAX
 
     def __init__(self, *roots):
         self._roots: list[Path] = []
@@ -90,6 +94,20 @@ class Catalog:
     def inspect(self, path) -> CogState:
         '''能不能入图：有概览就给过，没有就给出下一步（见 CogState.advice）。'''
         return check(path)
+
+    def raster_info(self, path) -> RasterInfo:
+        '''栅格属性：网格/结构 + 每波段抽样统计 + 取值画像。
+        统计是抽样（最粗概览/降采样），sample_factor 与 sample_pixels 说明口径。'''
+        return raster_info(path)
+
+    def vector_info(self, path, layer: str | None = None) -> VectorInfo:
+        '''矢量属性：基本信息 + 点/线/面构成 + 字段表（不读属性行）。'''
+        return vector_info(path, layer)
+
+    def vector_table(self, path, *, layer: str | None = None,
+                     offset: int = 0, limit: int = TABLE_LIMIT) -> AttributePage:
+        '''属性表一页：不含几何，offset/limit 分页，上限 TABLE_MAX。'''
+        return attribute_page(path, layer, offset=offset, limit=limit)
 
     def vector(self, path, layer: str | None = None) -> VectorState:
         '''矢量能不能入图：坐标系、字段、层清单、当前层要素数（不读几何）。'''

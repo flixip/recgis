@@ -95,6 +95,43 @@ def view(path, layer=None, limit=None, simplify=None):
     return gdf, total
 
 
+# 几何类型 -> 属性面板的三分类（点/线/面），其余归"其它"（几何集合等）
+GEOMETRY_CLASSES = {
+    'Point': 'point', 'MultiPoint': 'point',
+    'LineString': 'line', 'MultiLineString': 'line',
+    'Polygon': 'polygon', 'MultiPolygon': 'polygon',
+}
+
+
+def geometry_counts(path, layer=None, limit=None):
+    '''数点/线/面：只读几何列（columns=[]），不读属性。
+
+    要素多到 limit 就停，truncated 明说"只数了前 N 个"——属性面板宁可
+    承认没数完，也不给一个看着像真值的近似数。
+    '''
+    frame = pyogrio.read_dataframe(path, layer=layer, read_geometry=True,
+                                   columns=[], max_features=limit)
+    total = int(pyogrio.read_info(path, layer=layer)['features'])
+    counts = {'point': 0, 'line': 0, 'polygon': 0, 'other': 0}
+    for name, n in frame.geom_type.value_counts().items():
+        counts[GEOMETRY_CLASSES.get(str(name), 'other')] += int(n)
+    counts['scanned'] = int(len(frame))
+    counts['truncated'] = total > len(frame)
+    return counts
+
+
+def table(path, layer=None, offset=0, limit=50):
+    '''属性表分页 -> (DataFrame, total)。不读几何，offset/limit 下推到驱动层。
+
+    skip_features 是 GDAL 的随机定位，不读前 offset 行的内容；total 取自
+    read_info，是这一层的真实行数（不是这一页的行数）。
+    '''
+    total = int(pyogrio.read_info(path, layer=layer)['features'])
+    frame = pyogrio.read_dataframe(path, layer=layer, skip_features=offset,
+                                   max_features=limit, read_geometry=False)
+    return frame, total
+
+
 def scan(path, callback, _iter):
     '''文件流式扫描（raster scan 的矢量对位）：_iter 产出 (skip, n) 批
     窗口，逐批读盘喂 callback(批gdf, (skip, n), acc)，acc 形状由

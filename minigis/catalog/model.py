@@ -280,3 +280,199 @@ class Conversion:
                 "mode": self.mode, "factors": list(self.factors),
                 "resampling": self.resampling, "created": self.created,
                 "side_by_side": self.side_by_side}
+
+
+# ---------------------------------------------------------------- 属性面板
+#
+# 与上面三层的分工：CogState 回答"能不能入图"，这里回答"这份数据到底长什么样"。
+# 口径对齐 dsh-vrms 的 geo_inspect record：网格/结构（profile）+ 每波段统计（stats，
+# 抽样算，明说抽了多大）+ 取值画像（离散栅格的每类像素数与占比）。
+# 统计一律基于抽样，不是全库真值——字段里必须带上抽样口径，别让前端当全量用。
+
+
+@dataclass(frozen=True, slots=True)
+class BandStat:
+    '''单波段的抽样统计。valid/total 是**抽样层**的像元数，不是全图。'''
+    band: int
+    min: float | None = None
+    max: float | None = None
+    mean: float | None = None
+    std: float | None = None
+    p2: float | None = None
+    p50: float | None = None
+    p98: float | None = None
+    unique: int | None = None
+    valid: int = 0
+    total: int = 0
+
+    @property
+    def valid_percent(self) -> float | None:
+        '''有效像元占比（抽样层口径，2 位小数）。'''
+        return round(100.0 * self.valid / self.total, 2) if self.total else None
+
+    def to_dict(self) -> dict:
+        return {"band": self.band, "min": self.min, "max": self.max,
+                "mean": self.mean, "std": self.std, "p2": self.p2,
+                "p50": self.p50, "p98": self.p98, "unique": self.unique,
+                "valid": self.valid, "total": self.total,
+                "valid_percent": self.valid_percent}
+
+
+@dataclass(frozen=True, slots=True)
+class ClassBucket:
+    '''离散栅格的一个取值：像素数 + 占比 + 文件色板里的颜色（有就给）。'''
+    value: float
+    count: int
+    percent: float
+    color: str | None = None
+
+    def to_dict(self) -> dict:
+        return {"value": self.value, "count": self.count,
+                "percent": self.percent, "color": self.color}
+
+
+@dataclass(frozen=True, slots=True)
+class RasterInfo:
+    '''一份栅格的属性快照：网格 + 结构 + 抽样统计 + 取值画像。
+
+    bounds 是原生坐标（投影域就是米），bounds_wgs84 才是经纬度；两个都给，
+    免得前端自己猜该拿哪个去定位。
+    '''
+    path: Path
+    size: int = 0
+    mtime: float = 0.0
+    shape: tuple[int, int] = (0, 0)
+    bands: int = 0
+    dtypes: tuple[str, ...] = ()
+    crs: str | None = None
+    nodata: float | None = None
+    res: tuple[float, float] = (0.0, 0.0)
+    res_unit: str = "metre"
+    driver: str | None = None
+    compression: str | None = None
+    block_size: tuple[int, int] | None = None
+    tiled: bool = False
+    layout: str | None = None
+    interleave: str | None = None
+    palette: bool = False
+    ovrs: tuple[int, ...] = ()
+    is_cog: bool = False
+    band_names: tuple[str | None, ...] = ()
+    bounds: tuple[float, float, float, float] | None = None
+    bounds_wgs84: tuple[float, float, float, float] | None = None
+    sample_factor: int = 1
+    sample_pixels: int = 0
+    stats: tuple[BandStat, ...] = ()
+    classes: tuple[ClassBucket, ...] = ()
+
+    @property
+    def name(self) -> str:
+        return self.path.name
+
+    def to_dict(self) -> dict:
+        return {"path": self.path.as_posix(), "name": self.name,
+                "size": self.size, "mtime": self.mtime,
+                "shape": list(self.shape), "bands": self.bands,
+                "dtypes": list(self.dtypes), "crs": self.crs,
+                "nodata": self.nodata, "res": list(self.res),
+                "res_unit": self.res_unit, "driver": self.driver,
+                "compression": self.compression,
+                "block_size": list(self.block_size) if self.block_size else None,
+                "tiled": self.tiled, "layout": self.layout,
+                "interleave": self.interleave, "palette": self.palette,
+                "ovrs": list(self.ovrs), "is_cog": self.is_cog,
+                "band_names": list(self.band_names),
+                "bounds": list(self.bounds) if self.bounds else None,
+                "bounds_wgs84": list(self.bounds_wgs84) if self.bounds_wgs84 else None,
+                "sample_factor": self.sample_factor,
+                "sample_pixels": self.sample_pixels,
+                "stats": [item.to_dict() for item in self.stats],
+                "classes": [item.to_dict() for item in self.classes]}
+
+
+@dataclass(frozen=True, slots=True)
+class FieldSpec:
+    '''属性表的一列：名字 + 原始 dtype + 归一后的大类（前端只按大类排版）。'''
+    name: str
+    dtype: str
+    kind: Literal["number", "text", "time", "bool"]
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "dtype": self.dtype, "kind": self.kind}
+
+
+@dataclass(frozen=True, slots=True)
+class GeometryCount:
+    '''点/线/面各有多少个要素。scanned 是实际读了几何，truncated 明说没数完。'''
+    point: int = 0
+    line: int = 0
+    polygon: int = 0
+    other: int = 0
+    scanned: int = 0
+    truncated: bool = False
+
+    def to_dict(self) -> dict:
+        return {"point": self.point, "line": self.line, "polygon": self.polygon,
+                "other": self.other, "scanned": self.scanned,
+                "truncated": self.truncated}
+
+
+@dataclass(frozen=True, slots=True)
+class VectorInfo:
+    '''一份矢量的属性快照：基本信息 + 几何构成。属性表另走 AttributePage 分页。'''
+    path: Path
+    size: int = 0
+    mtime: float = 0.0
+    driver: str | None = None
+    layer: str | None = None
+    layers: tuple[VectorLayer, ...] = ()
+    geometry: str | None = None
+    crs: str | None = None
+    features: int = 0
+    fields: tuple[FieldSpec, ...] = ()
+    counts: GeometryCount = GeometryCount()
+    bounds: tuple[float, float, float, float] | None = None
+    bounds_wgs84: tuple[float, float, float, float] | None = None
+
+    @property
+    def name(self) -> str:
+        return self.path.name
+
+    @property
+    def multi_layer(self) -> bool:
+        return len(self.layers) > 1
+
+    def to_dict(self) -> dict:
+        return {"path": self.path.as_posix(), "name": self.name,
+                "size": self.size, "mtime": self.mtime, "driver": self.driver,
+                "layer": self.layer,
+                "layers": [item.to_dict() for item in self.layers],
+                "geometry": self.geometry, "crs": self.crs,
+                "features": self.features,
+                "fields": [item.to_dict() for item in self.fields],
+                "counts": self.counts.to_dict(),
+                "bounds": list(self.bounds) if self.bounds else None,
+                "bounds_wgs84": list(self.bounds_wgs84) if self.bounds_wgs84 else None,
+                "multi_layer": self.multi_layer}
+
+
+@dataclass(frozen=True, slots=True)
+class AttributePage:
+    '''属性表的一页：列定义 + 行值（不含几何），total 是这一层的总行数。'''
+    layer: str | None
+    columns: tuple[FieldSpec, ...] = ()
+    rows: tuple[tuple, ...] = ()
+    offset: int = 0
+    limit: int = 0
+    total: int = 0
+
+    @property
+    def truncated(self) -> bool:
+        return self.offset + len(self.rows) < self.total
+
+    def to_dict(self) -> dict:
+        return {"layer": self.layer,
+                "columns": [item.to_dict() for item in self.columns],
+                "rows": [list(row) for row in self.rows],
+                "offset": self.offset, "limit": self.limit,
+                "total": self.total, "truncated": self.truncated}

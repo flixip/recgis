@@ -5,25 +5,33 @@
   View         目录视图（零打开）：resources + skipped(带原因)
   Resource     一项数据集 + 它的旁车（shapefile 五件套算一个）
   CogState     栅格详情（打开才知道）：有没有概览、概览在哪、是不是 COG
+  RasterInfo   栅格属性：网格/结构 + 抽样统计 + 取值画像
   VectorState  矢量详情：坐标系、字段、几层、当前层要素数
+  VectorInfo   矢量属性：基本信息 + 点/线/面构成 + 字段表
+  AttributePage 属性表一页（不含几何，offset/limit 分页）
   FeaturePage  矢量要素页：只给前 limit 个，truncated 明说不是全量
 
-六个动作全挂在一个门面上：
+九个动作全挂在一个门面上：
 
   catalog.mount(folder)       连接物理目录
   catalog.view()              给视图（scope 掉隐藏/垃圾/孤立旁车，理由写清楚）
   catalog.inspect(tif)        栅格入图前检查：没概览就提示转 COG
+  catalog.raster_info(tif)    栅格属性面板：结构 + 抽样统计 + 取值画像
   catalog.convert(tif, mode=…) auto(默认，内部优先)/external(.ovr)/internal(内嵌)/cog(重写)
   catalog.vector(shp)         矢量入图前检查：坐标系、字段、层清单
+  catalog.vector_info(shp)    矢量属性面板：基本信息 + 点/线/面构成
+  catalog.vector_table(shp)   属性表分页（不含几何）
   catalog.features(shp)       取要素（WGS84 GeoJSON，前 limit 个）
   catalog.delete(tif)         删数据集，连带清掉 .ovr / .aux.xml / 家族成员
 '''
 from minigis.catalog.catalog import Catalog
 from minigis.catalog.cog import FACTORS, MODES, RESAMPLING, check, convert
+from minigis.catalog.info import TABLE_LIMIT, TABLE_MAX, attribute_page, raster_info, vector_info
 from minigis.catalog.model import (
-    CogState, Conversion, ConversionMode, Deletion, FeaturePage, OverviewSource,
-    ResidenceMode, Resource, ResourceKind, Sidecar, SidecarRole, SkipReason,
-    Skipped, VectorLayer, VectorState, View,
+    AttributePage, BandStat, ClassBucket, CogState, Conversion, ConversionMode,
+    Deletion, FeaturePage, FieldSpec, GeometryCount, OverviewSource,
+    RasterInfo, ResidenceMode, Resource, ResourceKind, Sidecar, SidecarRole,
+    SkipReason, Skipped, VectorInfo, VectorLayer, VectorState, View,
 )
 from minigis.catalog.scan import Rule, Scanner
 from minigis.catalog.vector import VECTOR_LIMIT, VECTOR_MAX
@@ -37,5 +45,9 @@ __all__ = [
     'OverviewSource', 'ResidenceMode', 'Resource', 'ResourceKind', 'Sidecar',
     'SidecarRole', 'SkipReason', 'Skipped', 'VectorLayer', 'VectorState', 'View',
     'Rule', 'Scanner',
+    'RasterInfo', 'BandStat', 'ClassBucket', 'VectorInfo', 'FieldSpec',
+    'GeometryCount', 'AttributePage',
+    'TABLE_LIMIT', 'TABLE_MAX', 'attribute_page', 'raster_info', 'vector_info',
     'VECTOR_LIMIT', 'VECTOR_MAX', 'vector_check', 'vector_features',
 ]
+

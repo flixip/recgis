@@ -191,3 +191,50 @@ def test_inspect_rejects_vector(root, make_geojson):
     response = client.post("/api/catalog/inspect", json={"path": str(path)})
     assert response.status_code == 400
     assert "/api/vector/state" in response.json()["detail"]
+
+
+# ------------------------------------------------------------------ 属性面板
+
+
+def test_raster_info_endpoint(root):
+    data = client.get("/api/raster/info",
+                      params={"path": str(root / "cat" / "a.tif")}).json()
+    assert data["shape"] == [64, 64] and data["bands"] == 1
+    assert data["stats"][0]["min"] == 1.0
+    assert data["sample_pixels"] > 0 and data["res_unit"] == "metre"
+
+
+def test_vector_info_endpoint(root, make_geojson):
+    path = make_geojson("cat/zones.geojson", count=4)
+    data = client.get("/api/vector/info", params={"path": str(path)}).json()
+    assert data["features"] == 4
+    assert data["counts"]["polygon"] == 4
+    assert {"name", "rank"} <= {field["name"] for field in data["fields"]}
+
+
+def test_vector_table_endpoint_pages(root, make_geojson):
+    path = make_geojson("cat/zones.geojson", count=4)
+    data = client.get("/api/vector/table",
+                      params={"path": str(path), "offset": 1, "limit": 2}).json()
+    assert data["total"] == 4 and data["offset"] == 1
+    assert [row[0] for row in data["rows"]] == ["块1", "块2"]
+    assert data["truncated"] is True
+
+
+def test_info_endpoints_reject_wrong_kind(root, make_geojson):
+    vector = make_geojson("cat/zones.geojson", count=1)
+    raster = root / "cat" / "a.tif"
+
+    as_raster = client.get("/api/raster/info", params={"path": str(vector)})
+    assert as_raster.status_code == 400 and "不是栅格" in as_raster.json()["detail"]
+
+    as_vector = client.get("/api/vector/info", params={"path": str(raster)})
+    assert as_vector.status_code == 400 and "不是矢量" in as_vector.json()["detail"]
+
+    table = client.get("/api/vector/table", params={"path": str(raster)})
+    assert table.status_code == 400
+
+
+def test_raster_info_missing_file_is_404(tmp_path):
+    response = client.get("/api/raster/info", params={"path": str(tmp_path / "nope.tif")})
+    assert response.status_code == 404

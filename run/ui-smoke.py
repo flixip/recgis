@@ -66,11 +66,40 @@ def main() -> int:
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         page.goto(BASE + "/", wait_until="networkidle")
 
+        # 0. 属性面板：栅格看结构/统计/取值分布，矢量看几何构成/属性表
+        page.locator(".mgis-item", has_text="2019_autumn.tif").first.click()
+        page.wait_for_selector(".mgis-stats tbody tr")
+        rows = page.locator(".mgis-stats tbody tr").count()
+        check("栅格统计一行一波段", rows == 1, str(rows))
+        kv = page.locator(".mgis-kv").inner_text()
+        check("基本信息给尺寸与坐标系",
+              "14792 × 10799" in kv and "EPSG:32650" in kv, kv[:60].replace("\n", " "))
+        check("取值分布十类", page.locator(".mgis-class").count() == 10)
+        stats_head = page.locator(".mgis-sec-head").filter(has_text="统计").inner_text()
+        check("抽样口径写在界面上", "1/21" in stats_head, stats_head)
+        check("栅格没有属性表", page.locator(".mgis-table").count() == 0)
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "info-01-raster.png"))
+
+        page.locator(".mgis-item", has_text="河南省.geojson").first.click()
+        page.wait_for_selector(".mgis-table tbody tr")
+        badges = page.locator(".mgis-badges").inner_text()
+        check("矢量给要素数", "18 个要素" in badges, badges.replace("\n", " "))
+        geom = page.locator(".mgis-geom").inner_text()
+        check("几何构成是 18 个面", "18" in geom and "面" in geom, geom.replace("\n", " "))
+        check("属性表 18 行", page.locator(".mgis-table tbody tr").count() == 18)
+        first_row = page.locator(".mgis-table tbody tr").first.inner_text()
+        check("属性表首行是郑州", "郑州市" in first_row, first_row.replace("\n", " "))
+        check("单页时下一页禁用",
+              page.get_by_role("button", name="下一页").is_disabled())
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "info-02-vector.png"))
+
         # 1. 先加矢量（河南省.geojson），再加栅格（2019_autumn.tif）
-        page.get_by_text("河南省.geojson", exact=True).click()
+        page.locator(".mgis-item", has_text="河南省.geojson").first.click()
         page.get_by_role("button", name="加入地图").click()
         page.wait_for_timeout(800)
-        page.get_by_text("2019_autumn.tif", exact=True).click()
+        page.locator(".mgis-item", has_text="2019_autumn.tif").first.click()
         page.get_by_role("button", name="加入地图").click()
         page.wait_for_timeout(2500)
 
@@ -172,3 +201,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
