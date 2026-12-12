@@ -210,6 +210,20 @@ def _ramp_colors(name: str | None, steps: int = 5) -> list[str]:
     return [f"#{rgba[0]:02x}{rgba[1]:02x}{rgba[2]:02x}" for rgba in (table[k] for k in picks)]
 
 
+def _ramp_list(steps: int = 8) -> list[dict[str, Any]]:
+    """全部色带 + 几个色标：前端列下拉时要画色条，不能让前端另抄一份色带表。"""
+    try:
+        from rio_tiler.colormap import cmap
+    except ImportError:
+        return []
+    ramps = []
+    for name in sorted(cmap.list()):
+        colors = _ramp_colors(name, steps)
+        if colors:
+            ramps.append({"name": name, "colors": colors})
+    return ramps
+
+
 def _legend(spec: render.RenderSpec, path: str) -> dict[str, Any]:
     try:
         kind = render.legend_kind(spec)
@@ -615,6 +629,13 @@ def api_classify_methods() -> dict[str, Any]:
     return {"methods": [{"id": key, "label": classify.METHOD_LABEL[key]}
                         for key in classify.METHODS],
             "min": classify.MIN_CLASSES, "max": classify.MAX_CLASSES}
+
+
+@app.get("/api/ramps")
+def api_ramps(steps: int = 8) -> dict[str, Any]:
+    """色带清单：名字 + 几个色标。前端拿它画下拉里的色条，不自己维护色带表。"""
+    steps = max(3, min(16, steps))
+    return {"ramps": _ramp_list(steps), "steps": steps}
 
 
 # ------------------------------------------------------------------ 路由

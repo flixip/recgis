@@ -5,7 +5,7 @@ viridis 这类名字只是 rio-tiler 表里的键；瓦片按那张表上色，�
 '''
 from __future__ import annotations
 
-from minigis.services.gisserver import _ramp_colors
+from minigis.services.gisserver import _ramp_colors, _ramp_list
 
 
 def test_resolves_named_ramp_to_five_stops():
@@ -20,3 +20,15 @@ def test_resolves_named_ramp_to_five_stops():
 def test_unknown_or_missing_name_gives_nothing():
     assert _ramp_colors("not-a-ramp") == []
     assert _ramp_colors(None) == []
+
+
+def test_ramp_list_covers_the_whole_table_with_stops():
+    '''下拉要画色条：清单得是 rio-tiler 的全表，每项都带色标。'''
+    ramps = _ramp_list(steps=8)
+    names = [item["name"] for item in ramps]
+    assert len(names) > 100
+    assert names == sorted(names)
+    for key in ("viridis", "gray", "tab20"):
+        assert key in names
+    assert all(len(item["colors"]) == 8 for item in ramps)
+    assert all(color.startswith("#") for item in ramps for color in item["colors"])
