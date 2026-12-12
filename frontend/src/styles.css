@@ -299,8 +299,9 @@ body {
 }
 .mgis-dock.is-v .mgis-dock-bar { flex-direction: column; }
 .mgis-dock-btn {
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  width: 52px; height: 42px; padding: 0; border: 0; border-radius: var(--mgis-radius-sm);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  /* 正方格：横竖都 46，竖排时长宽一致，不会横过来一格胖一格瘦 */
+  width: 46px; height: 46px; padding: 0; border: 0; border-radius: var(--mgis-radius-sm);
   background: none; color: var(--mgis-text-mid); cursor: pointer;
 }
 .mgis-dock-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
