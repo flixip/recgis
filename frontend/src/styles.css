@@ -195,8 +195,7 @@ body {
 /* 导航栏以下：地图铺满，四角控件都盖在它上面；目录占列时按 order 挤在两侧 */
 .mgis-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 
-/* 目录本体：两种外壳共用这一份。宽度定死 316，外壳动宽度时里面不跟着重排 */
-.mgis-side {
+/* 目录本体：两种外壳共用这一份。宽度定死 316，外壳动宽度时里面不跟着重排 */.mgis-side {
   width: 316px; height: 100%; flex: none;
   display: flex; flex-direction: column;
   background: var(--mgis-side-bg);
@@ -214,8 +213,9 @@ body {
 .mgis-cat--sidebar.mgis-cat--right .mgis-side { border-left: 1px solid var(--mgis-line); }
 
 /* 停靠外壳：浮在把手旁边，不占列，位置按角落定，靠标题条中间那条短横拖走 */
+/* 停靠形态挂在地图区里（不是视口）：侧栏推出来时它跟着一起让位，不会被压在侧栏底下 */
 .mgis-cat--dock {
-  position: fixed; z-index: 1030;
+  position: absolute; z-index: 1030;
   width: 316px; max-height: min(560px, 72vh);
   border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius);
   box-shadow: 0 10px 30px rgba(18, 28, 40, .2);
@@ -223,11 +223,12 @@ body {
   animation: mgis-side-pop .16s ease-out both;
 }
 .mgis-cat--dock .mgis-side { width: 100%; height: auto; }
-/* 上边这两个角要多让出导航栏那 44：fixed 是按视口算的，按钮却在地图里（顶 44+10） */
-.mgis-cat--tl { left: 10px; top: 100px; }
-.mgis-cat--tr { right: 10px; top: 100px; }
-.mgis-cat--bl { left: 10px; bottom: 56px; }
-.mgis-cat--br { right: 10px; bottom: 56px; }
+/* 与角上的把手同角、让开整个角队列（角有几件就往下让多深，见 CornerStack 量的
+   --mgis-corner-XX），免得面板把自己那个按钮、连同同角的兄弟按钮一起盖住 */
+.mgis-cat--tl { left: 10px; top: calc(var(--mgis-corner-tl, 42px) + 8px); }
+.mgis-cat--tr { right: 10px; top: calc(var(--mgis-corner-tr, 42px) + 8px); }
+.mgis-cat--bl { left: 10px; bottom: calc(var(--mgis-corner-bl, 42px) + 8px); }
+.mgis-cat--br { right: 10px; bottom: calc(var(--mgis-corner-br, 42px) + 8px); }
 @keyframes mgis-side-pop {
   from { opacity: 0; transform: translateY(6px) scale(.98); }
 }
@@ -241,9 +242,6 @@ body {
   font-size: var(--mgis-fs); font-weight: 600; letter-spacing: .04em;
   color: var(--mgis-text-mid);
 }
-/* 标题条上就这两句有用的话：这是目录、现在连了几个文件夹几份服务。
-   收起的按钮不在这——开合统一由地图角上的目录把手管，两个入口容易点错 */
-.mgis-side-sub { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
 /* 拖动手柄：按面板宽度居中（不是按标题条剩下的空当居中），所以绝对定位到 50% */
 .mgis-side-grip {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -525,12 +523,12 @@ body {
 /* 组内的小标题：底图 / 数据服务 */
 .mgis-subhead {
   display: flex; align-items: baseline; gap: 6px;
-  padding: 6px 6px 2px 24px; font-size: var(--mgis-fs-xs);
+  padding: 6px 6px 2px 12px; font-size: var(--mgis-fs-xs);
   color: var(--mgis-text-faint); letter-spacing: .03em;
 }
 .mgis-subhead em { margin-left: auto; font-style: normal; }
 
-.mgis-tree-empty { padding: 6px 6px 6px 24px; font-size: var(--mgis-fs-sm); color: var(--mgis-text-faint); }
+.mgis-tree-empty { padding: 6px 6px 6px 12px; font-size: var(--mgis-fs-sm); color: var(--mgis-text-faint); }
 
 /* 空态：一个文件夹图标一句话，不用整页空白 */
 .mgis-empty {
@@ -678,17 +676,20 @@ body {
    absolute 各自写死 top/bottom，一样东西被关掉，底下那件不知道自己该往前挪，
    角上就留个洞；排成一列就自动补位。上角从顶往下排，下角从底往上排（column-reverse）。 */
 .mgis-corners { position: absolute; inset: 0; z-index: 1020; pointer-events: none; }
+/* 容器只包住自己那几件：不设满高，否则 align-content 会把唯一一行顶到上边去，
+   下角就从"贴底"变成"贴顶"了。上角靠 top 生根，下角靠 bottom 生根 */
 .mgis-corner {
-  position: absolute; display: flex; gap: 8px;
-  top: 10px; bottom: 10px; justify-content: flex-start;
+  position: absolute; display: grid; gap: 8px;
 }
 .mgis-corner > * { pointer-events: auto; min-height: 0; }
-/* 上角从顶往下排，下角从底往上排（column-reverse 的起点在底部，第一项就贴底了） */
-.mgis-corner--tl { left: 10px; flex-direction: column; align-items: flex-start; }
-.mgis-corner--tr { right: 10px; flex-direction: column; align-items: flex-end; }
-.mgis-corner--bl { left: 10px; flex-direction: column-reverse; align-items: flex-start; }
-.mgis-corner--br { right: 10px; flex-direction: column-reverse; align-items: flex-end; }
-.mgis-corner-cell { display: flex; min-height: 0; }
+/* 格子自己带着行号和列号（见 CornerStack），这里只决定这块从哪个角长出来：
+   下角靠行号翻转贴底，右角靠列号翻转贴右，所以四个角不用各写一套 flex 方向 */
+.mgis-corner--tl { left: 10px; top: 10px; }
+.mgis-corner--tr { right: 10px; top: 10px; }
+.mgis-corner--bl { left: 10px; bottom: 10px; }
+.mgis-corner--br { right: 10px; bottom: 10px; }
+/* 格子只负责站好位置：里面的按钮多大就多大，不跟着行高拉长也不居中 */
+.mgis-corner-cell { display: flex; align-items: flex-start; justify-content: flex-start; min-height: 0; }
 
 /* 缩放：自己画的 +/−，样子照 Leaflet 那个，但是普通组件，能进队列 */
 .mgis-zoom {
@@ -717,20 +718,21 @@ body {
 
 /* 图层管理器：浮在角上那个图层按钮旁边的一块，按钮在队列里不动，这块不进队列。
    宽度 286 是"一行放得下名字 + 五个小按钮"的底线，再窄就得换行了。 */
+/* 图层浮层也挂在地图区里：侧栏挤占后它跟着右移，不会压到侧栏上 */
 .mgis-layer-panel {
-  position: fixed; z-index: 1028; width: 286px;
-  max-height: calc(100vh - 120px);
+  position: absolute; z-index: 1028; width: 286px;
+  max-height: calc(100% - 76px);
   display: flex; flex-direction: column;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
   border-radius: var(--mgis-radius); box-shadow: 0 6px 20px rgba(18, 28, 40, .12);
   overflow: hidden;
   animation: mgis-side-pop .16s ease-out both;
 }
-/* 与按钮同角、让开 56（10 边距 + 32 方块 + 14 空隙）；上边再加 44 的导航栏 */
-.mgis-layer-panel--tl { left: 10px; top: 100px; }
-.mgis-layer-panel--tr { right: 10px; top: 100px; }
-.mgis-layer-panel--bl { left: 10px; bottom: 56px; }
-.mgis-layer-panel--br { right: 10px; bottom: 56px; }
+/* 与按钮同角、让开整个角队列（角有几件就让多深），面板就不会盖住自己那个按钮 */
+.mgis-layer-panel--tl { left: 10px; top: calc(var(--mgis-corner-tl, 42px) + 8px); }
+.mgis-layer-panel--tr { right: 10px; top: calc(var(--mgis-corner-tr, 42px) + 8px); }
+.mgis-layer-panel--bl { left: 10px; bottom: calc(var(--mgis-corner-bl, 42px) + 8px); }
+.mgis-layer-panel--br { right: 10px; bottom: calc(var(--mgis-corner-br, 42px) + 8px); }
 
 .mgis-layer-head {
   display: flex; align-items: center; gap: 6px; flex: none;

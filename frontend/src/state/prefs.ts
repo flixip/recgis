@@ -17,6 +17,13 @@ export type SideY = 'top' | 'bottom'
  *  两种都是"点按钮才出现"，按钮在哪个角由 `catalogCorner` 决定。 */
 export type CatalogForm = 'sidebar' | 'dock'
 
+/** 角队列里的槽位：图例区一份（多份图例共用一条线） */
+export type QueueSlot = 'zoom' | 'layers' | 'legends' | 'catalog' | 'dock'
+
+/** 这件控件在角里顺着哪条线排：v = 竖着往下摞，h = 横着往旁边排。
+ *  不是用户直接选的，是从"它从哪个角挪过来"推出来的——见 App 的 updatePrefs。 */
+export type QueueAxis = 'v' | 'h'
+
 export interface Prefs {
   dockAxis: DockAxis
   dockX: SideX
@@ -43,6 +50,8 @@ export interface Prefs {
   catalogVisible: boolean
   /** 小按钮落哪个角：左角 → 从左边推进来；右角 → 从右边 */
   catalogCorner: Corner
+  /** 各槽位在角里是竖排还是横排。挪控件时自动改，不单独给开关 */
+  queue: Record<QueueSlot, QueueAxis>
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -62,6 +71,8 @@ export const DEFAULT_PREFS: Prefs = {
   catalogForm: 'sidebar',
   catalogVisible: true,
   catalogCorner: 'bl',
+  // 默认都竖着摞：老样子，横向排列只在用户把控件从左右相邻角挪过来时才出现
+  queue: { zoom: 'v', layers: 'v', legends: 'v', catalog: 'v', dock: 'v' },
 }
 
 export const CORNERS: { id: Corner; label: string }[] = [
@@ -101,6 +112,8 @@ const AXES: DockAxis[] = ['h', 'v']
 function clean(raw: Partial<Prefs>): Prefs {
   const corner = (value: unknown, fallback: Corner): Corner =>
     CORNERS.some((item) => item.id === value) ? (value as Corner) : fallback
+  const queue = (raw.queue ?? {}) as Partial<Record<QueueSlot, QueueAxis>>
+  const axis = (value: QueueAxis | undefined): QueueAxis => (value === 'h' ? 'h' : 'v')
   const base: Prefs = {
     dockAxis: AXES.includes(raw.dockAxis as DockAxis) ? (raw.dockAxis as DockAxis) : DEFAULT_PREFS.dockAxis,
     dockX: raw.dockX === 'right' ? 'right' : 'left',
@@ -118,6 +131,13 @@ function clean(raw: Partial<Prefs>): Prefs {
     catalogForm: raw.catalogForm === 'dock' ? 'dock' : 'sidebar',
     catalogVisible: raw.catalogVisible !== false,
     catalogCorner: corner(raw.catalogCorner, DEFAULT_PREFS.catalogCorner),
+    queue: {
+      zoom: axis(queue.zoom),
+      layers: axis(queue.layers),
+      legends: axis(queue.legends),
+      catalog: axis(queue.catalog),
+      dock: axis(queue.dock),
+    },
   }
   // 轴/边改过之后，以前那个角可能已经不合法了
   return { ...base, dockCorner: resolveCorner(base) }

@@ -144,9 +144,9 @@ def main() -> int:
         check("导航栏横贯全窗、品牌在左",
               page.locator(".mgis-nav .mgis-brand").count() == 1
               and page.locator(".mgis-app > .mgis-nav").count() == 1)
-        check("目录标题条只说两件事：这是目录、连了几个文件夹几份服务",
+        check("目录标题条只留一个标题（副文案被停靠手柄压，已撤）",
               page.locator(".mgis-side-head .mgis-side-title").count() == 1
-              and "个文件夹" in page.locator(".mgis-side-head .mgis-side-sub").inner_text())
+              and page.locator(".mgis-side-head .mgis-side-sub").count() == 0)
         check("标题条上不放收起按钮（开合统一归角上的目录把手）",
               page.locator(".mgis-side-head button").count() == 0)
         tabs = page.locator(".mgis-side-tab")
@@ -277,17 +277,19 @@ def main() -> int:
         stage_top = page.evaluate(
             "() => Math.round(document.querySelector('.mgis-stage').getBoundingClientRect().top)")
         check("贴角那件出队后，后面那件补到角上", moved == stage_top + 10, f"{moved} vs {stage_top + 10}")
-        # 这一件一关一开，回来就排到队尾：不再抢回角落
+        # 这一件一关一开，回来就回队列尾：不再抢回角落（它是从右上角挪来的，按横排接在右边）
         prefs_modal.locator(".mgis-pref-row").nth(front).get_by_role("switch").click()
         page.wait_for_timeout(350)
         again = page.evaluate(
             """() => {
                  const boxes = Array.from(document.querySelectorAll('.mgis-corner--tl > .mgis-corner-cell'));
-                 return boxes.map((cell) => Math.round(cell.getBoundingClientRect().top));
+                 return boxes.map((cell) => [Math.round(cell.getBoundingClientRect().left),
+                                             Math.round(cell.getBoundingClientRect().top)]);
                }"""
         )
-        check("关掉再开的那件追加到队尾",
-              len(again) == 2 and min(again) == stage_top + 10 and max(again) > stage_top + 10,
+        check("关掉再开的那件回到队尾（横排接在右边）",
+              len(again) == 2 and min(p[1] for p in again) == stage_top + 10
+              and max(p[0] for p in again) > min(p[0] for p in again),
               str(again))
 
         # 每行前面一个开关：关掉整块就不画，角位跟着变灰

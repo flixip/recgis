@@ -268,9 +268,6 @@ export function Sidebar(props: Props & {
       <aside className="mgis-side">
       <header className="mgis-side-head">
         <span className="mgis-side-title">目录</span>
-        <span className="mgis-side-sub">
-          {mounts.length} 个文件夹 · {services.length} 个服务
-        </span>
         {dock && (
           <span className="mgis-side-grip" role="separator" aria-label="拖动目录"
                 title="按住拖动" onPointerDown={startDrag}
@@ -348,7 +345,6 @@ export function Sidebar(props: Props & {
                      className={`mgis-row mgis-row--base${on ? ' is-on' : ''}`}
                      title={`${baseMapUrl(base)}\n内置底图服务，不进图层`}
                      onClick={() => props.onBase(base.id)}>
-                  <span className="mgis-row-caret" />
                   <span className="mgis-row-icon is-base"><GlobeIcon /></span>
                   <span className="mgis-row-name">{base.name}</span>
                   <span className="mgis-row-state">{on ? '显示中' : ''}</span>
@@ -359,7 +355,6 @@ export function Sidebar(props: Props & {
                  className={`mgis-row mgis-row--base${props.baseId === null ? ' is-on' : ''}`}
                  title="不挂底图，只看自己的数据"
                  onClick={() => props.onBase(null)}>
-              <span className="mgis-row-caret" />
               <span className="mgis-row-icon is-none"><XIcon /></span>
               <span className="mgis-row-name">无底图</span>
             </div>
@@ -375,7 +370,6 @@ export function Sidebar(props: Props & {
                      ? `${service.url}\n点击加入地图`
                      : `${service.path}\n点击加入地图`}
                    onClick={() => props.onAddService(service)}>
-                <span className="mgis-row-caret" />
                 <span className={`mgis-row-icon is-service${service.source === 'external' ? ' is-external' : ''}`}>
                   <ServiceIcon />
                 </span>

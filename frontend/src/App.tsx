@@ -20,10 +20,19 @@ import { applyTheme, initialTheme, type Theme } from './state/theme'
 import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
 import { useLayers } from './state/useLayers'
-import { initialPrefs, resolveCorner, savePrefs, type Prefs } from './state/prefs'
+import { initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
 import type {
   CogStateDto, Layer, RasterInfoDto, ResourceDto, ServiceDto, TableDto, VectorInfoDto,
 } from './contract/types'
+
+/** 哪个 prefs 字段记着"这件控件落在哪个角"：挪的时候要看它是从哪挪过来的 */
+const SLOTS = [
+  { slot: 'zoom', key: 'zoom' },
+  { slot: 'layers', key: 'layers' },
+  { slot: 'legends', key: 'legends' },
+  { slot: 'catalog', key: 'catalogCorner' },
+  { slot: 'dock', key: 'dockCorner' },
+] as const
 
 export function App() {
   const { notice, notify, clear: clearNotice } = useNotice()
@@ -59,11 +68,20 @@ export function App() {
   const dockCube = useRef<HTMLButtonElement>(null)
 
   const updatePrefs = (patch: Partial<Prefs>) => setPrefs((current) => {
-    const merged = { ...current, ...patch }
+    let next: Prefs = { ...current, ...patch }
+    // 控件换了角，顺手定它在角里顺着哪条线排：同一行左右挪 → 横着排；
+    // 同一列上下挪 → 竖着排；斜着挪（对角）没有方向感，保持它原来的走法
+    const moved = SLOTS.find(({ key }) => key in patch && patch[key] !== current[key])
+    if (moved) {
+      const from = current[moved.key]
+      const to = next[moved.key]
+      const axis: QueueAxis = from[0] === to[0] ? 'h' : from[1] === to[1] ? 'v' : current.queue[moved.slot]
+      next = { ...next, queue: { ...next.queue, [moved.slot]: axis } }
+    }
     // 轴或贴边变了，原来挑的收起角可能已经不合法，跟着挪到同侧
-    const next: Prefs = 'dockAxis' in patch || 'dockX' in patch || 'dockY' in patch
-      ? { ...merged, dockCorner: resolveCorner(merged) }
-      : merged
+    if ('dockAxis' in patch || 'dockX' in patch || 'dockY' in patch) {
+      next = { ...next, dockCorner: resolveCorner(next) }
+    }
     savePrefs(next)
     return next
   })
@@ -329,6 +347,7 @@ export function App() {
           ...(prefs.zoomVisible ? [{
             id: 'zoom',
             corner: prefs.zoom,
+            axis: prefs.queue.zoom,
             node: <ZoomPad onZoom={(delta) => {
               if (delta > 0) zoomApi.current?.in()
               else zoomApi.current?.out()
@@ -338,6 +357,7 @@ export function App() {
           ...(prefs.layersVisible ? [{
             id: 'layers',
             corner: prefs.layers,
+            axis: prefs.queue.layers,
             node: (
               <button className={`mgis-cube mgis-layer-btn${prefs.layersClosed ? '' : ' is-on'}`}
                       title={prefs.layersClosed ? '展开图层' : '收起图层'}
@@ -353,18 +373,21 @@ export function App() {
             .map((layer) => ({
               id: `legend-${layer.id}`,
               corner: prefs.legends,
+              axis: prefs.queue.legends,
               node: <LegendBox layer={layer} />,
             })) : []),
           // 目录把手：也是角队列里的一件。它开出来的东西——侧栏还是浮层——由偏好定
           ...(prefs.catalogVisible ? [{
             id: 'catalog',
             corner: prefs.catalogCorner,
+            axis: prefs.queue.catalog,
             node: <CatalogButton open={catalogOpen} onToggle={() => setCatalogOpen((v) => !v)} />,
           }] : []),
           // 工具条收起后的方块同样排队：以前它自己按角绝对定位，会跟这一列里的东西叠上
           ...(prefs.dockVisible && prefs.dockClosed ? [{
             id: 'dock',
             corner: prefs.dockCorner,
+            axis: prefs.queue.dock,
             node: (
               <button ref={dockCube} className="mgis-cube" title="展开工具条"
                       aria-label="展开工具条" onClick={() => updatePrefs({ dockClosed: false })}>
