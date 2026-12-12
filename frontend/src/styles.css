@@ -1227,12 +1227,12 @@ body {
   .mgis-table-wrap { overflow-x: auto; }
   .mgis-stats { min-width: 400px; }
 
-  /* 图例区：左选项 / 右预览 -> 上下两块，虚线从竖的改横的 */
-  .mgis-legend-block-body { grid-template-columns: 1fr; gap: 10px; }
-  .mgis-legend-preview {
-    padding-left: 0; border-left: 0;
-    padding-top: 9px; border-top: 1px dashed var(--mgis-line-soft);
-  }
+  /* 图例区 426 下继续左右分栏（左边三项、右边预览），
+     只是把输入宽度收回可伸缩，避免 120px 写死把左列撑爆 */
+  .mgis-legend-block-body { gap: 10px; }
+  .mgis-legend-block-fields #mgis-legend-pos,
+  .mgis-legend-block-fields #mgis-legend-cols { width: 100%; flex: 1 1 auto; }
+  .mgis-legend-preview { padding-left: 10px; }
 }
 
 
