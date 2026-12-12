@@ -12,8 +12,8 @@
  * 不由前端重新解析色带名。
  */
 import { useEffect, useRef, useState } from 'react'
-import { legendAxis, legendCount } from '../../legendLayout'
-import type { LegendConfigDto, LegendDto } from '../../types'
+import { legendAxis, legendCount } from '../../domain/legendLayout'
+import type { LegendConfigDto, LegendDto } from '../../contract/types'
 
 const RAMP_FALLBACK = ['#f7fbff', '#c6dbef', '#6baed6', '#2171b5', '#08306b']
 

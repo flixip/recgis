@@ -4,7 +4,7 @@
  * 和栅格那边保持同一套手感——改完点应用，不符合的写法由服务端 422 原文贴回来。
  */
 import { useState } from 'react'
-import type { LegendConfigDto, LegendDto } from '../../types'
+import type { LegendConfigDto, LegendDto } from '../../contract/types'
 import { LegendFields } from './LegendFields'
 
 /** 矢量的图例就一条：图层颜色 + 要素数。预览里画一个色块说明"就长这样" */

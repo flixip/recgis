@@ -12,11 +12,11 @@
  * 解释给人看"，和波段/色带/nodata 一起还原、一起应用。一次「应用」= 一次 PATCH。
  */
 import { useEffect, useState } from 'react'
-import { api } from '../../api'
+import { api } from '../../contract/api'
 import type {
   BandStatDto, ClassBucketDto, LegendConfigDto, LegendDto, RenderMode, SpecDto,
-} from '../../types'
-import { LegendFields } from './LegendFields'
+} from '../../contract/types'
+import { LegendFields } from '../legend/LegendFields'
 import { RampPicker, type RampColors } from './RampPicker'
 
 const MODE_LABEL: Record<RenderMode, string> = {

@@ -14,7 +14,7 @@
  */
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
 import { ChevronIcon, FormulaIcon, MosaicIcon, StackIcon, ToolIcon, XIcon } from '../icons'
-import type { Corner, DockAxis, SideX, SideY } from '../prefs'
+import type { Corner, DockAxis, SideX, SideY } from '../state/prefs'
 
 /** 一个算子的签名：几样入参、一样出参。类型是有限几种，界面只照签名画。 */
 interface OpArg {

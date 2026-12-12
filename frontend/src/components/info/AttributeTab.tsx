@@ -3,7 +3,7 @@
  * 前端不做切片——服务端已经按 skip_features/max_features 分页；
  * 前端再切一次等于把整份要素 load 进内存，大文件必炸。
  */
-import type { TableDto } from '../../types'
+import type { TableDto } from '../../contract/types'
 import { cell } from './format'
 
 interface Props {

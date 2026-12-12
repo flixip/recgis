@@ -5,8 +5,8 @@
  * 桌面壳以后可以换成系统原生对话框（同样返回绝对路径），上层接口不变。
  */
 import { useEffect, useState } from 'react'
-import { api } from '../api'
-import type { BrowseDto } from '../types'
+import { api } from '../contract/api'
+import type { BrowseDto } from '../contract/types'
 import { Modal } from './Modal'
 
 interface Props {

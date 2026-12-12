@@ -10,14 +10,14 @@
  * 所以单独立成地图上的 OperationDock。
  */
 import { useMemo, useState, type ReactNode } from 'react'
-import { BASEMAPS, baseMapUrl } from '../basemap'
+import { BASEMAPS, baseMapUrl } from '../domain/basemap'
 import {
   ChevronIcon, FolderIcon, FolderOpenIcon, GearIcon, GlobeIcon, MoonIcon, MoreIcon, PanelIcon,
   PlusIcon, PublishIcon, RasterIcon, ServiceIcon, SunIcon, TrashIcon, VectorIcon, XIcon,
 } from '../icons'
-import { buildMounts, type DirNode, type MountNode } from '../tree'
-import type { Theme } from '../theme'
-import type { ResourceDto, ServiceDto, ViewDto } from '../types'
+import { buildMounts, type DirNode, type MountNode } from '../domain/tree'
+import type { Theme } from '../state/theme'
+import type { ResourceDto, ServiceDto, ViewDto } from '../contract/types'
 
 const REASON_TEXT: Record<string, string> = {
   hidden: '隐藏文件',

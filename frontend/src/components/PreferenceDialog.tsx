@@ -10,7 +10,7 @@
 import { Modal } from './Modal'
 import {
   CORNERS, cornerAllowed, type Corner, type Prefs, type SideX, type SideY,
-} from '../prefs'
+} from '../state/prefs'
 
 interface Props {
   prefs: Prefs

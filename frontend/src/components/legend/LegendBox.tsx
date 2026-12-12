@@ -4,7 +4,7 @@
  * 「界面偏好 → 图例区」定一个角，所有图例排进同一条角队列：加载两个图层就有两块，
  * 竖着摞在一起。服务那边只剩"叫什么、怎么排、写不写数值"。
  */
-import type { Layer } from '../types'
+import type { Layer } from '../../contract/types'
 import { Legend } from './Legend'
 
 export function LegendBox({ layer }: { layer: Layer }) {

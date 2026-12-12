@@ -1,4 +1,4 @@
-import type { LegendConfigDto } from './types'
+import type { LegendConfigDto } from '../contract/types'
 
 /** 图例怎么排：`columns` 是"沿排布方向的格数"——横向数排、纵向数列。
  *

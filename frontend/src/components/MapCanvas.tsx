@@ -9,9 +9,9 @@
  */
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
-import { api } from '../api'
-import type { BaseMap } from '../basemap'
-import type { Layer } from '../types'
+import { api } from '../contract/api'
+import type { BaseMap } from '../domain/basemap'
+import type { Layer } from '../contract/types'
 
 interface Props {
   layers: Layer[]

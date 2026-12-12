@@ -3,7 +3,7 @@
  * 栅格没有属性表这个概念，所以整个对话框只有这一页——不要为了"对称"
  * 给它造一个空表。
  */
-import type { CogStateDto, RasterInfoDto } from '../../types'
+import type { CogStateDto, RasterInfoDto } from '../../contract/types'
 import { boundsText, human, num, when } from './format'
 import { Badges, Row, Section } from './parts'
 

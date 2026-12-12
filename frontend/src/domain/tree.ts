@@ -4,7 +4,7 @@
  * 里面有能识别的地图文件才存在，空目录不占位置——这个面板列的本来就是
  * "能入图的东西"，不是文件管理器。
  */
-import type { ResourceDto } from './types'
+import type { ResourceDto } from '../contract/types'
 
 export interface DirNode {
   name: string

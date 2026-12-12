@@ -8,13 +8,14 @@
  * 渲染真的变了时才涨（图例影响的是说明牌，不是瓦片）。
  */
 import { useEffect, useState } from 'react'
-import { api } from '../../api'
+import { api } from '../../contract/api'
 import type {
   LegendConfigDto, RasterInfoDto, ServiceDto, SpecDto, TableDto, VectorInfoDto,
-} from '../../types'
+} from '../../contract/types'
+import { TABLE_LIMIT } from '../../domain/table'
 import { Modal } from '../Modal'
 import { AttributeTab } from './AttributeTab'
-import { LegendOnlyForm } from './LegendOnlyForm'
+import { LegendOnlyForm } from '../legend/LegendOnlyForm'
 import { RasterGeneral } from './RasterGeneral'
 import { Row, Section } from './parts'
 import { RenderEditor } from './RenderEditor'
@@ -32,8 +33,6 @@ interface Props {
 const MODE_LABEL: Record<string, string> = {
   rgb: 'RGB', continuous: '连续', unique: '唯一值', classes: '分级',
 }
-
-const TABLE_LIMIT = 50
 
 export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) {
   const isExternal = service.source === 'external'

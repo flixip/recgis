@@ -8,8 +8,8 @@
  * direction / columns / numbers；position 不在这里——落在哪个角归「界面偏好 → 图例区」，
  * 那样加载两个图层时两份图例才排得进同一条角队列，而不是各写各的 top。
  */
-import { legendAxis, legendCount } from '../../legendLayout'
-import type { LegendConfigDto, LegendDto } from '../../types'
+import { legendAxis, legendCount } from '../../domain/legendLayout'
+import type { LegendConfigDto, LegendDto } from '../../contract/types'
 import { LegendPreview } from './LegendPreview'
 
 interface Props {

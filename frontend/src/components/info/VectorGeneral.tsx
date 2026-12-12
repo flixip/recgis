@@ -3,7 +3,7 @@
  * 属性表不在这里——它是另一页，而且是唯一"按页读"的页，
  * 放进 General 会把一次轻量查看变成一次翻表。
  */
-import type { VectorInfoDto } from '../../types'
+import type { VectorInfoDto } from '../../contract/types'
 import { boundsText, human, when } from './format'
 import { Badges, Row, Section } from './parts'
 

@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react'
 import type {
   CogStateDto, RasterInfoDto, ResourceDto, TableDto, VectorInfoDto,
-} from '../../types'
+} from '../../contract/types'
 import { Modal } from '../Modal'
 import { AttributeTab } from './AttributeTab'
 import { RasterGeneral } from './RasterGeneral'

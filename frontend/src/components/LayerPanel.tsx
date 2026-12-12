@@ -11,12 +11,12 @@
  * 暂不落盘：刷新就没了，纯粹是这一屏的视图状态。
  */
 import { useState } from 'react'
-import { BASEMAPS, baseMapUrl } from '../basemap'
+import { BASEMAPS, baseMapUrl } from '../domain/basemap'
 import {
   ArrowDownIcon, ArrowUpIcon, ChevronIcon, EyeIcon, EyeOffIcon, LocateIcon, MoreIcon,
   RasterIcon, VectorIcon, XIcon,
 } from '../icons'
-import type { Layer, ServiceDto } from '../types'
+import type { Layer, ServiceDto } from '../contract/types'
 
 interface Props {
   layers: Layer[]                       // 底 → 顶

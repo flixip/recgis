@@ -8,7 +8,7 @@
  * 是**追加到队尾**，不会突然把它顶到最前面、把原本贴角的那件挤下去。
  */
 import { useEffect, useState, type ReactNode } from 'react'
-import { CORNERS, type Corner } from '../prefs'
+import { CORNERS, type Corner } from '../state/prefs'
 
 export interface CornerItem {
   /** 稳定 id：React 靠它认谁是谁，出队时不至于把别人重建 */
