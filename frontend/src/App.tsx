@@ -5,6 +5,7 @@ import { MapCanvas } from './components/MapCanvas'
 import { FolderPicker } from './components/FolderPicker'
 import { LayerPanel } from './components/LayerPanel'
 import { LegendStack } from './components/LegendStack'
+import { OperationDock } from './components/OperationDock'
 import { Sidebar } from './components/Sidebar'
 import { InfoDialog } from './components/info/InfoDialog'
 import { ServiceDialog } from './components/info/ServiceDialog'
@@ -417,6 +418,8 @@ export function App() {
         />
 
         <LegendStack layers={layers} />
+
+        <OperationDock />
       </div>
 
       {picking && (

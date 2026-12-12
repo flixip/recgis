@@ -165,3 +165,10 @@ export const XIcon = ({ size = 12, className }: IconProps) => (
     <path d="M6 6l12 12M18 6 6 18" />
   </svg>
 )
+
+/** 操作：一把扳手，用来指"对数据做一步加工" */
+export const ToolIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M14.4 6.4a3.6 3.6 0 0 1 4.9-4.6l-2.5 2.5.9 3 3 .9 2.5-2.5a3.6 3.6 0 0 1-4.6 4.9l-8.4 8.4a2 2 0 1 1-2.8-2.8z" />
+  </svg>
+)

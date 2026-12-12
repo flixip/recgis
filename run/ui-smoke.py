@@ -4,12 +4,15 @@
 并且 test_data 已在 catalog 里挂上——脚本自己会去 POST mount，重复挂也没事。
 服务落盘在 .minigis/services.json，脚本开始前先清空，保证从零开始。
 
-DOM 契约（这一轮侧栏改成一棵树，别再找"资源/服务"页签了）：
-    .mgis-row--file    文件行（点开属性浮层，⤴ 发布）
-    .mgis-row--svc     服务行（点入图，≡ 属性，× 删服务）
-    .mgis-row--base    底图（单选，只在侧栏「服务」组里）
-    .mgis-side-actions 「连接文件夹」「添加服务」
+DOM 契约（侧栏是「文件夹 / 服务」两个页签，一次只开一栏；算子在底边的 dock 上）：
+    .mgis-tab          页签（文件夹 / 服务），点当前那个收起
+    .mgis-panel        一栏的内容（动作条 + 树）
+    .mgis-row--file    文件行（点开属性浮层，⤴ 发布）—— 只在文件夹栏里
+    .mgis-row--svc     服务行（点入图，≡ 属性，× 删服务）—— 只在服务栏里
+    .mgis-row--base    底图（单选，在服务栏的「底图」组里）
+    .mgis-side-actions 各栏自己的动作：「连接文件夹」「添加服务」
     .mgis-side-add     粘外部 XYZ 模板的内联表单
+    .mgis-dock         底边的操作 dock；.mgis-dock-btn 算子、.mgis-dock-panel 签名面板
 
 跑法：
     E:\\miniconda3\\python.exe run\\ui-smoke.py
@@ -73,6 +76,14 @@ def svc_names(page) -> list[str]:
     return page.locator(".mgis-tree .mgis-row--svc .mgis-row-name").all_inner_texts()
 
 
+def show_tab(page, label: str) -> None:
+    """切到某一栏。已经是那栏就什么都不做——再点一次是收起，会把后面的选择器全饿死。"""
+    tab = page.locator(".mgis-tab", has_text=label)
+    if tab.get_attribute("aria-selected") != "true":
+        tab.click()
+        page.wait_for_timeout(200)
+
+
 def layer_z(page) -> dict[str, int]:
     """图层 id -> 它的 pane 的 zIndex（pane 名里带服务 id）。"""
     return page.evaluate(
@@ -109,7 +120,40 @@ def main() -> int:
 
         # 顶层布局：侧栏自带标题栏，地图那边没有全宽头
         check("侧栏自带标题栏", page.locator(".mgis-side-head .mgis-brand").count() == 1)
-        check("连接文件夹与添加服务并排", page.locator(".mgis-side-actions button").count() == 2)
+        tabs = page.locator(".mgis-tab")
+        check("标题条下是文件夹 / 服务两个页签",
+              tabs.count() == 2 and "文件夹" in tabs.nth(0).inner_text()
+              and "服务" in tabs.nth(1).inner_text())
+        check("默认开文件夹栏、动作只有一个",
+              page.locator(".mgis-side-actions button").count() == 1
+              and "连接文件夹" in page.locator(".mgis-side-actions").inner_text())
+
+        # 页签：一次只开一栏，再点当前那栏就收起
+        tabs.nth(1).click()
+        page.wait_for_timeout(200)
+        check("切到服务栏，动作换成添加服务",
+              "添加服务" in page.locator(".mgis-side-actions").inner_text()
+              and page.locator(".mgis-row--file").count() == 0)
+        tabs.nth(0).click()
+        page.wait_for_timeout(200)
+        check("切回文件夹栏，文件回来了", page.locator(".mgis-row--file").count() >= 1)
+        tabs.nth(0).click()
+        page.wait_for_timeout(200)
+        check("再点当前页签就收起", page.locator(".mgis-tree").count() == 0)
+        tabs.nth(0).click()
+        page.wait_for_timeout(200)
+        check("再点又展开", page.locator(".mgis-row--file").count() >= 1)
+
+        check("地图底边有操作 dock", page.locator(".mgis-dock-bar .mgis-dock-btn").count() == 3)
+        page.locator(".mgis-dock-btn").first.click()
+        page.wait_for_timeout(200)
+        check("点算子弹出签名面板",
+              page.locator(".mgis-dock-panel .mgis-dock-field").count() >= 2)
+        check("面板写清出参类型", ".mosjson" in page.locator(".mgis-dock-panel").inner_text())
+        page.locator(".mgis-dock-panel .mgis-icon-btn").click()
+        page.wait_for_timeout(200)
+        check("面板能收起", page.locator(".mgis-dock-panel").count() == 0)
+
         check("暗色是默认（白底刺眼）",
               page.evaluate("document.documentElement.dataset.theme") == "dark")
         check("文件树按文件夹铺开",
@@ -206,6 +250,8 @@ def main() -> int:
             .locator("[title='发布为服务']").click()
         page.wait_for_timeout(2500)
 
+        # 服务行在服务栏里，发布完切过去看
+        show_tab(page, "服务")
         services = svc_names(page)
         check("树里出现两个服务", len(services) == 2, str(services))
         check("服务行带模式标签",
@@ -276,7 +322,8 @@ def main() -> int:
         check("列表最上的层 zIndex 更高",
               zs[after[0]] > zs[after[1]], json.dumps(zs, ensure_ascii=False))
 
-        # 5. 侧栏「添加服务」里粘一个外部 XYZ 模板
+        # 5. 侧栏「添加服务」里粘一个外部 XYZ 模板（先切到服务栏）
+        show_tab(page, "服务")
         page.get_by_role("button", name="添加服务").click()
         page.locator(".mgis-side-add input").fill("https://tile.openstreetmap.org/{z}/{x}/{y}.png")
         page.get_by_role("button", name="添加", exact=True).click()
@@ -629,6 +676,7 @@ def main() -> int:
                        "labels": {str(value): f"类别{value}" for value in range(1, 13)}},
         })
         page.reload(wait_until="networkidle")
+        show_tab(page, "服务")   # reload 后页签回到默认的文件夹栏
         page.wait_for_selector(".mgis-row--svc")
         page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first \
             .locator("[title='属性与渲染参数']").click()

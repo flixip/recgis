@@ -236,7 +236,72 @@ body {
 }
 .mgis-rail-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-accent); }
 
-/* 侧栏顶上的两个动作：连接文件夹（主）/ 添加服务（次） */
+/* 操作 dock：底边中间横一条，面板从它上方展开。
+   底边中间是地图上唯一没人占的地方——图层管理器在右上，图例四角可摆。 */
+.mgis-dock {
+  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+  z-index: 1030; display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.mgis-dock-bar {
+  display: flex; gap: 2px; padding: 3px;
+  background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius); box-shadow: 0 6px 18px rgba(18, 28, 40, .18);
+}
+.mgis-dock-btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  width: 52px; height: 42px; padding: 0; border: 0; border-radius: var(--mgis-radius-sm);
+  background: none; color: var(--mgis-text-mid); cursor: pointer;
+}
+.mgis-dock-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-dock-btn.is-on { background: var(--mgis-accent-soft); color: var(--mgis-accent); }
+.mgis-dock-btn span { font-size: 9.5px; line-height: 1; letter-spacing: .02em; }
+
+.mgis-dock-panel {
+  width: 258px; max-height: calc(100vh - 180px); overflow: auto;
+  padding: 9px 10px 10px;
+  background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius); box-shadow: 0 10px 28px rgba(18, 28, 40, .22);
+}
+.mgis-dock-head { display: flex; align-items: center; gap: 6px; }
+.mgis-dock-title { font-size: var(--mgis-fs); font-weight: 600; color: var(--mgis-text-strong); }
+.mgis-dock-brief {
+  margin: 6px 0 8px; font-size: var(--mgis-fs-sm); line-height: 1.55; color: var(--mgis-text-mid);
+}
+.mgis-dock-fields { display: flex; flex-direction: column; gap: 4px; }
+.mgis-dock-field { display: flex; align-items: center; gap: 8px; font-size: var(--mgis-fs-sm); }
+.mgis-dock-field.is-out { margin-top: 4px; padding-top: 6px; border-top: 1px dashed var(--mgis-line-soft); }
+.mgis-dock-field-name { flex: 1; min-width: 0; color: var(--mgis-text); }
+.mgis-dock-type {
+  flex: none; padding: 1px 6px; border-radius: var(--mgis-radius-pill);
+  background: var(--mgis-surface-3); color: var(--mgis-text-mid); font-size: var(--mgis-fs-xs);
+}
+.mgis-dock-type.is-out { background: var(--mgis-accent-soft); color: var(--mgis-accent); }
+.mgis-dock-note { margin-top: 9px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+
+/* 标题条下的页签：文件夹 / 服务。点开的那个下沿一道亮线，再点收起 */
+.mgis-tabs {
+  flex: none; display: flex; gap: 2px; padding: 0 6px;
+  background: var(--mgis-side-head-bg);
+  border-bottom: 1px solid var(--mgis-line);
+}
+.mgis-tab {
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 30px; padding: 0 9px; border: 0; border-bottom: 2px solid transparent;
+  background: none; color: var(--mgis-text-mid); font-size: var(--mgis-fs-sm); cursor: pointer;
+}
+.mgis-tab:hover { color: var(--mgis-text-strong); }
+.mgis-tab.is-on { color: var(--mgis-text-strong); border-bottom-color: var(--mgis-accent); }
+.mgis-tab-icon { display: inline-flex; color: inherit; }
+.mgis-tab em {
+  font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+  min-width: 10px; text-align: center;
+}
+.mgis-tab.is-on em { color: var(--mgis-accent); }
+
+/* 一栏的内容：动作条 + 可滚的列表，撑满页签与页脚之间 */
+.mgis-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* 每栏自己的动作：连接文件夹（主）/ 添加服务（次） */
 .mgis-side-actions { flex: none; display: flex; gap: 6px; padding: 8px 8px 0; }
 .mgis-btn-flex { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .mgis-btn.is-on { background: var(--mgis-accent-soft); border-color: var(--mgis-accent-soft-line); color: var(--mgis-accent); }
@@ -305,11 +370,6 @@ body {
 
 .mgis-row--dir { color: var(--mgis-text-strong); }
 .mgis-row--dir.is-mount { font-weight: 550; }
-.mgis-row--group {
-  margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--mgis-line-soft);
-  border-radius: 0; color: var(--mgis-text-title); font-weight: 600;
-}
-.mgis-row--group:hover { background: none; }
 
 .mgis-row-caret {
   flex: none; width: 12px; height: 12px; display: inline-flex; align-items: center;

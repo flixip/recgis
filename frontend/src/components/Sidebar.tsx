@@ -1,12 +1,15 @@
-/** 侧栏：一棵树装下"文件夹 → 数据"和"服务"。
+/** 侧栏：品牌条下面一排页签——文件夹 / 服务，点哪栏展开哪栏，再点收起。
  *
- * 为什么不是"资源 / 服务"两个页签：服务不依赖你连了哪个文件夹（外部服务根本没有文件夹），
- * 但两边的行干的是同一件事——一个是"还没发布的数据"，一个是"已经能入图的服务"，
- * 所以放进同一棵树：上面是挂了哪些文件夹、下面是一组服务。点了就是入图，⤴ 就是把数据变服务。
+ * 为什么是页签而不是两块并排：两件事的粒度不一样（一堆目录、一堆服务），
+ * 并排会把树压成一条缝。做成页签后每栏都能占满整条侧栏，谁也不挤谁。
  *
- * 目录只因为"里面有可识别的地图文件"才出现，不做成全功能文件管理器。
+ * 动作按钮跟着自己的栏走：连接文件夹在文件夹栏、添加服务在服务栏，不再常驻在顶上——
+ * 常驻意味着两栏都得为对方的按钮让位。
+ *
+ * 算子不进侧栏：它只会越加越多，塞这里要么滚一长条、要么挤成图标墙，
+ * 所以单独立成地图上的 OperationDock。
  */
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { BASEMAPS, baseMapUrl } from '../basemap'
 import {
   ChevronIcon, FolderIcon, FolderOpenIcon, GlobeIcon, MoonIcon, MoreIcon, PanelIcon,
@@ -27,6 +30,13 @@ const REASON_TEXT: Record<string, string> = {
 const MODE_LABEL: Record<string, string> = {
   rgb: 'RGB', continuous: '连续', unique: '唯一值', classes: '分级',
 }
+
+type Tab = 'files' | 'services'
+
+const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
+  { id: 'files', label: '文件夹', icon: <FolderIcon size={13} /> },
+  { id: 'services', label: '服务', icon: <ServiceIcon size={13} /> },
+]
 
 interface Props {
   view: ViewDto | null
@@ -58,12 +68,12 @@ function human(bytes: number): string {
 
 export function Sidebar(props: Props) {
   const { view, roots, services, selected, inspecting, busy } = props
+  const [tab, setTab] = useState<Tab | null>('files')
   const [adding, setAdding] = useState(false)
   const [url, setUrl] = useState('')
   const [urlError, setUrlError] = useState<string | null>(null)
   const [showSkipped, setShowSkipped] = useState(false)
   const [folded, setFolded] = useState<Set<string>>(new Set())   // 记"收起来的"，默认全展开
-  const [svcOpen, setSvcOpen] = useState(true)
 
   const mounts = useMemo(
     () => buildMounts(roots, view?.resources ?? []),
@@ -76,6 +86,13 @@ export function Sidebar(props: Props) {
     else next.add(path)
     return next
   })
+
+  /** 同一个页签再点一次就收起，只剩标题条 */
+  const pick = (next: Tab) => {
+    setTab((current) => (current === next ? null : next))
+    setAdding(false)
+    setUrlError(null)
+  }
 
   const submitUrl = () => {
     const text = url.trim()
@@ -170,6 +187,11 @@ export function Sidebar(props: Props) {
 
   const totalRaster = mounts.reduce((sum, item) => sum + item.raster, 0)
   const totalVector = mounts.reduce((sum, item) => sum + item.vector, 0)
+  const tabCount: Record<Tab, number> = {
+    files: mounts.length,
+    services: services.length,
+  }
+  const hint = tab === 'services' ? '点服务入图 · ⋯ 打开渲染' : '⤴ 发布成服务 · 点文件看属性'
 
   return (
     <aside className="mgis-side">
@@ -189,47 +211,60 @@ export function Sidebar(props: Props) {
         </button>
       </header>
 
-      <div className="mgis-side-actions">
-        <button className="mgis-btn mgis-btn-primary mgis-btn-flex" onClick={props.onBrowse}>
-          <PlusIcon /><span>连接文件夹</span>
-        </button>
-        <button className={`mgis-btn mgis-btn-flex${adding ? ' is-on' : ''}`}
-                title="粘一个 XYZ 模板，建一个外部服务"
-                onClick={() => { setAdding((value) => !value); setUrlError(null) }}>
-          <ServiceIcon /><span>添加服务</span>
-        </button>
-      </div>
+      <nav className="mgis-tabs" role="tablist" aria-label="侧栏分区">
+        {TABS.map((item) => (
+          <button key={item.id} role="tab" aria-selected={tab === item.id}
+                  className={`mgis-tab${tab === item.id ? ' is-on' : ''}`}
+                  onClick={() => pick(item.id)}>
+            <span className="mgis-tab-icon">{item.icon}</span>
+            <span>{item.label}</span>
+            <em>{tabCount[item.id]}</em>
+          </button>
+        ))}
+      </nav>
 
-      {adding && (
-        <div className="mgis-side-add">
-          <input className="mgis-input" autoFocus placeholder="https://…/{z}/{x}/{y}.png"
-                 value={url} aria-label="外部瓦片模板"
-                 onChange={(event) => { setUrl(event.target.value); setUrlError(null) }}
-                 onKeyDown={(event) => { if (event.key === 'Enter') submitUrl() }} />
-          <button className="mgis-btn mgis-btn-sm" onClick={submitUrl}>添加</button>
-        </div>
-      )}
-      {urlError && <div className="mgis-note mgis-note--error mgis-side-add-note">{urlError}</div>}
-
-      <div className="mgis-tree">
-        {mounts.length === 0 && (
-          <div className="mgis-empty">
-            <FolderIcon size={22} />
-            <div>还没有连接文件夹</div>
-            <span>连上以后这里会列出能识别的栅格与矢量</span>
+      {tab === 'files' && (
+        <section className="mgis-panel" role="tabpanel" aria-label="文件夹">
+          <div className="mgis-side-actions">
+            <button className="mgis-btn mgis-btn-primary mgis-btn-flex" onClick={props.onBrowse}>
+              <PlusIcon /><span>连接文件夹</span>
+            </button>
           </div>
-        )}
-        {mounts.map((mount) => dirRow(mount.tree, 0, mount, true))}
+          <div className="mgis-tree">
+            {mounts.length === 0 && (
+              <div className="mgis-empty">
+                <FolderIcon size={22} />
+                <div>还没有连接文件夹</div>
+                <span>连上以后这里会列出能识别的栅格与矢量</span>
+              </div>
+            )}
+            {mounts.map((mount) => dirRow(mount.tree, 0, mount, true))}
+          </div>
+        </section>
+      )}
 
-        <div className="mgis-row mgis-row--group" onClick={() => setSvcOpen((value) => !value)}>
-          <span className={`mgis-row-caret${svcOpen ? ' is-open' : ''}`}><ChevronIcon /></span>
-          <span className="mgis-row-icon is-service"><ServiceIcon /></span>
-          <span className="mgis-row-name">服务</span>
-          <span className="mgis-row-count">{BASEMAPS.length + services.length}</span>
-        </div>
+      {tab === 'services' && (
+        <section className="mgis-panel" role="tabpanel" aria-label="服务">
+          <div className="mgis-side-actions">
+            <button className={`mgis-btn mgis-btn-flex${adding ? ' is-on' : ''}`}
+                    title="粘一个 XYZ 模板，建一个外部服务"
+                    onClick={() => { setAdding((value) => !value); setUrlError(null) }}>
+              <ServiceIcon /><span>添加服务</span>
+            </button>
+          </div>
 
-        {svcOpen && (
-          <>
+          {adding && (
+            <div className="mgis-side-add">
+              <input className="mgis-input" autoFocus placeholder="https://…/{z}/{x}/{y}.png"
+                     value={url} aria-label="外部瓦片模板"
+                     onChange={(event) => { setUrl(event.target.value); setUrlError(null) }}
+                     onKeyDown={(event) => { if (event.key === 'Enter') submitUrl() }} />
+              <button className="mgis-btn mgis-btn-sm" onClick={submitUrl}>添加</button>
+            </div>
+          )}
+          {urlError && <div className="mgis-note mgis-note--error mgis-side-add-note">{urlError}</div>}
+
+          <div className="mgis-tree">
             <div className="mgis-subhead">底图<em>只读 · 单选</em></div>
             {BASEMAPS.map((base) => {
               const on = props.baseId === base.id
@@ -289,22 +324,22 @@ export function Sidebar(props: Props) {
                 <span className="mgis-row-size">v{service.rev}</span>
               </div>
             ))}
-          </>
-        )}
-      </div>
+          </div>
+        </section>
+      )}
 
       <footer className="mgis-side-foot">
         <div className="mgis-counts">
           <span>栅格 {totalRaster}</span>
           <span>矢量 {totalVector}</span>
           <span>挡掉 {view?.counts.skipped ?? 0}</span>
-          {(view?.skipped.length ?? 0) > 0 && (
+          {(view?.skipped.length ?? 0) > 0 && tab === 'files' && (
             <button className="mgis-link" onClick={() => setShowSkipped((value) => !value)}>
               {showSkipped ? '收起' : '看看'}
             </button>
           )}
         </div>
-        {showSkipped && view && (
+        {showSkipped && tab === 'files' && view && (
           <ul className="mgis-skipped">
             {view.skipped.slice(0, 40).map((item) => (
               <li key={item.path} title={item.path}>
@@ -313,7 +348,7 @@ export function Sidebar(props: Props) {
             ))}
           </ul>
         )}
-        <div className="mgis-side-hint">⤴ 发布成服务 · 点服务入图</div>
+        <div className="mgis-side-hint">{hint}</div>
       </footer>
     </aside>
   )
