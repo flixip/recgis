@@ -5,7 +5,10 @@ viridis 这类名字只是 rio-tiler 表里的键；瓦片按那张表上色，�
 '''
 from __future__ import annotations
 
-from minigis.services.gisserver import _ramp_colors, _ramp_list
+import pytest
+from fastapi import HTTPException
+
+from minigis.services.gisserver import _ramp_colors, _ramp_list, api_ramps
 
 
 def test_resolves_named_ramp_to_five_stops():
@@ -32,3 +35,14 @@ def test_ramp_list_covers_the_whole_table_with_stops():
         assert key in names
     assert all(len(item["colors"]) == 8 for item in ramps)
     assert all(color.startswith("#") for item in ramps for color in item["colors"])
+
+
+def test_single_ramp_by_name_for_classes():
+    '''分级按段数取色：只要一条，别把 211 项都拉回来。'''
+    one = api_ramps(steps=5, name="viridis")
+    assert [item["name"] for item in one["ramps"]] == ["viridis"]
+    assert len(one["ramps"][0]["colors"]) == 5
+
+    with pytest.raises(HTTPException) as excinfo:
+        api_ramps(name="not-a-ramp")
+    assert excinfo.value.status_code == 422

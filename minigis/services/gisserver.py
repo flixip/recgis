@@ -668,9 +668,17 @@ def api_classify_methods() -> dict[str, Any]:
 
 
 @app.get("/api/ramps")
-def api_ramps(steps: int = 8) -> dict[str, Any]:
-    """色带清单：名字 + 几个色标。前端拿它画下拉里的色条，不自己维护色带表。"""
-    steps = max(3, min(16, steps))
+def api_ramps(steps: int = 8, name: str | None = None) -> dict[str, Any]:
+    """色带清单：名字 + 几个色标。前端拿它画下拉里的色条，不自己维护色带表。
+
+    `name` 给了就只算这一条（分级要按段数取色，别为 5 个色拉回 211 项）。
+    """
+    steps = max(3, min(256, steps))
+    if name:
+        colors = _ramp_colors(name, steps)
+        if not colors:
+            raise HTTPException(422, f"色带不存在：{name}")
+        return {"ramps": [{"name": name, "colors": colors}], "steps": steps}
     return {"ramps": _ramp_list(steps), "steps": steps}
 
 
