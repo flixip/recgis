@@ -100,7 +100,7 @@
   --mgis-shadow: 0 18px 48px rgba(18, 28, 40, .26);
   --mgis-mask: rgba(20, 28, 38, .38);
   /* 属性面板的统一宽度：改这一个数字，所有浮层跟着变 */
-  --mgis-modal-w: 680px;
+  --mgis-modal-w: 426px;
 }
 
 /* 暗色：只覆盖色值，规则一条不动。挂在 <html data-theme> 上，
@@ -540,7 +540,8 @@ body {
 .mgis-kv-row span { flex: none; width: 74px; color: var(--mgis-text-weak); }
 .mgis-kv-row b {
   flex: 1; min-width: 0; font-weight: 500; color: var(--mgis-text-strong);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  /* 长值（WGS84 范围那种）宁可折行，也不要在窄面板里被省略号吃掉 */
+  white-space: normal; overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
@@ -836,6 +837,8 @@ body {
   width: min(var(--mgis-modal-w), 94vw); max-height: 76vh; display: flex; flex-direction: column;
   background: var(--mgis-surface); border-radius: var(--mgis-radius); box-shadow: var(--mgis-shadow);
   overflow: hidden;
+  /* 面板宽度是变量，里面的排版按"容器多宽"适配，不看窗口 */
+  container-type: inline-size; container-name: panel;
 }
 .mgis-modal:focus { outline: none; }
 .mgis-modal-head {
@@ -1207,6 +1210,29 @@ body {
 .mgis-render-foot {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   padding-top: 8px; border-top: 1px dashed var(--mgis-line-soft);
+}
+
+/* ---------------------------------------------------------- 窄面板（426 档） */
+/* 面板宽度由 --mgis-modal-w 决定，下面全按"容器有多宽"换布局：
+   宽面板保持双列 / 左右分区，窄面板退回单列 / 上下堆叠。
+   426 减去左右 padding（14×2）= 398，所以阈值取 520 兜住中间档。 */
+@container panel (max-width: 520px) {
+  /* 基本信息：两列键值 -> 一列，省下的横向空间全给值 */
+  .mgis-kv--wide { grid-template-columns: 1fr; }
+
+  /* 取值分布：三列 -> 两列（十个值挤三列时每列只剩 110px） */
+  .mgis-classes--wide { grid-template-columns: 1fr 1fr; }
+
+  /* 统计表：十列别硬压，保住可读宽度、让外框横向滚 */
+  .mgis-table-wrap { overflow-x: auto; }
+  .mgis-stats { min-width: 400px; }
+
+  /* 图例区：左选项 / 右预览 -> 上下两块，虚线从竖的改横的 */
+  .mgis-legend-block-body { grid-template-columns: 1fr; gap: 10px; }
+  .mgis-legend-preview {
+    padding-left: 0; border-left: 0;
+    padding-top: 9px; border-top: 1px dashed var(--mgis-line-soft);
+  }
 }
 
 
