@@ -192,18 +192,68 @@ body {
   border-bottom: 1px solid var(--mgis-line);
 }
 
-/* 导航栏以下：目录区在左、地图在右，各自独立滚动 */
-.mgis-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+/* 导航栏以下：地图铺满，目录和四角控件都盖在它上面 */
+.mgis-body { flex: 1; display: flex; min-height: 0; overflow: hidden; position: relative; }
 
 .mgis-side {
   width: 316px; flex: none; display: flex; flex-direction: column;
-  background: var(--mgis-side-bg); border-right: 1px solid var(--mgis-line);
+  background: var(--mgis-side-bg);
 }
-/* 浮层里的目录区：宽度跟着弹窗、不再占一整列；高度按内容走，多了才封顶内滚 */
-.mgis-side--modal {
-  width: 100%; border-right: 0; background: none;
-  height: auto; max-height: min(560px, 66vh);
+/* 侧栏形态：不占列，盖在地图上从按钮那一侧推入。
+   占列会把地图和别的控件一起挤走，动画一帧一个样；覆盖只动这一块。 */
+.mgis-side--sidebar {
+  position: absolute; top: 0; bottom: 0; z-index: 1025;
+  transition: transform .18s ease-out;
+  will-change: transform;
 }
+.mgis-side--sidebar.mgis-side--left {
+  left: 0; border-right: 1px solid var(--mgis-line);
+  box-shadow: 10px 0 28px rgba(18, 28, 40, .14);
+  transform: translateX(-100%);
+}
+.mgis-side--sidebar.mgis-side--right {
+  right: 0; border-left: 1px solid var(--mgis-line);
+  box-shadow: -10px 0 28px rgba(18, 28, 40, .14);
+  transform: translateX(100%);
+}
+.mgis-side--sidebar.is-open { transform: none; }
+
+/* dock 形态：浮在按钮旁边，位置按角落定，靠标题条中间那条短横拖走 */
+.mgis-side--dock {
+  position: fixed; z-index: 1030;
+  width: 316px; height: auto; max-height: min(560px, 72vh);
+  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius);
+  box-shadow: 0 10px 30px rgba(18, 28, 40, .2);
+  overflow: hidden;
+}
+.mgis-side--tl { left: 10px; top: 56px; }
+.mgis-side--tr { right: 10px; top: 56px; }
+.mgis-side--bl { left: 10px; bottom: 56px; }
+.mgis-side--br { right: 10px; bottom: 56px; }
+.mgis-side--dock { animation: mgis-side-pop .16s ease-out both; }
+@keyframes mgis-side-pop {
+  from { opacity: 0; transform: translateY(6px) scale(.98); }
+}
+/* 目录列自己的小标题条：左边一个字、右边一个收起。全局导航栏不掺和这件事 */
+.mgis-side-head {
+  position: relative; flex: none; display: flex; align-items: center; gap: 8px;
+  height: 38px; padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--mgis-line);
+}
+.mgis-side-title {
+  font-size: var(--mgis-fs); font-weight: 600; letter-spacing: .04em;
+  color: var(--mgis-text-mid);
+}
+/* 拖动手柄：按面板宽度居中（不是按标题条剩下的空当居中），所以绝对定位到 50% */
+.mgis-side-grip {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 44px; height: 4px; border-radius: 2px;
+  background: var(--mgis-accent); opacity: .55; cursor: grab;
+  touch-action: none;
+}
+.mgis-side-grip:hover { opacity: .9; }
+.mgis-side-grip:active { cursor: grabbing; opacity: 1; }
+.mgis-side--dock .mgis-side-head { cursor: default; }
 .mgis-brand-block { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
 .mgis-brand {
   font-size: var(--mgis-fs-lg); font-weight: 650; letter-spacing: .04em;
@@ -655,6 +705,17 @@ body {
 }
 .mgis-zoom button + button { border-top: 1px solid var(--mgis-line-soft); }
 .mgis-zoom button:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+
+/* 目录把手：角上的一个小方块，也是队列里的一件。开着时描边变主色，一眼看出目录在哪 */
+.mgis-catalog-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; padding: 0;
+  background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius); box-shadow: 0 6px 18px rgba(18, 28, 40, .18);
+  color: var(--mgis-text-mid); cursor: pointer;
+}
+.mgis-catalog-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-catalog-btn.is-on { color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); }
 
 .mgis-layer-panel {
   position: relative; width: 286px;

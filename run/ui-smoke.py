@@ -4,9 +4,14 @@
 并且 test_data 已在 catalog 里挂上——脚本自己会去 POST mount，重复挂也没事。
 服务落盘在 .minigis/services.json，脚本开始前先清空，保证从零开始。
 
-DOM 契约（顶上一整条导航栏，目录区在它下面：默认贴左侧栏，偏好里可切成导航栏点开的浮层）：
-    .mgis-nav          横贯全窗的导航栏：品牌 + 偏好 / 主题 / 目录开关
-    .mgis-side         目录列（catalogForm=side）；浮层模式时是 .mgis-side--modal
+DOM 契约（顶上一整条导航栏，下面是地图；目录是地图上的一个控件，两种形态）：
+    .mgis-nav          横贯全窗的导航栏：品牌 + 偏好 / 主题（不掺和目录的开合）
+    .mgis-catalog-btn  角上那个目录把手，点开 / 收起目录；和缩放、图层、图例一起排队
+    .mgis-side         目录本体（两种形态同一份内容）
+    .mgis-side--sidebar 侧栏形态：从把手那一侧推入，.mgis-side--left/--right 定方向
+    .mgis-side--dock    dock 形态：浮在把手旁边，.mgis-side--tl/--tr/--bl/--br 定角
+    .mgis-side-grip     dock 标题条中间那条短横，按住能拖
+    .mgis-side-head    目录自己的小标题条："目录" + 收起（侧栏）/ 关闭（dock）
     .mgis-side-tab          页签（文件夹 / 服务），点当前那个收起
     .mgis-panel        一栏的内容（动作条 + 树）
     .mgis-row--file    文件行（点开属性浮层，⤴ 发布）—— 只在文件夹栏里
@@ -59,6 +64,16 @@ def get(path: str) -> dict:
 
 def delete(path: str) -> dict:
     request = urllib.request.Request(BASE + path, method="DELETE")
+    return json.loads(urllib.request.urlopen(request, timeout=15).read())
+
+
+def patch(path: str, payload: dict) -> dict:
+    request = urllib.request.Request(
+        BASE + path,
+        data=json.dumps(payload).encode(),
+        headers={"content-type": "application/json"},
+        method="PATCH",
+    )
     return json.loads(urllib.request.urlopen(request, timeout=15).read())
 
 
@@ -129,7 +144,10 @@ def main() -> int:
         check("导航栏横贯全窗、品牌在左",
               page.locator(".mgis-nav .mgis-brand").count() == 1
               and page.locator(".mgis-app > .mgis-nav").count() == 1)
-        check("侧栏里不再有标题栏", page.locator(".mgis-side-head").count() == 0)
+        check("目录列自己有个小标题条（目录 + 收起）",
+              page.locator(".mgis-side-head .mgis-side-title").count() == 1
+              and page.locator(".mgis-side-head button[title='收起侧栏']").count() == 1)
+        check("导航栏不掺和收起这件事", page.locator(".mgis-nav button[title='收起侧栏']").count() == 0)
         tabs = page.locator(".mgis-side-tab")
         check("标题条下是文件夹 / 服务两个页签",
               tabs.count() == 2 and "文件夹" in tabs.nth(0).inner_text()
@@ -169,10 +187,14 @@ def main() -> int:
         page.wait_for_timeout(300)
         prefs_modal = page.locator(".mgis-modal")
         block = prefs_modal.locator(".mgis-pref-block").first
-        check("偏好面板：工具条一块 + 三行（图层/图例区/缩放）+ 目录形式一块",
+        catalog_block = prefs_modal.locator(".mgis-pref-block").nth(1)
+        check("偏好面板：工具条一块 + 三行（图层/图例区/缩放）+ 目录一块",
               prefs_modal.locator(".mgis-pref-block").count() == 2
               and prefs_modal.locator(".mgis-pref-row").count() == 3
-              and "目录形式" in prefs_modal.locator(".mgis-pref-block").nth(1).inner_text())
+              and "目录" in catalog_block.inner_text()
+              and catalog_block.get_by_role("button", name="sidebar", exact=True).count() == 1
+              and catalog_block.get_by_role("button", name="dock", exact=True).count() == 1
+              and catalog_block.get_by_role("switch").count() == 1)
         open_line = block.locator(".mgis-pref-line").nth(0)
         corner_line = block.locator(".mgis-pref-line").nth(1)
 
@@ -290,7 +312,7 @@ def main() -> int:
               and page.locator(".mgis-corner--tr .mgis-layer-panel").count() == 1)
 
         # 开关是"整体隐藏"：关掉地图上连方块都不留
-        head = prefs_modal.locator(".mgis-pref-block .mgis-pref-head")
+        head = prefs_modal.locator(".mgis-pref-block").first.locator(".mgis-pref-head")
         head.get_by_role("switch").click()
         page.wait_for_timeout(300)
         check("关掉开关整条都不画", page.locator(".mgis-dock-layer").count() == 0)
@@ -301,34 +323,61 @@ def main() -> int:
         page.wait_for_timeout(300)
         check("关掉偏好面板", page.locator(".mgis-prefs").count() == 0)
 
-        # 目录形式：切到弹窗后侧栏整列让位，导航栏上的按钮点开同一份目录
+        # 目录控件：角上一个小把手，形态在偏好里切
+        #   sidebar -> 从把手那一侧推入一整列；dock -> 浮在把手旁边，标题条上的短横能拖
+        page.locator(".mgis-side-head button[title='收起侧栏']").click()
+        page.wait_for_timeout(350)
+        check("收起后只剩角上的目录把手", page.locator(".mgis-side").count() == 0
+              and page.locator(".mgis-catalog-btn").count() == 1)
+
         page.locator(".mgis-nav button[title^='界面偏好']").click()
         page.wait_for_selector(".mgis-prefs")
-        page.locator(".mgis-prefs").get_by_role("button", name="弹窗", exact=True).click()
-        page.wait_for_timeout(300)
+        page.locator(".mgis-prefs").get_by_role("button", name="dock", exact=True).click()
+        page.wait_for_timeout(250)
         page.locator(".mgis-modal-x").click()
+        page.wait_for_timeout(250)
+        check("切成 dock 后没有侧栏列", page.locator(".mgis-side").count() == 0)
+
+        page.locator(".mgis-catalog-btn").click()
+        page.wait_for_timeout(350)
+        dock_side = page.locator(".mgis-side--dock")
+        check("把手点开的还是同一份目录（浮层形态）",
+              dock_side.count() == 1
+              and dock_side.locator(".mgis-side-tab").count() == 2
+              and dock_side.locator(".mgis-row--file").count() >= 1)
+        check("浮层标题条上有拖动手柄", dock_side.locator(".mgis-side-grip").count() == 1)
+
+        before = page.locator(".mgis-side").bounding_box()
+        grip = page.locator(".mgis-side-grip").bounding_box()
+        gx = grip["x"] + grip["width"] / 2
+        gy = grip["y"] + grip["height"] / 2
+        page.mouse.move(gx, gy)
+        page.mouse.down()
+        page.mouse.move(gx + 160, gy - 120, steps=6)
+        page.mouse.up()
+        page.wait_for_timeout(250)
+        after = page.locator(".mgis-side").bounding_box()
+        check("拖手柄能把浮层挪走",
+              abs((after["x"] - before["x"]) - 160) <= 2
+              and abs((after["y"] - before["y"]) + 120) <= 2)
+
+        page.locator(".mgis-side-head button[title='关闭目录']").click()
         page.wait_for_timeout(300)
-        check("切成弹窗后左边不再占一列", page.locator(".mgis-side").count() == 0
-              and page.locator(".mgis-nav button[title='打开目录']").count() == 1)
-        page.locator(".mgis-nav button[title='打开目录']").click()
-        page.wait_for_timeout(400)
-        modal_side = page.locator(".mgis-side--modal")
-        check("导航栏点开的是同一份目录",
-              modal_side.count() == 1
-              and modal_side.locator(".mgis-side-tab").count() == 2
-              and modal_side.locator(".mgis-row--file").count() >= 1)
-        page.locator(".mgis-modal-x").click()
-        page.wait_for_timeout(300)
-        check("关掉目录浮层", page.locator(".mgis-side").count() == 0)
-        # 回到侧栏模式，后面的用例还按侧栏走
+        check("关掉浮层", page.locator(".mgis-side").count() == 0)
+
+        # 切回 sidebar：后面所有用例都按侧栏走
         page.locator(".mgis-nav button[title^='界面偏好']").click()
         page.wait_for_selector(".mgis-prefs")
-        page.locator(".mgis-prefs").get_by_role("button", name="侧栏", exact=True).click()
-        page.wait_for_timeout(300)
+        page.locator(".mgis-prefs").get_by_role("button", name="sidebar", exact=True).click()
+        page.wait_for_timeout(250)
         page.locator(".mgis-modal-x").click()
-        page.wait_for_timeout(300)
-        check("切回侧栏，目录列回来", page.locator(".mgis-side").count() == 1
+        page.wait_for_timeout(250)
+        page.locator(".mgis-catalog-btn").click()
+        page.wait_for_timeout(350)
+        check("角把手把侧栏拉回来", page.locator(".mgis-side--sidebar").count() == 1
               and page.locator(".mgis-row--file").count() >= 1)
+        check("侧栏从把手所在那一侧推入",
+              page.locator(".mgis-side--sidebar.mgis-side--left").count() == 1)
 
         check("暗色是默认（白底刺眼）",
               page.evaluate("document.documentElement.dataset.theme") == "dark")
@@ -337,14 +386,14 @@ def main() -> int:
         check("文件行有自己的图标（不是方块）",
               page.locator(".mgis-row--file .mgis-row-icon svg").count() >= 1)
 
-        # 侧栏能收起来、再从导航栏拉回来（导航栏右起：偏好 / 主题 / 侧栏）
-        page.locator(".mgis-nav button[title='收起侧栏']").click()
+        # 收起按钮长在目录自己的标题条上；收起后靠角上的把手拉回来
+        page.locator(".mgis-side-head button[title='收起侧栏']").click()
         page.wait_for_timeout(400)
         check("收起后目录列没了、导航栏还在", page.locator(".mgis-side").count() == 0
               and page.locator(".mgis-nav").count() == 1)
-        page.locator(".mgis-nav button[title='展开侧栏']").click()
+        page.locator(".mgis-catalog-btn").click()
         page.wait_for_timeout(400)
-        check("导航栏按钮能把侧栏拉回来", page.locator(".mgis-side").count() == 1)
+        check("角上那个把手能把侧栏拉回来", page.locator(".mgis-side").count() == 1)
 
         # 图层管理器的两个块各自可收
         groups = page.locator(".mgis-layer-group")
@@ -586,9 +635,14 @@ def main() -> int:
         check("四种渲染形态都可选", modes.count() == 4, str(modes.all_inner_texts()))
         check("当前形态是唯一值（数据带调色板）",
               page.locator(".mgis-render-mode.is-on").inner_text().strip() == "唯一值")
+        # 图例默认关着，所以选项区一开始不画：先勾上才看得到排数这些
+        page.get_by_label("图例", exact=True).check()
+        page.wait_for_timeout(200)
         check("横向数排：默认 2 排、有排数下拉",
               page.locator("#mgis-legend-cols").input_value() == "2"
               and "排数" in modal.inner_text(), page.locator("#mgis-legend-cols").input_value())
+        page.get_by_label("图例", exact=True).uncheck()
+        page.wait_for_timeout(200)
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-01-unique.png"))
 
@@ -745,11 +799,16 @@ def main() -> int:
               modal.get_by_role("button", name="应用").count() == 1
               and modal.get_by_role("button", name="保存图例").count() == 0
               and modal.get_by_role("button", name="保存渲染").count() == 0)
-        check("默认就在图上显示图例", page.locator(".mgis-legend-box").count() >= 1,
+        # 新服务默认不画图例：十二波段的 COG 一进来就贴一屏图例，那不是用户要的
+        check("默认不在图上贴图例", page.locator(".mgis-legend-box").count() == 0,
               str(page.locator(".mgis-legend-box").count()))
+        check("默认不勾时图例那块也收着", page.locator(".mgis-legend-block").count() == 0)
+        page.get_by_label("图例", exact=True).check()
         page.locator("#mgis-legend-title").fill("秋季影像")
         page.get_by_role("button", name="应用").click()
         page.wait_for_timeout(1200)
+        check("手动勾上才出现在图上", page.locator(".mgis-legend-box").count() >= 1,
+              str(page.locator(".mgis-legend-box").count()))
         check("图例落在图例区（默认左下）",
               page.locator(".mgis-corner--bl .mgis-legend-box",
                            has_text="秋季影像").count() == 1)
@@ -876,6 +935,8 @@ def main() -> int:
                        "colors": {str(value): f"#2050a{value % 10}" for value in range(1, 13)},
                        "labels": {str(value): f"类别{value}" for value in range(1, 13)}},
         })
+        # 图例默认关，这条用例要的是一份带图例的服务（发布接口不收 legend，改一次）
+        patch(f"/api/services/{probe['id']}", {"legend": {"visible": True}})
         page.reload(wait_until="networkidle")
         show_tab(page, "服务")   # reload 后页签回到默认的文件夹栏
         page.wait_for_selector(".mgis-row--svc")

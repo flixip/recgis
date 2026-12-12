@@ -12,10 +12,10 @@ export type SideX = 'left' | 'right'
 /** 横条时它决定展开贴哪边；竖条时它决定收起角的上下 */
 export type SideY = 'top' | 'bottom'
 
-/** 目录区（文件夹 / 服务）平时摆在哪儿：
- *  side = 贴左边一整列；modal = 收成导航栏上一个按钮，点开是浮层。
- *  后者是给"侧栏放不下"的场景留的（比如以后挂到 dsh 那种多栏界面里）。 */
-export type CatalogForm = 'side' | 'modal'
+/** 目录控件（catalog）的开法：
+ *  sidebar = 贴着屏幕左/右边整列推出来；dock = 在角落那个小按钮旁边浮一块，凭手柄拖走。
+ *  两种都是"点按钮才出现"，按钮在哪个角由 `catalogCorner` 决定。 */
+export type CatalogForm = 'sidebar' | 'dock'
 
 export interface Prefs {
   dockAxis: DockAxis
@@ -35,8 +35,12 @@ export interface Prefs {
   legendsVisible: boolean
   zoom: Corner
   zoomVisible: boolean
-  /** 目录区是贴边侧栏还是点开的浮层 */
+  /** 目录控件开成什么形态 */
   catalogForm: CatalogForm
+  /** 目录控件整体显不显示：关掉连那个小按钮都不画 */
+  catalogVisible: boolean
+  /** 小按钮落哪个角：左角 → 从左边推进来；右角 → 从右边 */
+  catalogCorner: Corner
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -52,7 +56,9 @@ export const DEFAULT_PREFS: Prefs = {
   legendsVisible: true,
   zoom: 'tl',
   zoomVisible: true,
-  catalogForm: 'side',
+  catalogForm: 'sidebar',
+  catalogVisible: true,
+  catalogCorner: 'bl',
 }
 
 export const CORNERS: { id: Corner; label: string }[] = [
@@ -105,7 +111,9 @@ function clean(raw: Partial<Prefs>): Prefs {
     legendsVisible: raw.legendsVisible !== false,
     zoom: corner(raw.zoom, DEFAULT_PREFS.zoom),
     zoomVisible: raw.zoomVisible !== false,
-    catalogForm: raw.catalogForm === 'modal' ? 'modal' : 'side',
+    catalogForm: raw.catalogForm === 'dock' ? 'dock' : 'sidebar',
+    catalogVisible: raw.catalogVisible !== false,
+    catalogCorner: corner(raw.catalogCorner, DEFAULT_PREFS.catalogCorner),
   }
   // 轴/边改过之后，以前那个角可能已经不合法了
   return { ...base, dockCorner: resolveCorner(base) }

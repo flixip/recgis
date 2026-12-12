@@ -156,20 +156,32 @@ export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
 
         <div className="mgis-pref-block">
           <div className="mgis-pref-head">
+            <Switch on={prefs.catalogVisible} label="目录"
+                    onToggle={() => onChange({ catalogVisible: !prefs.catalogVisible })} />
             <div className="mgis-pref-main">
-              <span className="mgis-pref-label">目录形式</span>
+              <span className="mgis-pref-label">目录</span>
               <span className="mgis-pref-note">
-                侧栏贴在左边一整列；弹窗从导航栏点开，侧栏太挤时用这个
+                左边开关是整个控件显不显示；形态决定点开后是推出一列，还是浮在按钮旁边
               </span>
             </div>
             <div className="mgis-seg" role="group" aria-label="目录形式">
-              <button className={`mgis-seg-btn${prefs.catalogForm === 'side' ? ' is-on' : ''}`}
-                      aria-pressed={prefs.catalogForm === 'side'}
-                      onClick={() => onChange({ catalogForm: 'side' })}>侧栏</button>
-              <button className={`mgis-seg-btn${prefs.catalogForm === 'modal' ? ' is-on' : ''}`}
-                      aria-pressed={prefs.catalogForm === 'modal'}
-                      onClick={() => onChange({ catalogForm: 'modal' })}>弹窗</button>
+              <button className={`mgis-seg-btn${prefs.catalogForm === 'sidebar' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.catalogForm === 'sidebar'} disabled={!prefs.catalogVisible}
+                      onClick={() => onChange({ catalogForm: 'sidebar' })}>sidebar</button>
+              <button className={`mgis-seg-btn${prefs.catalogForm === 'dock' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.catalogForm === 'dock'} disabled={!prefs.catalogVisible}
+                      onClick={() => onChange({ catalogForm: 'dock' })}>dock</button>
             </div>
+          </div>
+
+          <div className="mgis-pref-line">
+            <span className="mgis-pref-tag">落角</span>
+            <CornerRow value={prefs.catalogCorner} allowed={() => true}
+                       disabled={!prefs.catalogVisible}
+                       onPick={(corner) => onChange({ catalogCorner: corner })} />
+          </div>
+          <div className="mgis-prefs-note">
+            角决定把手在哪；sidebar 形态还按左右角决定从哪一边推入。
           </div>
         </div>
 

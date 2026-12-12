@@ -1,4 +1,7 @@
-/** 侧栏：品牌条下面一排页签——文件夹 / 服务，点哪栏展开哪栏，再点收起。
+/** 目录本体：标题条下面一排页签——文件夹 / 服务，点哪栏展开哪栏，再点收起。
+ *
+ * 两种外壳共用这一份内容：sidebar 形态从把手那一侧推入一整列，dock 形态浮在把手旁边。
+ * 差别只在"怎么出现"，树、页签、动作都一样。
  *
  * 为什么是页签而不是两块并排：两件事的粒度不一样（一堆目录、一堆服务），
  * 并排会把树压成一条缝。做成页签后每栏都能占满整条侧栏，谁也不挤谁。
@@ -9,7 +12,7 @@
  * 算子不进侧栏：它只会越加越多，塞这里要么滚一长条、要么挤成图标墙，
  * 所以单独立成地图上的 OperationDock。
  */
-import { useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BASEMAPS, baseMapUrl } from '../domain/basemap'
 import {
   ChevronIcon, FolderIcon, FolderOpenIcon, GearIcon, GlobeIcon, MoonIcon, MoreIcon, PanelIcon,
@@ -17,7 +20,6 @@ import {
 } from '../icons'
 import { buildMounts, type DirNode, type MountNode } from '../domain/tree'
 import type { Theme } from '../state/theme'
-import type { CatalogForm } from '../state/prefs'
 import type { ResourceDto, ServiceDto, ViewDto } from '../contract/types'
 
 const REASON_TEXT: Record<string, string> = {
@@ -64,22 +66,19 @@ function human(bytes: number): string {
   return `${(bytes / 1024 ** 2).toFixed(1)} MB`
 }
 
-/** 导航栏：横贯整个窗口的一条，品牌在左、三个开关在右。
+/** 导航栏：横贯整个窗口的一条，品牌在左、两个开关在右。
  *
  * 单独成条而不是塞在侧栏头上：侧栏可能收起、也可能整体换成浮层（catalogForm），
- * 但"这是哪个应用、怎么切主题、目录在哪"得一直在，所以它不该跟着侧栏走。
+ * 但"这是哪个应用、怎么切主题"得一直在，所以它不该跟着侧栏走。
+ *
+ * 目录不在这：它变成地图角落的一个小按钮（CatalogButton），
+ * 按钮在哪一角、点开是推入侧栏还是浮层（dock），都在界面偏好里定。
  */
 export function NavBar(props: {
   theme: Theme
-  form: CatalogForm
-  open: boolean
   onTheme: () => void
   onPrefs: () => void
-  onToggleCatalog: () => void
 }) {
-  const modal = props.form === 'modal'
-  const title = modal ? (props.open ? '收起目录' : '打开目录')
-    : (props.open ? '收起侧栏' : '展开侧栏')
   return (
     <header className="mgis-nav">
       <div className="mgis-brand-block">
@@ -95,16 +94,30 @@ export function NavBar(props: {
               aria-label="切换主题" onClick={props.onTheme}>
         {props.theme === 'dark' ? <SunIcon /> : <MoonIcon />}
       </button>
-      <button className="mgis-icon-btn mgis-icon-btn--lg" title={title}
-              aria-label={title} aria-pressed={props.open} onClick={props.onToggleCatalog}>
-        {modal ? <FolderIcon /> : <PanelIcon />}
-      </button>
     </header>
   )
 }
 
-export function Sidebar(props: Props & { modal?: boolean }) {
+/** 目录控件本体：侧栏形态是贴边一列（从按钮那一侧推出来），
+ *  dock 形态是浮在按钮旁边的一块，能抓标题条中间那条短横拖走。
+ *  两种形态共用这一份内容，只有外壳和标题条上的按钮不一样。 */
+export function Sidebar(props: Props & {
+  form?: 'sidebar' | 'dock'
+  side?: 'left' | 'right'
+  corner?: string
+  open?: boolean
+  onClose?: () => void
+}) {
   const { view, roots, services, selected, inspecting, busy } = props
+  const dock = props.form === 'dock'
+  const [shift, setShift] = useState({ x: 0, y: 0 })
+  const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
+  // 侧栏是"推入"的：先以移出屏幕那一帧渲染，下一帧再挂 is-open，过渡才有起点
+  const [entered, setEntered] = useState(false)
+  useEffect(() => {
+    const id = requestAnimationFrame(() => setEntered(true))
+    return () => cancelAnimationFrame(id)
+  }, [])
   const [tab, setTab] = useState<Tab | null>('files')
   const [adding, setAdding] = useState(false)
   const [url, setUrl] = useState('')
@@ -230,8 +243,45 @@ export function Sidebar(props: Props & { modal?: boolean }) {
   }
   const hint = tab === 'services' ? '点服务入图 · ⋯ 打开渲染' : '⤴ 发布成服务 · 点文件看属性'
 
+  const startDrag = (event: React.PointerEvent<HTMLSpanElement>) => {
+    if (!dock) return
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    drag.current = { x: event.clientX, y: event.clientY, left: shift.x, top: shift.y }
+  }
+  const moveDrag = (event: React.PointerEvent<HTMLSpanElement>) => {
+    const from = drag.current
+    if (!from) return
+    setShift({ x: from.left + event.clientX - from.x, y: from.top + event.clientY - from.y })
+  }
+  const endDrag = () => { drag.current = null }
+
   return (
-    <aside className={`mgis-side${props.modal ? ' mgis-side--modal' : ''}`}>
+    <aside
+      className={`mgis-side${dock
+        ? ` mgis-side--dock mgis-side--${props.corner ?? 'bl'}`
+        : ` mgis-side--sidebar mgis-side--${props.side ?? 'left'}${entered ? ' is-open' : ''}`}`}
+      style={dock && (shift.x || shift.y)
+        ? { transform: `translate(${shift.x}px, ${shift.y}px)` }
+        : undefined}
+    >
+      <header className="mgis-side-head">
+        <span className="mgis-side-title">目录</span>
+        {dock && (
+          <span className="mgis-side-grip" role="separator" aria-label="拖动目录"
+                title="按住拖动" onPointerDown={startDrag}
+                onPointerMove={moveDrag} onPointerUp={endDrag}
+                onPointerCancel={endDrag} />
+        )}
+        <div className="mgis-spacer" />
+        {props.onClose && (
+          <button className="mgis-icon-btn" title={dock ? '关闭目录' : '收起侧栏'}
+                  aria-label={dock ? '关闭目录' : '收起侧栏'} onClick={props.onClose}>
+            {dock ? <XIcon /> : <PanelIcon />}
+          </button>
+        )}
+      </header>
+
       <nav className="mgis-side-tabs" role="tablist" aria-label="侧栏分区">
         {TABS.map((item) => (
           <button key={item.id} role="tab" aria-selected={tab === item.id}

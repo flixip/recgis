@@ -11,8 +11,8 @@ import { LayerPanel } from './components/LayerPanel'
 import { LegendBox } from './components/legend/LegendBox'
 import { OperationDock } from './components/OperationDock'
 import { Sidebar, NavBar } from './components/Sidebar'
+import { CatalogButton } from './components/CatalogButton'
 import { PreferenceDialog } from './components/PreferenceDialog'
-import { Modal } from './components/Modal'
 import { InfoDialog } from './components/info/InfoDialog'
 import { ServiceDialog } from './components/info/ServiceDialog'
 import { applyTheme, initialTheme, type Theme } from './state/theme'
@@ -46,9 +46,8 @@ export function App() {
   /** 底图是单选：null = 不要底图；换一张就换一张 */
   const [baseId, setBaseId] = useState<string | null>(DEFAULT_BASEMAP_ID)
   const [serviceOpen, setServiceOpen] = useState<ServiceDto | null>(null)
-  /** 目录区：贴左边一整列（side）或导航栏点开一个浮层（modal），见 prefs.catalogForm */
-  const [sideOpen, setSideOpen] = useState(true)
-  const [catalogOpen, setCatalogOpen] = useState(false)
+  /** 目录区开着没有：默认开，收起后靠角上的目录把手再打开 */
+  const [catalogOpen, setCatalogOpen] = useState(true)
   const [theme, setTheme] = useState<Theme>(initialTheme)
   /** 控件摆哪：dock 横竖、图层管理器与缩放按钮在哪个角。落 localStorage */
   const [prefs, setPrefs] = useState<Prefs>(initialPrefs)
@@ -280,18 +279,15 @@ export function App() {
 
   return (
     <div className="mgis-app">
-      <NavBar theme={theme} form={prefs.catalogForm}
-              open={prefs.catalogForm === 'modal' ? catalogOpen : sideOpen}
-              onTheme={flipTheme}
-              onPrefs={() => setPrefsOpen(true)}
-              onToggleCatalog={() => {
-                if (prefs.catalogForm === 'modal') setCatalogOpen((value) => !value)
-                else setSideOpen((value) => !value)
-              }} />
+      <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)} />
 
       <div className="mgis-body">
-        {prefs.catalogForm === 'side' && sideOpen && (
+        {prefs.catalogVisible && prefs.catalogForm === 'sidebar' && catalogOpen && (
           <Sidebar
+            form="sidebar"
+            side={prefs.catalogCorner.endsWith('l') ? 'left' : 'right'}
+            open={catalogOpen}
+            onClose={() => setCatalogOpen(false)}
             view={view}
             roots={roots}
             services={services}
@@ -363,6 +359,12 @@ export function App() {
               corner: prefs.legends,
               node: <LegendBox layer={layer} />,
             })) : []),
+          // 目录把手：也是角队列里的一件。它开出来的东西——侧栏还是浮层——由偏好定
+          ...(prefs.catalogVisible ? [{
+            id: 'catalog',
+            corner: prefs.catalogCorner,
+            node: <CatalogButton open={catalogOpen} onToggle={() => setCatalogOpen((v) => !v)} />,
+          }] : []),
         ]} />
 
         {prefs.dockVisible && (
@@ -378,29 +380,28 @@ export function App() {
         </div>
       </div>
 
-      {prefs.catalogForm === 'modal' && catalogOpen && (
-        <Modal title="目录" subtitle="文件夹 · 服务" width={360}
-               onClose={() => setCatalogOpen(false)}>
-          <Sidebar
-            modal
-            view={view}
-            roots={roots}
-            services={services}
-            selected={selected}
-            inspecting={busy === 'inspect'}
-            busy={busy}
-            baseId={baseId}
-            onBrowse={() => setPicking(true)}
-            onUnmount={onUnmount}
-            onSelect={onSelect}
-            onPublish={onPublish}
-            onAddService={onAddService}
-            onOpenService={setServiceOpen}
-            onDeleteService={onDeleteService}
-            onPublishUrl={onPublishUrl}
-            onBase={setBaseId}
-          />
-        </Modal>
+      {prefs.catalogVisible && prefs.catalogForm === 'dock' && catalogOpen && (
+        <Sidebar
+          form="dock"
+          corner={prefs.catalogCorner}
+          onClose={() => setCatalogOpen(false)}
+          view={view}
+          roots={roots}
+          services={services}
+          selected={selected}
+          inspecting={busy === 'inspect'}
+          busy={busy}
+          baseId={baseId}
+          onBrowse={() => setPicking(true)}
+          onUnmount={onUnmount}
+          onSelect={onSelect}
+          onPublish={onPublish}
+          onAddService={onAddService}
+          onOpenService={setServiceOpen}
+          onDeleteService={onDeleteService}
+          onPublishUrl={onPublishUrl}
+          onBase={setBaseId}
+        />
       )}
 
       {picking && (
