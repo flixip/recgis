@@ -1,11 +1,13 @@
 /** 目录面板：文件夹 → 两个页签（资源 / 服务）。
  *
  * 资源 = 数据真源，点开看属性、发布成服务；
- * 服务 = 入图的唯一入口（本地发布或外部 XYZ），图层只认服务 id。
- * 两张表各管一件事，不在这里做渲染——渲染属于服务，见 InfoDialog。
+ * 服务 = 入图的唯一入口。服务页签里再分两组，因为它们的"能干什么"不一样：
+ *  - 底图服务：内置在 BASEMAPS 里的只读瓦片，不能删、不能改渲染、不进图层（单选）；
+ *  - 数据服务：发布出来的栅格（有渲染参数）或矢量（有属性表），一个服务一层。
+ * 两张表各管一件事，不在这里做渲染——渲染属于服务，见 ServiceDialog。
  */
 import { useState } from 'react'
-import { BASEMAP } from '../basemap'
+import { BASEMAPS, baseMapUrl } from '../basemap'
 import type { ResourceDto, ServiceDto, ViewDto } from '../types'
 
 const REASON_TEXT: Record<string, string> = {
@@ -27,7 +29,7 @@ interface Props {
   selected: ResourceDto | null
   inspecting: boolean
   busy: string | null
-  baseVisible: boolean
+  baseId: string | null
   onBrowse: () => void
   onUnmount: (path: string) => void
   onSelect: (resource: ResourceDto) => void
@@ -36,7 +38,7 @@ interface Props {
   onOpenService: (service: ServiceDto) => void
   onDeleteService: (service: ServiceDto) => void
   onPublishUrl: (url: string) => void
-  onToggleBase: () => void
+  onBase: (id: string | null) => void
 }
 
 function human(bytes: number): string {
@@ -161,21 +163,33 @@ export function CatalogPanel(props: Props) {
 
       {tab === 'services' && (
         <section className="mgis-card mgis-grow">
-          {/* 底图也是服务：不能删、不进图层，只切显隐，URL 摆出来才说得清它是什么 */}
-          <div className={`mgis-basemap${props.baseVisible ? '' : ' is-off'}`}>
-            <div className="mgis-item mgis-item--service"
-                 title={`${BASEMAP.url}\n常驻底图，不进图层；点击${props.baseVisible ? '隐藏' : '显示'}`}
-                 onClick={props.onToggleBase}>
-              <span className="mgis-kind mgis-kind--raster" />
-              <span className="mgis-item-name">{BASEMAP.name}</span>
-              <span className="mgis-tag">常驻</span>
-              <span className="mgis-item-flex" />
-              <span className="mgis-item-size">{props.baseVisible ? '显示中' : '已隐藏'}</span>
-              <span className={`mgis-eye is-plain${props.baseVisible ? ' is-on' : ''}`}>
-                {props.baseVisible ? '◉' : '○'}
-              </span>
-            </div>
-            <div className="mgis-basemap-url" title={BASEMAP.url}>{BASEMAP.url}</div>
+          {/* 底图服务单独一组：只读、单选、不能删；URL 摆出来才说得清它是什么 */}
+          <div className="mgis-group-head">
+            底图服务<em>只读 · 单选</em>
+          </div>
+          <div className="mgis-bm-cards">
+            {BASEMAPS.map((base) => {
+              const on = props.baseId === base.id
+              return (
+                <div key={base.id}
+                     className={`mgis-bm-card${on ? ' is-on' : ''}`}
+                     title={`${baseMapUrl(base)}\n内置底图服务，不进图层；点击设为当前底图`}
+                     onClick={() => props.onBase(base.id)}>
+                  <div className="mgis-bm-card-row">
+                    <span className={`mgis-radio${on ? ' is-on' : ''}`} />
+                    <span className="mgis-item-name">{base.name}</span>
+                    <span className="mgis-tag">底图</span>
+                    <span className="mgis-item-flex" />
+                    <span className="mgis-item-size">{on ? '显示中' : '未使用'}</span>
+                  </div>
+                  <div className="mgis-bm-card-url">{baseMapUrl(base)}</div>
+                </div>
+              )
+            })}
+          </div>
+
+          <div className="mgis-group-head">
+            数据服务<em>{services.length}</em>
           </div>
           {services.length > 0 ? (
             <ul className="mgis-list">

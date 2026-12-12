@@ -354,6 +354,25 @@ body {
 .mgis-layer-body { flex: 1; min-height: 0; max-height: min(42vh, 300px); overflow: auto; padding: 3px 0; }
 .mgis-layer-empty { padding: 8px 10px; font-size: var(--mgis-fs-sm); color: var(--mgis-text-weak); }
 
+/* 两个块的抬头：底图（单选）/ 叠加图层（多选），一眼看出"能有几个" */
+.mgis-layer-group {
+  display: flex; align-items: baseline; gap: 6px;
+  padding: 4px 8px 2px; font-size: var(--mgis-fs-xs);
+  font-weight: 600; letter-spacing: .04em; color: var(--mgis-text-weak);
+}
+.mgis-layer-group em {
+  font-style: normal; font-weight: 400; letter-spacing: 0; margin-left: auto;
+  color: var(--mgis-text-faint);
+}
+
+.mgis-bm-list { padding-bottom: 2px; }
+.mgis-bm-item {
+  display: flex; align-items: center; gap: 6px; padding: 3px 8px 3px 6px;
+  font-size: var(--mgis-fs); cursor: pointer;
+}
+.mgis-bm-item:hover { background: var(--mgis-surface-hover); }
+.mgis-bm-item.is-on .mgis-layer-name { color: var(--mgis-accent); font-weight: 500; }
+
 .mgis-layer-item { border-left: 2px solid transparent; }
 .mgis-layer-item.is-active { background: var(--mgis-selected); border-left-color: var(--mgis-accent); }
 .mgis-layer-item.is-dragging { opacity: .4; }
@@ -588,23 +607,45 @@ body {
 .mgis-note--error { color: var(--mgis-danger-text); }
 .mgis-note--ok { color: var(--mgis-accent); }
 
-/* ------------------------------------------------- 底图（常驻服务，显示 URL） */
-.mgis-basemap {
-  flex: none; padding: 4px 6px 6px; margin-bottom: 4px;
-  border: 1px solid var(--mgis-line-soft); border-radius: var(--mgis-radius-sm);
-  background: var(--mgis-surface-2);
+/* --------------------------------------- 底图服务 / 数据服务分组（服务页签） */
+.mgis-group-head {
+  flex: none; display: flex; align-items: baseline; gap: 6px;
+  margin: 2px 0 4px; padding: 0 2px;
+  font-size: var(--mgis-fs-xs); font-weight: 600; letter-spacing: .04em;
+  color: var(--mgis-text-weak);
 }
-.mgis-basemap .mgis-item { padding: 2px 0; }
-.mgis-basemap .mgis-item:hover { background: none; }
-.mgis-basemap.is-off { opacity: .6; }
-.mgis-basemap-url {
+.mgis-group-head em {
+  font-style: normal; font-weight: 400; color: var(--mgis-text-faint);
+  margin-left: auto; letter-spacing: 0;
+}
+.mgis-group-head + .mgis-list,
+.mgis-bm-cards + .mgis-group-head { margin-top: 2px; }
+.mgis-bm-cards + .mgis-group-head { margin-top: 10px; }
+
+.mgis-bm-cards { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.mgis-bm-card {
+  padding: 5px 7px 6px; border-radius: var(--mgis-radius-sm); cursor: pointer;
+  border: 1px solid var(--mgis-line-soft); background: var(--mgis-surface-2);
+}
+.mgis-bm-card:hover { background: var(--mgis-surface-hover); }
+.mgis-bm-card.is-on {
+  border-color: var(--mgis-accent-soft-line); background: var(--mgis-selected);
+}
+.mgis-bm-card-row { display: flex; align-items: center; gap: 6px; font-size: var(--mgis-fs); }
+.mgis-bm-card-url {
+  margin-top: 2px; padding-left: 15px;
   font-family: var(--mgis-font-mono, ui-monospace, Consolas, monospace);
   font-size: 10px; line-height: 1.4; color: var(--mgis-text-faint);
-  padding-left: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.mgis-eye.is-plain {
-  font-size: var(--mgis-fs); color: var(--mgis-text-faint); padding: 0 2px;
+
+/* 单选点：底图是 radio，叠加图层是 checkbox，形状上先分清楚 */
+.mgis-radio {
+  flex: none; width: 10px; height: 10px; border-radius: 50%;
+  border: 1px solid var(--mgis-line-strong); background: var(--mgis-surface);
 }
+.mgis-radio.is-on,
+.mgis-bm-item.is-on .mgis-radio { border-color: var(--mgis-accent); box-shadow: inset 0 0 0 2px var(--mgis-accent); }
 
 /* ------------------------------------------------------------ 可视化（渲染参数） */
 .mgis-render { display: flex; flex-direction: column; gap: 10px; }
@@ -662,6 +703,18 @@ body {
   width: 18px; height: 18px; padding: 0; border: 0; background: none; cursor: pointer;
 }
 .mgis-unique-list { display: flex; flex-wrap: wrap; gap: 5px; }
+/* nodata 条件那一行：填的是语法，等宽字体比比例字体好读 */
+.mgis-render-row #mgis-mask {
+  flex: none; width: 120px;
+  font-family: var(--mgis-font-mono, ui-monospace, Consolas, monospace);
+}
+.mgis-render-note {
+  font-size: var(--mgis-fs-xs); line-height: 1.5; color: var(--mgis-text-faint);
+}
+.mgis-render-note code {
+  font-family: var(--mgis-font-mono, ui-monospace, Consolas, monospace);
+  color: var(--mgis-text-mid);
+}
 .mgis-render-error {
   font-size: var(--mgis-fs-sm); line-height: 1.45; color: var(--mgis-danger-text);
   background: var(--mgis-danger-text-bg); border: 1px solid var(--mgis-danger-line);

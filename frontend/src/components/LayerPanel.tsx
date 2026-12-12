@@ -4,16 +4,22 @@
  * （见 map-service/host/map-state.js 的 checkLayer）。所以这一栏里显示的是
  * 反过来的——列表最上面那行 = 盖在最上面的图层，和人在画图软件里的直觉一致。
  *
+ * 分两块，因为两种东西的"有几个"本来就不一样：
+ *  - 底图 **单选**（radio）：同一时刻只有一张，换一张就是换一张，不是多叠一张；
+ *  - 叠加图层 **多选**（checkbox）：想同时开几个就开几个，行尾 × 只移出地图。
+ *
  * 暂不落盘：刷新就没了，纯粹是这一屏的视图状态。
- * 这一版只管三件真事：显隐、透明度、叠放顺序；外加"粘模板加一层瓦片"，
- * 因为把所有层都归一成"一个 URL + 一组显示参数"之后，管理起来才是一个东西。
  */
 import { useState } from 'react'
+import { BASEMAPS, baseMapUrl } from '../basemap'
 import type { Layer, ServiceDto } from '../types'
 
 interface Props {
   layers: Layer[]                       // 底 → 顶
   activeId: string | null
+  /** 当前底图的 id，null = 不要底图 */
+  baseId: string | null
+  onBase: (id: string | null) => void
   onActive: (id: string) => void
   onToggle: (id: string) => void
   onOpacity: (id: string, value: number) => void
@@ -76,6 +82,35 @@ export function LayerPanel(props: Props) {
       {!collapsed && (
         <>
           <div className="mgis-layer-body">
+            <div className="mgis-layer-group">
+              <span>底图</span>
+              <em>单选 · 只读服务</em>
+            </div>
+            <div className="mgis-bm-list" role="radiogroup" aria-label="底图">
+              {BASEMAPS.map((base) => (
+                <div key={base.id} role="radio" aria-checked={props.baseId === base.id}
+                     className={`mgis-bm-item${props.baseId === base.id ? ' is-on' : ''}`}
+                     title={`${baseMapUrl(base)}\n单选：同一时刻只有一张底图`}
+                     onClick={() => props.onBase(base.id)}>
+                  <span className="mgis-radio" />
+                  <span className="mgis-layer-name">{base.name}</span>
+                  <span className="mgis-layer-tag">只读</span>
+                </div>
+              ))}
+              <div role="radio" aria-checked={props.baseId === null}
+                   className={`mgis-bm-item${props.baseId === null ? ' is-on' : ''}`}
+                   title="不挂底图，只看自己的数据"
+                   onClick={() => props.onBase(null)}>
+                <span className="mgis-radio" />
+                <span className="mgis-layer-name">无底图</span>
+              </div>
+            </div>
+
+            <div className="mgis-layer-group">
+              <span>叠加图层</span>
+              <em>多选 · {layers.length}</em>
+            </div>
+
             {rows.length === 0 && (
               <div className="mgis-layer-empty">左侧「服务」页签点一个，就能加到地图</div>
             )}

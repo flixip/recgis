@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from './api'
+import { BASEMAPS, DEFAULT_BASEMAP_ID } from './basemap'
 import { MapCanvas } from './components/MapCanvas'
 import { CatalogPanel } from './components/CatalogPanel'
 import { FolderPicker } from './components/FolderPicker'
@@ -46,7 +47,8 @@ export function App() {
   const [notice, setNotice] = useState<Notice>(null)
   const [fit, setFit] = useState<{ id: string; key: number } | null>(null)
   const [picking, setPicking] = useState(false)
-  const [baseVisible, setBaseVisible] = useState(true)
+  /** 底图是单选：null = 不要底图；换一张就换一张 */
+  const [baseId, setBaseId] = useState<string | null>(DEFAULT_BASEMAP_ID)
   const [serviceOpen, setServiceOpen] = useState<ServiceDto | null>(null)
 
   const refresh = async () => {
@@ -338,6 +340,8 @@ export function App() {
   const shown = layers.find((layer) => layer.id === activeId && layer.visible)
     ?? [...layers].reverse().find((layer) => layer.visible)
 
+  const base = BASEMAPS.find((item) => item.id === baseId) ?? null
+
   return (
     <div className="mgis-app">
       <header className="mgis-head">
@@ -360,7 +364,7 @@ export function App() {
           selected={selected}
           inspecting={busy === 'inspect'}
           busy={busy}
-          baseVisible={baseVisible}
+          baseId={baseId}
           onBrowse={() => setPicking(true)}
           onUnmount={onUnmount}
           onSelect={onSelect}
@@ -369,15 +373,17 @@ export function App() {
           onOpenService={setServiceOpen}
           onDeleteService={onDeleteService}
           onPublishUrl={onPublishUrl}
-          onToggleBase={() => setBaseVisible((value) => !value)}
+          onBase={setBaseId}
         />
 
         <div className="mgis-stage">
-          <MapCanvas layers={layers} fit={fit} baseVisible={baseVisible} />
+          <MapCanvas layers={layers} fit={fit} base={base} />
 
           <LayerPanel
             layers={layers}
             activeId={activeId}
+            baseId={baseId}
+            onBase={setBaseId}
             onActive={setActiveId}
             onToggle={onToggle}
             onOpacity={onOpacity}

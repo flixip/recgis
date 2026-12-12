@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import pathlib
 import sys
+import urllib.error
 import urllib.request
 
 from playwright.sync_api import sync_playwright
@@ -274,23 +275,33 @@ def main() -> int:
               len(page.locator(".mgis-panel .mgis-list .mgis-item").all_inner_texts()) == 3)
 
 
-        # 7. 底图也是服务：常驻卡片把 URL 摆出来，点一下切显隐
-        base_row = page.locator(".mgis-basemap")
-        check("底图在服务页签里且常驻", base_row.count() == 1)
-        base_url = page.locator(".mgis-basemap-url").inner_text()
-        check("底图把 URL 显示出来", "{z}" in base_url and "autonavi" in base_url, base_url)
+        # 7. 底图服务单独一组：图层管理器里是单选块，服务页签里把 URL 摆出来
+        check("底图服务单独一组", page.locator(".mgis-group-head", has_text="底图服务").count() == 1)
+        cards = page.locator(".mgis-bm-cards .mgis-bm-card")
+        check("两张内置底图", cards.count() == 2, str(cards.all_inner_texts()))
+        card_url = page.locator(".mgis-bm-card-url").first.inner_text()
+        check("底图把 URL 显示出来", "{z}" in card_url and "autonavi" in card_url, card_url)
 
         def base_tiles() -> int:
             return page.locator(".leaflet-tile-pane img").count()
 
-        check("底图一开始在画", base_tiles() > 0, str(base_tiles()))
-        base_row.locator(".mgis-item").click()
-        page.wait_for_timeout(400)
-        check("点一下底图就撤掉", base_tiles() == 0, str(base_tiles()))
-        check("卡片上写着已隐藏", "已隐藏" in base_row.inner_text())
-        base_row.locator(".mgis-item").click()
+        check("默认那张底图在画", base_tiles() > 0, str(base_tiles()))
+        radios = page.locator(".mgis-bm-list .mgis-bm-item")
+        check("单选块 = 两张底图 + 无底图", radios.count() == 3, str(radios.all_inner_texts()))
+        page.locator(".mgis-bm-list .mgis-bm-item", has_text="高德矢量").click()
+        page.wait_for_timeout(1200)
+        check("换一张底图，画布上还有瓦片", base_tiles() > 0, str(base_tiles()))
+        check("服务页签跟着变",
+              "显示中" in page.locator(".mgis-bm-cards .mgis-bm-card").nth(1).inner_text()
+              and "未使用" in page.locator(".mgis-bm-cards .mgis-bm-card").first.inner_text())
+        page.locator(".mgis-bm-list .mgis-bm-item", has_text="无底图").click()
         page.wait_for_timeout(800)
-        check("再点一下回来", base_tiles() > 0, str(base_tiles()))
+        check("选「无底图」就真的没底图", base_tiles() == 0, str(base_tiles()))
+        page.locator(".mgis-bm-list .mgis-bm-item", has_text="高德影像").click()
+        page.wait_for_timeout(1000)
+        check("再选回来还有瓦片", base_tiles() > 0, str(base_tiles()))
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "layers-04-basemap.png"))
 
         # 8. 服务详情 → 可视化页签：改渲染 → 保存 → rev+1、瓦片地址换、图上重画
         page.locator(".mgis-panel .mgis-list .mgis-item",
@@ -339,6 +350,30 @@ def main() -> int:
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-03-applied.png"))
 
+        # 8b. nodata 条件：值合法但其实是空的像元，写条件让服务把它们挖掉
+        page.locator("#mgis-mask").fill("<=1")
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "render-05-nodata.png"))
+        page.get_by_role("button", name="保存渲染").click()
+        page.wait_for_timeout(1500)
+        check("加了 nodata 条件也能存", "已更新" in modal.inner_text())
+        rev_text = page.locator(".mgis-panel .mgis-list .mgis-item",
+                                has_text="2019_autumn.cog").first.inner_text()
+        check("nodata 改动也升 rev", "v3" in rev_text, rev_text.replace("\n", " "))
+        sid = next((item["id"] for item in get("/api/services")["services"]
+                    if item["name"] == "2019_autumn.cog"), None)
+        query = get(f"/api/services/{sid}/spec")["query"] if sid else {}
+        check("条件进了渲染描述", query.get("mask_cond") == "<=1",
+              json.dumps(query, ensure_ascii=False))
+        # 算法名写错 titiler 会 400/500，所以"出得来一张 PNG"就是它真被认了
+        try:
+            shot = urllib.request.urlopen(
+                f"{BASE}/api/services/{sid}/tiles/10/836/404.png", timeout=60)
+            ok_tile, detail = shot.status == 200, f"{shot.status} {shot.headers.get_content_type()}"
+        except urllib.error.HTTPError as exc:
+            ok_tile, detail = False, f"{exc.code} {exc.read()[:120]!r}"
+        check("带算法的瓦片真的出得来", ok_tile, detail)
+
         # 9. 校验交给服务端：非法参数原文贴在表单下，rev 不动
         page.locator("#mgis-ramp").fill("viridis")
         page.locator(".mgis-render-num").first.fill("不是数字")
@@ -348,7 +383,7 @@ def main() -> int:
         check("非法参数把服务端原文贴出来", len(error_text) > 0, error_text[:60])
         rev_text = page.locator(".mgis-panel .mgis-list .mgis-item",
                                 has_text="2019_autumn.cog").first.inner_text()
-        check("失败不动 rev", "v2" in rev_text, rev_text.replace("\n", " "))
+        check("失败不动 rev", "v3" in rev_text, rev_text.replace("\n", " "))
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-04-error.png"))
         page.keyboard.press("Escape")

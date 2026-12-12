@@ -10,14 +10,14 @@
 import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import { api } from '../api'
-import { BASEMAP } from '../basemap'
+import type { BaseMap } from '../basemap'
 import type { Layer } from '../types'
 
 interface Props {
   layers: Layer[]
   fit?: { id: string; key: number } | null
-  /** 底图也是服务（BASEMAP），但它只切显隐，不进图层数组 */
-  baseVisible: boolean
+  /** 底图也是服务（BASEMAPS 里的一张），单选、只切哪张，不进图层数组 */
+  base: BaseMap | null
 }
 
 /** 图层 pane 的起点：底图在 200，Leaflet 的 popup 在 700，中间这段归图层用。 */
@@ -39,32 +39,17 @@ function labelOf(properties: Record<string, unknown> | null, fallback: string): 
 /** 一层的 pane 名：id 是路径，得先洗成合法的 CSS/JS 标识符片段。 */
 const paneNameOf = (id: string) => `mgis-pane-${id.replace(/[^\w-]+/g, '_')}`
 
-export function MapCanvas({ layers, fit, baseVisible }: Props) {
+export function MapCanvas({ layers, fit, base }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const tilesRef = useRef<Map<string, L.TileLayer>>(new Map())
   const urlsRef = useRef<Map<string, string>>(new Map())
   const shapesRef = useRef<Map<string, L.GeoJSON>>(new Map())
-  const baseRef = useRef<L.TileLayer[]>([])
+  const baseRef = useRef<{ id: string; tiles: L.TileLayer[] }>({ id: '', tiles: [] })
 
   useEffect(() => {
     if (!hostRef.current || mapRef.current) return
     const map = L.map(hostRef.current, { zoomControl: true, attributionControl: true })
-    // 底图 = BASEMAP 这个内置服务（影像 + 注记两层），永远垫在图层下面
-    baseRef.current = [
-      L.tileLayer(BASEMAP.url, {
-        subdomains: BASEMAP.subdomains,
-        maxZoom: 19,
-        maxNativeZoom: BASEMAP.maxNativeZoom,
-        attribution: BASEMAP.attribution,
-      }),
-      L.tileLayer(BASEMAP.labels, {
-        subdomains: BASEMAP.subdomains,
-        maxZoom: 19,
-        maxNativeZoom: BASEMAP.maxNativeZoom,
-      }),
-    ]
-    for (const tile of baseRef.current) tile.addTo(map)
     map.setView([34.8, 113.9], 6)
     mapRef.current = map
     return () => {
@@ -73,19 +58,26 @@ export function MapCanvas({ layers, fit, baseVisible }: Props) {
       tilesRef.current.clear()
       urlsRef.current.clear()
       shapesRef.current.clear()
-      baseRef.current = []
+      baseRef.current = { id: '', tiles: [] }
     }
   }, [])
 
-  /** 底图显隐：它不在 layers 数组里，单开一个开关 */
+  /** 底图换张 = 把旧的几张瓦片撤掉、按新底图的顺序重挂（永远垫在最下面的 tilePane） */
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
-    for (const tile of baseRef.current) {
-      if (baseVisible && !map.hasLayer(tile)) tile.addTo(map)
-      if (!baseVisible && map.hasLayer(tile)) map.removeLayer(tile)
-    }
-  }, [baseVisible])
+    const id = base?.id ?? ''
+    if (baseRef.current.id === id) return
+    for (const tile of baseRef.current.tiles) map.removeLayer(tile)
+    const tiles = (base?.layers ?? []).map((url) => L.tileLayer(url, {
+      subdomains: base?.subdomains ?? [],
+      maxZoom: 19,
+      maxNativeZoom: base?.maxNativeZoom ?? 18,
+      attribution: base?.attribution ?? '',
+    }))
+    for (const tile of tiles) tile.addTo(map)
+    baseRef.current = { id, tiles }
+  }, [base])
 
   /** 取（没有就建）这一层的 pane，并把 zIndex 摆到它现在的叠放位置 */
   const paneFor = (map: L.Map, layer: Layer, index: number) => {
