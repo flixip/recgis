@@ -845,10 +845,17 @@ body {
 .mgis-ramp-caret { flex: none; width: 8px; margin-left: auto; color: var(--mgis-text-faint); }
 .mgis-ramp-list {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
-  max-height: 340px; overflow: auto; padding: 6px;
+  padding: 6px;
   border: 1px solid var(--mgis-line-soft); border-radius: var(--mgis-radius-xs);
   background: var(--mgis-bg);
 }
+/* 「还有 n 个 · 展开」占整行：收起时只花掉一行色带 + 一行链接 */
+.mgis-ramp-more {
+  grid-column: 1 / -1; font-family: inherit; font-size: var(--mgis-fs-xs);
+  color: var(--mgis-text-mid); background: transparent; border: 0;
+  padding: 3px 2px; cursor: pointer; text-align: left;
+}
+.mgis-ramp-more:hover { color: var(--mgis-accent); }
 .mgis-ramp-item {
   display: flex; flex-direction: column; gap: 4px; min-width: 0;
   font-family: inherit; font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid);

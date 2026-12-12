@@ -86,8 +86,12 @@ export const api = {
     request<ClassifyDto>(`/api/classify?path=${encodeURIComponent(path)}`
       + `&band=${band}&method=${encodeURIComponent(method)}&classes=${classes}`),
 
-  /** 色带清单：名字 + 色标，给色带选择器画渐变条（别在前端另抄一份表） */
-  ramps: () => request<{ ramps: RampDto[]; steps: number }>('/api/ramps'),
+  /** 色带清单：名字 + 色标，给色带选择器画渐变条（别在前端另抄一份表）。
+   *  给了 name 就只要这一条、按 steps 均匀取色（分级按段数取色走这条）。 */
+  ramps: (steps = 8, name?: string) =>
+    request<{ ramps: RampDto[]; steps: number }>(
+      `/api/ramps?steps=${steps}${name ? `&name=${encodeURIComponent(name)}` : ''}`,
+    ),
 
   /** 瓦片模板：Leaflet 自己填 {z}/{x}/{y}，服务 id + rev 决定地址 */
   tileUrl: (serviceId: string, rev: number) =>

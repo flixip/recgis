@@ -386,8 +386,18 @@ def main() -> int:
         check("切形态后出现色带与拉伸", page.locator("#mgis-ramp").count() == 1)
         page.locator("#mgis-ramp").click()
         page.wait_for_selector(".mgis-ramp-item")
+        short = page.locator(".mgis-ramp-item").count()
+        check("色带先只摆 3 个", short == 3, str(short))
+        more = page.locator(".mgis-ramp-more")
+        check("多出来的收在「还有 n 个 · 展开」里",
+              more.count() == 1 and "还有 18 个" in more.inner_text(),
+              more.inner_text() if more.count() else "")
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "ramp-03-collapsed.png"))
+        more.click()
+        page.wait_for_timeout(200)
         ramps = page.locator(".mgis-ramp-item").count()
-        check("色带候选列全（≥20）", ramps >= 20, str(ramps))
+        check("点展开才全铺（≥20）", ramps >= 20, str(ramps))
         bars = page.evaluate("""() => Array.from(
             document.querySelectorAll('.mgis-ramp-item .mgis-ramp-bar'))
             .filter((node) => node.style.background.includes('gradient')).length""")
@@ -438,6 +448,24 @@ def main() -> int:
         page.wait_for_timeout(1500)
         segments = page.locator(".mgis-class-color").count()
         check("12 段也画得出来", segments >= 10, f"{segments} 段")
+
+        # 分级也能选色带：按段数从色带上取色，不是只认那套默认暖色阶
+        check("分级也有色带可选", page.locator("#mgis-class-ramp").count() == 1)
+        before = page.evaluate("""() => Array.from(
+            document.querySelectorAll('.mgis-class-color input')).map((node) => node.value)""")
+        page.locator("#mgis-class-ramp").click()
+        page.wait_for_selector(".mgis-ramp-item")
+        page.locator(".mgis-ramp-item[data-name='viridis']").click()
+        page.wait_for_timeout(900)
+        after = page.evaluate("""() => Array.from(
+            document.querySelectorAll('.mgis-class-color input')).map((node) => node.value)""")
+        check("选色带后每段颜色跟着换", bool(after) and after != before,
+              f"{before[:3]} -> {after[:3]}")
+        check("取的是 viridis 的色（首段 #440154）", after and after[0] == '#440154',
+              str(after[:3]))
+        check("段数不变、颜色条数还对得上", len(after) == len(before), f"{len(before)} -> {len(after)}")
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "render-07-classes-ramp.png"))
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-06-classes.png"))
         # 换回连续：后面的 nodata / 报错用例仍测连续那一套

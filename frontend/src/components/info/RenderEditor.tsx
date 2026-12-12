@@ -42,13 +42,13 @@ const CLASS_METHODS: { id: 'jenks' | 'equal' | 'quantile'; label: string }[] = [
   { id: 'quantile', label: '分位数' },
 ]
 const CLASS_COUNTS = Array.from({ length: 10 }, (_, index) => index + 3)
+/** 分级色带下拉里的第一项：不是色带，是"回到默认暖色阶" */
+const DEFAULT_RAMP = '默认'
 
-const DEFAULT_COLORS = ['#f7fcf5', '#c7e9c0', '#74c476', '#238b45', '#00441b']
-
-/** 分级配色：从浅到深的一条，够 9 段用；用户还能逐段改 */
+/** 分级配色：从浅到深的一条，够 12 段用；用户还能逐段改 */
 const CLASS_PALETTE = [
   '#fde0b2', '#fdc27a', '#fd9d4e', '#f27434', '#e34a33', '#c62f2f',
-  '#a11f2c', '#7b1426', '#4f0b1e',
+  '#b02333', '#8f1a2c', '#6f1226', '#520d20', '#3a081a', '#240412',
 ]
 
 type Config = Record<string, unknown>
@@ -233,9 +233,24 @@ export function RenderEditor(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey, path, mode])
 
+  /** 分级用的色带：null = 默认暖色阶；选了色带就按段数从它身上取色 */
+  const [classRamp, setClassRamp] = useState<string | null>(null)
+
+  /** 从一条色带上按段数均匀取色；拿不到就退回默认配色，别让表单空着 */
+  const rampColorsFor = async (name: string, count: number): Promise<string[]> => {
+    try {
+      const data = await api.ramps(count, name)
+      const picked = data.ramps[0]?.colors ?? []
+      return picked.length === count ? picked : classColors(count)
+    } catch {
+      return classColors(count)
+    }
+  }
+
   /**
    * 断点回服务端算：等间距/分位数/自然间断三种口径都落在像元上，
    * 前端只拿 p2/p50/p98 插值的话，"自然间断"就是假的。
+   * 颜色如果在用色带，就按新的段数重新取（段数变了颜色条也得跟着变）。
    */
   const applyClassify = async (method: string, count: number, targetBand = 1) => {
     if (!path) return
@@ -243,11 +258,15 @@ export function RenderEditor(props: Props) {
     setClassError(null)
     try {
       const result = await api.classify(path, targetBand, method, count)
+      const segments = result.breaks.length - 1
+      const colors = classRamp
+        ? await rampColorsFor(classRamp, segments)
+        : classColors(segments)
       setDraft((previous) => ({
         ...previous, mode: 'classes', bidx: [targetBand],
         breaks: result.breaks,
         labels: breakLabels(result.breaks).map((item) => item.label),
-        colors: classColors(result.breaks.length - 1),
+        colors,
       }))
     } catch (failure) {
       setClassError((failure as Error).message)
@@ -261,6 +280,7 @@ export function RenderEditor(props: Props) {
     setDraft(config)
     setLegendDraft(legend)
     setMode((config.mode as RenderMode) ?? 'continuous')
+    setClassRamp(null)
   }
 
   const bands = meta.bands
@@ -296,22 +316,48 @@ export function RenderEditor(props: Props) {
   const breaks = (draft.breaks as number[] | undefined) ?? []
   const colors = (draft.colors as string[] | undefined) ?? []
 
+  /** 段数变了：用色带的话按新段数重新取色，否则默认暖色阶补/减一格 */
   const splitLast = () => {
     if (breaks.length < 2) return
     const low = breaks[breaks.length - 2]
     const high = breaks[breaks.length - 1]
     const mid = Number(((low + high) / 2).toPrecision(4))
+    const nextBreaks = [...breaks.slice(0, -1), mid, high]
     patch({
       ...draft,
-      breaks: [...breaks.slice(0, -1), mid, high],
-      colors: [...colors, DEFAULT_COLORS[colors.length % DEFAULT_COLORS.length]],
+      breaks: nextBreaks,
+      colors: classColors(nextBreaks.length - 1),
     })
+    if (classRamp) void repaintWithRamp(nextBreaks.length - 1)
   }
 
   const dropLast = () => {
     if (breaks.length <= 2) return
-    patch({ ...draft, breaks: breaks.slice(0, -1), colors: colors.slice(0, -1) })
+    const nextBreaks = breaks.slice(0, -1)
+    patch({ ...draft, breaks: nextBreaks, colors: classColors(nextBreaks.length - 1) })
+    if (classRamp) void repaintWithRamp(nextBreaks.length - 1)
   }
+
+  /** 换色带：只重涂颜色，断点不动（断点是数据的性质，颜色是展示的选择） */
+  const pickClassRamp = (name: string) => {
+    const segments = Math.max(1, breaks.length - 1)
+    if (name === DEFAULT_RAMP) {
+      setClassRamp(null)
+      patch({ ...draft, colors: classColors(segments) })
+      return
+    }
+    setClassRamp(name)
+    void repaintWithRamp(segments, name)
+  }
+
+  const repaintWithRamp = async (segments: number, name = classRamp) => {
+    if (!name) return
+    const picked = await rampColorsFor(name, segments)
+    setDraft((previous) => ({ ...previous, colors: picked }))
+  }
+
+  const classRampColors = (name: string) =>
+    name === DEFAULT_RAMP ? CLASS_PALETTE.slice(0, 5) : colorsOf(name)
 
   const rescaleText = typeof draft.rescale === 'string' ? draft.rescale : ''
   const [low, high] = rescaleText.split(':')
@@ -473,6 +519,14 @@ export function RenderEditor(props: Props) {
                 {CLASS_COUNTS.map((value) => <option key={value} value={value}>{value}</option>)}
               </select>
               {classBusy && <span className="mgis-render-hint">算断点…</span>}
+            </div>
+
+            <div className="mgis-render-row mgis-render-row--top">
+              <label htmlFor="mgis-class-ramp">色带</label>
+              <RampPicker id="mgis-class-ramp" value={classRamp ?? DEFAULT_RAMP}
+                          options={[DEFAULT_RAMP, ...RAMPS]}
+                          colorsOf={classRampColors}
+                          onChange={pickClassRamp} />
             </div>
 
             <div className="mgis-render-row mgis-render-row--top">
