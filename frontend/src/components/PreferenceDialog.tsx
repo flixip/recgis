@@ -154,6 +154,25 @@ export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
                      onPick={(corner) => onChange({ zoom: corner })} />
         </div>
 
+        <div className="mgis-pref-block">
+          <div className="mgis-pref-head">
+            <div className="mgis-pref-main">
+              <span className="mgis-pref-label">目录形式</span>
+              <span className="mgis-pref-note">
+                侧栏贴在左边一整列；弹窗从导航栏点开，侧栏太挤时用这个
+              </span>
+            </div>
+            <div className="mgis-seg" role="group" aria-label="目录形式">
+              <button className={`mgis-seg-btn${prefs.catalogForm === 'side' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.catalogForm === 'side'}
+                      onClick={() => onChange({ catalogForm: 'side' })}>侧栏</button>
+              <button className={`mgis-seg-btn${prefs.catalogForm === 'modal' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.catalogForm === 'modal'}
+                      onClick={() => onChange({ catalogForm: 'modal' })}>弹窗</button>
+            </div>
+          </div>
+        </div>
+
         <div className="mgis-prefs-note">
           图例里"叫什么、怎么排、写不写数值"还是每个服务自己的事（服务详情 → 可视化），
           这里只管它摆哪个角、显不显示。

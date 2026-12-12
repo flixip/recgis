@@ -181,20 +181,28 @@ body {
   background: var(--mgis-bg);
 }
 
-/* 布局：左边一条侧栏（自带标题栏，不跨全顶），右边地图铺满。 */
-.mgis-app { display: flex; height: 100%; overflow: hidden; }
+/* 布局：顶上一条导航栏横贯全窗，下面才是「目录区 + 地图」。
+   导航栏不跟着侧栏走——侧栏可能收起，也可能整体换成浮层，但那三个开关得一直在。 */
+.mgis-app { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+
+.mgis-nav {
+  flex: none; display: flex; align-items: center; gap: 8px;
+  height: 44px; padding: 0 8px 0 12px;
+  background: var(--mgis-side-head-bg);
+  border-bottom: 1px solid var(--mgis-line);
+}
+
+/* 导航栏以下：目录区在左、地图在右，各自独立滚动 */
+.mgis-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 
 .mgis-side {
   width: 316px; flex: none; display: flex; flex-direction: column;
   background: var(--mgis-side-bg); border-right: 1px solid var(--mgis-line);
 }
-
-/* 标题栏：品牌 + 主题 + 收起。只横在侧栏顶上，地图那边不浪费一条 */
-.mgis-side-head {
-  flex: none; display: flex; align-items: center; gap: 8px;
-  height: 44px; padding: 0 8px 0 12px;
-  background: var(--mgis-side-head-bg);
-  border-bottom: 1px solid var(--mgis-line);
+/* 浮层里的目录区：宽度跟着弹窗、不再占一整列；高度按内容走，多了才封顶内滚 */
+.mgis-side--modal {
+  width: 100%; border-right: 0; background: none;
+  height: auto; max-height: min(560px, 66vh);
 }
 .mgis-brand-block { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
 .mgis-brand {
@@ -221,22 +229,6 @@ body {
   background: var(--mgis-danger-dark-bg); color: var(--mgis-danger-on-dark);
   border: 1px solid var(--mgis-danger-dark-line);
 }
-
-/* 侧栏收起后，左边缘中间留一竖条把手把侧栏拉回来。
-   居中而不是贴顶：地图左上角是 leaflet 的 +/−，贴顶会打起来。 */
-.mgis-rail {
-  position: absolute; top: 50%; left: 10px; z-index: 1030;
-  transform: translateY(-50%);
-  display: flex; flex-direction: column; gap: 4px; padding: 4px;
-  background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
-  border-radius: var(--mgis-radius); box-shadow: 0 6px 18px rgba(18, 28, 40, .16);
-}
-.mgis-rail-btn {
-  display: flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px; border: 0; border-radius: var(--mgis-radius-xs);
-  background: none; color: var(--mgis-text-mid); cursor: pointer;
-}
-.mgis-rail-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-accent); }
 
 /* 工具条：横条贴上/下边中间、竖条贴左/右边中间，收起成同侧一个角上的小方块。
    外层铺满地图当坐标系：条和方块都在它里面绝对定位，收起动画才能从条的矩形

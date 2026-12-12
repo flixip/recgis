@@ -10,11 +10,11 @@ import { FolderPicker } from './components/FolderPicker'
 import { LayerPanel } from './components/LayerPanel'
 import { LegendBox } from './components/legend/LegendBox'
 import { OperationDock } from './components/OperationDock'
-import { Sidebar } from './components/Sidebar'
+import { Sidebar, NavBar } from './components/Sidebar'
 import { PreferenceDialog } from './components/PreferenceDialog'
+import { Modal } from './components/Modal'
 import { InfoDialog } from './components/info/InfoDialog'
 import { ServiceDialog } from './components/info/ServiceDialog'
-import { GearIcon, MoonIcon, PanelIcon, SunIcon } from './icons'
 import { applyTheme, initialTheme, type Theme } from './state/theme'
 import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
@@ -46,8 +46,9 @@ export function App() {
   /** 底图是单选：null = 不要底图；换一张就换一张 */
   const [baseId, setBaseId] = useState<string | null>(DEFAULT_BASEMAP_ID)
   const [serviceOpen, setServiceOpen] = useState<ServiceDto | null>(null)
-  /** 侧栏收起后地图占满，左上一个竖条按钮能再拉出来 */
+  /** 目录区：贴左边一整列（side）或导航栏点开一个浮层（modal），见 prefs.catalogForm */
   const [sideOpen, setSideOpen] = useState(true)
+  const [catalogOpen, setCatalogOpen] = useState(false)
   const [theme, setTheme] = useState<Theme>(initialTheme)
   /** 控件摆哪：dock 横竖、图层管理器与缩放按钮在哪个角。落 localStorage */
   const [prefs, setPrefs] = useState<Prefs>(initialPrefs)
@@ -279,49 +280,38 @@ export function App() {
 
   return (
     <div className="mgis-app">
-      {sideOpen && (
-        <Sidebar
-          view={view}
-          roots={roots}
-          services={services}
-          selected={selected}
-          inspecting={busy === 'inspect'}
-          busy={busy}
-          baseId={baseId}
-          theme={theme}
-          onBrowse={() => setPicking(true)}
-          onUnmount={onUnmount}
-          onSelect={onSelect}
-          onPublish={onPublish}
-          onAddService={onAddService}
-          onOpenService={setServiceOpen}
-          onDeleteService={onDeleteService}
-          onPublishUrl={onPublishUrl}
-          onBase={setBaseId}
-          onTheme={flipTheme}
-          onPrefs={() => setPrefsOpen(true)}
-          onCollapse={() => setSideOpen(false)}
-        />
-      )}
+      <NavBar theme={theme} form={prefs.catalogForm}
+              open={prefs.catalogForm === 'modal' ? catalogOpen : sideOpen}
+              onTheme={flipTheme}
+              onPrefs={() => setPrefsOpen(true)}
+              onToggleCatalog={() => {
+                if (prefs.catalogForm === 'modal') setCatalogOpen((value) => !value)
+                else setSideOpen((value) => !value)
+              }} />
 
-      <div className="mgis-stage">
-        {!sideOpen && (
-          <div className="mgis-rail">
-            <button className="mgis-rail-btn" title="展开侧栏" aria-label="展开侧栏"
-                    onClick={() => setSideOpen(true)}>
-              <PanelIcon />
-            </button>
-            <button className="mgis-rail-btn" title="界面偏好" aria-label="界面偏好"
-                    onClick={() => setPrefsOpen(true)}>
-              <GearIcon />
-            </button>
-            <button className="mgis-rail-btn" title="切换主题" aria-label="切换主题"
-                    onClick={flipTheme}>
-              {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-            </button>
-          </div>
+      <div className="mgis-body">
+        {prefs.catalogForm === 'side' && sideOpen && (
+          <Sidebar
+            view={view}
+            roots={roots}
+            services={services}
+            selected={selected}
+            inspecting={busy === 'inspect'}
+            busy={busy}
+            baseId={baseId}
+            onBrowse={() => setPicking(true)}
+            onUnmount={onUnmount}
+            onSelect={onSelect}
+            onPublish={onPublish}
+            onAddService={onAddService}
+            onOpenService={setServiceOpen}
+            onDeleteService={onDeleteService}
+            onPublishUrl={onPublishUrl}
+            onBase={setBaseId}
+          />
         )}
 
+        <div className="mgis-stage">
         {notice && (
           <div className={`mgis-toast mgis-toast--${notice.kind}`}>{notice.text}</div>
         )}
@@ -385,7 +375,33 @@ export function App() {
             onClosed={(dockClosed) => updatePrefs({ dockClosed })}
           />
         )}
+        </div>
       </div>
+
+      {prefs.catalogForm === 'modal' && catalogOpen && (
+        <Modal title="目录" subtitle="文件夹 · 服务" width={360}
+               onClose={() => setCatalogOpen(false)}>
+          <Sidebar
+            modal
+            view={view}
+            roots={roots}
+            services={services}
+            selected={selected}
+            inspecting={busy === 'inspect'}
+            busy={busy}
+            baseId={baseId}
+            onBrowse={() => setPicking(true)}
+            onUnmount={onUnmount}
+            onSelect={onSelect}
+            onPublish={onPublish}
+            onAddService={onAddService}
+            onOpenService={setServiceOpen}
+            onDeleteService={onDeleteService}
+            onPublishUrl={onPublishUrl}
+            onBase={setBaseId}
+          />
+        </Modal>
+      )}
 
       {picking && (
         <FolderPicker roots={roots} onClose={() => setPicking(false)} onPick={onPick} />

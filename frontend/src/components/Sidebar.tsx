@@ -17,6 +17,7 @@ import {
 } from '../icons'
 import { buildMounts, type DirNode, type MountNode } from '../domain/tree'
 import type { Theme } from '../state/theme'
+import type { CatalogForm } from '../state/prefs'
 import type { ResourceDto, ServiceDto, ViewDto } from '../contract/types'
 
 const REASON_TEXT: Record<string, string> = {
@@ -46,7 +47,6 @@ interface Props {
   inspecting: boolean
   busy: string | null
   baseId: string | null
-  theme: Theme
   onBrowse: () => void
   onUnmount: (path: string) => void
   onSelect: (resource: ResourceDto) => void
@@ -56,9 +56,6 @@ interface Props {
   onDeleteService: (service: ServiceDto) => void
   onPublishUrl: (url: string) => void
   onBase: (id: string | null) => void
-  onTheme: () => void
-  onPrefs: () => void
-  onCollapse: () => void
 }
 
 function human(bytes: number): string {
@@ -67,7 +64,46 @@ function human(bytes: number): string {
   return `${(bytes / 1024 ** 2).toFixed(1)} MB`
 }
 
-export function Sidebar(props: Props) {
+/** 导航栏：横贯整个窗口的一条，品牌在左、三个开关在右。
+ *
+ * 单独成条而不是塞在侧栏头上：侧栏可能收起、也可能整体换成浮层（catalogForm），
+ * 但"这是哪个应用、怎么切主题、目录在哪"得一直在，所以它不该跟着侧栏走。
+ */
+export function NavBar(props: {
+  theme: Theme
+  form: CatalogForm
+  open: boolean
+  onTheme: () => void
+  onPrefs: () => void
+  onToggleCatalog: () => void
+}) {
+  const modal = props.form === 'modal'
+  const title = modal ? (props.open ? '收起目录' : '打开目录')
+    : (props.open ? '收起侧栏' : '展开侧栏')
+  return (
+    <header className="mgis-nav">
+      <div className="mgis-brand-block">
+        <b className="mgis-brand">minigis</b>
+        <span className="mgis-sub">目录 · 渲染 · 瓦片</span>
+      </div>
+      <div className="mgis-spacer" />
+      <button className="mgis-icon-btn mgis-icon-btn--lg" title="界面偏好：控件摆哪"
+              aria-label="界面偏好" onClick={props.onPrefs}>
+        <GearIcon />
+      </button>
+      <button className="mgis-icon-btn mgis-icon-btn--lg" title={props.theme === 'dark' ? '切成浅色' : '切成暗色'}
+              aria-label="切换主题" onClick={props.onTheme}>
+        {props.theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+      </button>
+      <button className="mgis-icon-btn mgis-icon-btn--lg" title={title}
+              aria-label={title} aria-pressed={props.open} onClick={props.onToggleCatalog}>
+        {modal ? <FolderIcon /> : <PanelIcon />}
+      </button>
+    </header>
+  )
+}
+
+export function Sidebar(props: Props & { modal?: boolean }) {
   const { view, roots, services, selected, inspecting, busy } = props
   const [tab, setTab] = useState<Tab | null>('files')
   const [adding, setAdding] = useState(false)
@@ -195,27 +231,7 @@ export function Sidebar(props: Props) {
   const hint = tab === 'services' ? '点服务入图 · ⋯ 打开渲染' : '⤴ 发布成服务 · 点文件看属性'
 
   return (
-    <aside className="mgis-side">
-      <header className="mgis-side-head">
-        <div className="mgis-brand-block">
-          <b className="mgis-brand">minigis</b>
-          <span className="mgis-sub">目录 · 渲染 · 瓦片</span>
-        </div>
-        <div className="mgis-spacer" />
-        <button className="mgis-icon-btn mgis-icon-btn--lg" title="界面偏好：控件摆哪"
-                aria-label="界面偏好" onClick={props.onPrefs}>
-          <GearIcon />
-        </button>
-        <button className="mgis-icon-btn mgis-icon-btn--lg" title={props.theme === 'dark' ? '切成浅色' : '切成暗色'}
-                aria-label="切换主题" onClick={props.onTheme}>
-          {props.theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-        </button>
-        <button className="mgis-icon-btn mgis-icon-btn--lg" title="收起侧栏"
-                aria-label="收起侧栏" onClick={props.onCollapse}>
-          <PanelIcon />
-        </button>
-      </header>
-
+    <aside className={`mgis-side${props.modal ? ' mgis-side--modal' : ''}`}>
       <nav className="mgis-side-tabs" role="tablist" aria-label="侧栏分区">
         {TABS.map((item) => (
           <button key={item.id} role="tab" aria-selected={tab === item.id}
