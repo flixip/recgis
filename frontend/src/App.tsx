@@ -6,7 +6,7 @@ import { CornerStack } from './components/CornerStack'
 import { ZoomPad } from './components/ZoomPad'
 import { FolderPicker } from './components/FolderPicker'
 import { LayerPanel } from './components/LayerPanel'
-import { LegendStack } from './components/LegendStack'
+import { LegendBox } from './components/LegendBox'
 import { OperationDock } from './components/OperationDock'
 import { Sidebar } from './components/Sidebar'
 import { PreferenceDialog } from './components/PreferenceDialog'
@@ -461,9 +461,15 @@ export function App() {
               />
             ),
           }] : []),
+          // 图例也排队：一个图层一份，都在「图例区」挑的那个角里摞着
+          ...(prefs.legendsVisible ? layers
+            .filter((layer) => layer.visible && layer.service.legend?.visible)
+            .map((layer) => ({
+              id: `legend-${layer.id}`,
+              corner: prefs.legends,
+              node: <LegendBox layer={layer} />,
+            })) : []),
         ]} />
-
-        <LegendStack layers={layers} />
 
         {prefs.dockVisible && (
           <OperationDock

@@ -159,8 +159,8 @@ def main() -> int:
         page.wait_for_timeout(300)
         prefs_modal = page.locator(".mgis-modal")
         block = prefs_modal.locator(".mgis-pref-block")
-        check("偏好面板三组：工具条一块 + 两行",
-              block.count() == 1 and prefs_modal.locator(".mgis-pref-row").count() == 2)
+        check("偏好面板：工具条一块 + 三行（图层/图例区/缩放）",
+              block.count() == 1 and prefs_modal.locator(".mgis-pref-row").count() == 3)
         open_line = block.locator(".mgis-pref-line").nth(0)
         corner_line = block.locator(".mgis-pref-line").nth(1)
 
@@ -205,12 +205,13 @@ def main() -> int:
         prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="左上").click()
         page.wait_for_timeout(300)
         check("图层管理器搬到左上", page.locator(".mgis-corner--tl .mgis-layer-panel").count() == 1)
-        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="右下").click()
+        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("button", name="右下").click()
         page.wait_for_timeout(300)
         check("缩放按钮搬到右下", page.locator(".mgis-corner--br .mgis-zoom").count() == 1)
 
-        # 两样都摆到左上：角上是一列队列，先入队的贴角、后面的跟在后面
-        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="左上").click()
+        # 两样都摆到左上：角上是一列队列。顺序按入队先后，不按数组位置——
+        # 缩放这一路被关过又打开，所以它排在图层管理器后面（这正是"追加到队尾"）
+        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("button", name="左上").click()
         page.wait_for_timeout(350)
         tops = page.evaluate(
             """() => {
@@ -221,20 +222,34 @@ def main() -> int:
                          Math.round(l.getBoundingClientRect().top)];
                }"""
         )
-        check("同角排队：缩放贴角，图层管理器跟在后面",
-              tops is not None and tops[1] - tops[0] >= 30, str(tops))
-        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
+        check("同角两样排成一列，一上一下",
+              tops is not None and abs(tops[0] - tops[1]) >= 30, str(tops))
+        tops = tops or [0, 0]
+        # 关掉贴角的那件，另一件应该自己补上来
+        front = 0 if tops[1] < tops[0] else 2
+        back = 2 if front == 0 else 0
+        probe = ".mgis-layer-panel" if back == 0 else ".mgis-zoom"
+        prefs_modal.locator(".mgis-pref-row").nth(front).get_by_role("switch").click()
         page.wait_for_timeout(350)
         moved = page.evaluate(
+            """(sel) => {
+                 const el = document.querySelector('.mgis-corner--tl ' + sel);
+                 return el ? Math.round(el.getBoundingClientRect().top) : -1;
+               }""",
+            probe,
+        )
+        check("贴角那件出队后，后面那件补到角上", moved == 10, f"{moved}")
+        # 这一件一关一开，回来就排到队尾：不再抢回角落
+        prefs_modal.locator(".mgis-pref-row").nth(front).get_by_role("switch").click()
+        page.wait_for_timeout(350)
+        again = page.evaluate(
             """() => {
-                 const l = document.querySelector('.mgis-corner--tl .mgis-layer-panel');
-                 return l ? Math.round(l.getBoundingClientRect().top) : -1;
+                 const boxes = Array.from(document.querySelectorAll('.mgis-corner--tl > .mgis-corner-cell'));
+                 return boxes.map((cell) => Math.round(cell.getBoundingClientRect().top));
                }"""
         )
-        check("缩放出队后图层管理器补到角上", tops is not None and moved == tops[0],
-              f"{moved} vs {tops[0] if tops else '?'}")
-        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
-        page.wait_for_timeout(300)
+        check("关掉再开的那件追加到队尾", len(again) == 2 and min(again) == 10 and max(again) > 10,
+              str(again))
 
         # 每行前面一个开关：关掉整块就不画，角位跟着变灰
         prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("switch").click()
@@ -242,18 +257,18 @@ def main() -> int:
         check("关掉图层管理器就整块不画", page.locator(".mgis-layer-panel").count() == 0)
         check("关掉后角位变灰",
               prefs_modal.locator(".mgis-pref-row").nth(0).locator(".mgis-choice.is-off").count() == 1)
-        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
+        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("switch").click()
         page.wait_for_timeout(300)
         check("关掉缩放按钮就没有 +/−", page.locator(".mgis-zoom").count() == 0)
         prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("switch").click()
-        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
+        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("switch").click()
         page.wait_for_timeout(300)
         check("再打开又回来了", page.locator(".mgis-layer-panel").count() == 1
               and page.locator(".mgis-zoom").count() == 1)
 
         # 收回默认，后面的断言按右上/左上来的
         prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="右上").click()
-        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="左上").click()
+        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("button", name="左上").click()
         page.wait_for_timeout(300)
         check("偏好改完立刻生效", page.locator(".mgis-dock--h-bottom").count() == 1
               and page.locator(".mgis-corner--tr .mgis-layer-panel").count() == 1)
@@ -688,13 +703,14 @@ def main() -> int:
         check("默认就在图上显示图例", page.locator(".mgis-legend-box").count() >= 1,
               str(page.locator(".mgis-legend-box").count()))
         page.locator("#mgis-legend-title").fill("秋季影像")
-        page.locator("#mgis-legend-pos").select_option("top-left")
         page.get_by_role("button", name="应用").click()
         page.wait_for_timeout(1200)
-        check("图例换了角就去左上",
-              page.locator(".mgis-legend-stack--tl .mgis-legend-box").count() == 1)
+        check("图例落在图例区（默认左下）",
+              page.locator(".mgis-corner--bl .mgis-legend-box",
+                           has_text="秋季影像").count() == 1)
         check("图例名用配置里的",
-              "秋季影像" in page.locator(".mgis-legend-stack--tl .mgis-legend-head").inner_text())
+              "秋季影像" in page.locator(".mgis-corner--bl .mgis-legend-box",
+                                       has_text="秋季影像").inner_text())
         rev_text = page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first.inner_text()
         check("改图例不动 rev", "v3" in rev_text, rev_text.replace("\n", " "))
 
@@ -723,7 +739,7 @@ def main() -> int:
         page.get_by_role("button", name="应用").click()
         page.wait_for_timeout(1200)
         check("关掉图例后它从图上消失",
-              page.locator(".mgis-legend-stack--tl .mgis-legend-box").count() == 0)
+              page.locator(".mgis-corner--bl .mgis-legend-box", has_text="秋季影像").count() == 0)
         check("不勾时整块虚线框也收起来",
               page.locator(".mgis-legend-block").count() == 0
               and page.locator("#mgis-legend-visible").count() == 1)
@@ -731,9 +747,8 @@ def main() -> int:
         page.get_by_role("button", name="应用").click()
         page.wait_for_timeout(1200)
         check("再勾回来又出现",
-              page.locator(".mgis-legend-stack--tl .mgis-legend-box").count() == 1)
+              page.locator(".mgis-corner--bl .mgis-legend-box", has_text="秋季影像").count() == 1)
         page.mouse.move(4, 4)
-        page.screenshot(path=str(SHOTS / "legend-01-config.png"))
 
         # 9. 校验交给服务端：非法参数原文贴在表单下，rev 不动
         pick_ramp("viridis")
@@ -748,6 +763,26 @@ def main() -> int:
         page.screenshot(path=str(SHOTS / "render-04-error.png"))
         page.keyboard.press("Escape")
         modal.wait_for(state="detached")
+
+        # 8d-3. 图例位置搬到「界面偏好 → 图例区」：一个角管所有图例，也是角队列里的一件
+        page.locator(".mgis-side-head button[title^='界面偏好']").click()
+        page.wait_for_selector(".mgis-prefs")
+        prefs_modal = page.locator(".mgis-modal")
+        legend_row = prefs_modal.locator(".mgis-pref-row").nth(1)
+        check("偏好里有一行叫图例区", "图例区" in legend_row.inner_text(),
+              legend_row.inner_text().replace("\n", " ")[:40])
+        legend_row.get_by_role("button", name="左上").click()
+        page.wait_for_timeout(350)
+        check("图例区换到左上，图例跟着走",
+              page.locator(".mgis-corner--tl .mgis-legend-box", has_text="秋季影像").count() == 1)
+        legend_row.get_by_role("switch").click()
+        page.wait_for_timeout(300)
+        check("关掉图例区整块都不画", page.locator(".mgis-legend-box").count() == 0)
+        legend_row.get_by_role("switch").click()
+        page.wait_for_timeout(300)
+        prefs_modal.locator(".mgis-modal-x").click()
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(SHOTS / "legend-01-config.png"))
 
         # 8e. 矢量服务的可视化页只有图例：描边/填充是图层的事，服务这边没有渲染表单
         page.locator(".mgis-row--svc", has_text="河南省").first \

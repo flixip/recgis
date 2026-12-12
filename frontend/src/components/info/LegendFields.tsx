@@ -5,18 +5,12 @@
  * canvas 实时预览——改横竖、改列数，预览立刻跟着变，不用先应用再看图。
  *
  * 字段和 VRMS 的白名单对齐（见 minigis/catalog/legend.py）：visible / title /
- * position 是地图级那三个，direction / columns / numbers 是条目级那三个。
+ * direction / columns / numbers；position 不在这里——落在哪个角归「界面偏好 → 图例区」，
+ * 那样加载两个图层时两份图例才排得进同一条角队列，而不是各写各的 top。
  */
 import { legendAxis, legendCount } from '../../legendLayout'
 import type { LegendConfigDto, LegendDto } from '../../types'
 import { LegendPreview } from './LegendPreview'
-
-const POSITION_LABEL: Record<LegendConfigDto['position'], string> = {
-  'top-left': '左上',
-  'top-right': '右上',
-  'bottom-left': '左下',
-  'bottom-right': '右下',
-}
 
 interface Props {
   legend: LegendConfigDto
@@ -59,14 +53,8 @@ export function LegendFields({ legend, kind, preview, fallbackTitle, onChange }:
               </div>
 
               <div className="mgis-render-row">
-                <label htmlFor="mgis-legend-pos">位置</label>
-                <select id="mgis-legend-pos" value={legend.position}
-                        onChange={(event) =>
-                          set('position', event.target.value as LegendConfigDto['position'])}>
-                  {(Object.keys(POSITION_LABEL) as LegendConfigDto['position'][]).map((value) => (
-                    <option key={value} value={value}>{POSITION_LABEL[value]}</option>
-                  ))}
-                </select>
+                <label>位置</label>
+                <span className="mgis-render-hint">界面偏好 → 图例区</span>
               </div>
 
               <div className="mgis-render-row">

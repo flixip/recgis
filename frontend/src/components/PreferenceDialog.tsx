@@ -131,6 +131,18 @@ export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
         </div>
 
         <div className="mgis-pref-row">
+          <Switch on={prefs.legendsVisible} label="图例区"
+                  onToggle={() => onChange({ legendsVisible: !prefs.legendsVisible })} />
+          <div className="mgis-pref-main">
+            <span className="mgis-pref-label">图例区</span>
+            <span className="mgis-pref-note">所有图例共用一个角；一份图层一份，多份竖着摞</span>
+          </div>
+          <CornerRow value={prefs.legends} allowed={() => true}
+                     disabled={!prefs.legendsVisible}
+                     onPick={(corner) => onChange({ legends: corner })} />
+        </div>
+
+        <div className="mgis-pref-row">
           <Switch on={prefs.zoomVisible} label="缩放按钮"
                   onToggle={() => onChange({ zoomVisible: !prefs.zoomVisible })} />
           <div className="mgis-pref-main">
@@ -143,7 +155,8 @@ export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
         </div>
 
         <div className="mgis-prefs-note">
-          图例不在这里调：它的位置属于每个服务（服务详情 → 可视化 → 图例）。
+          图例里"叫什么、怎么排、写不写数值"还是每个服务自己的事（服务详情 → 可视化），
+          这里只管它摆哪个角、显不显示。
         </div>
       </div>
     </Modal>

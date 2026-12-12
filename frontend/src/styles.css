@@ -793,19 +793,11 @@ body {
 .mgis-layer-hint { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
 .mgis-layer-error { font-size: var(--mgis-fs-xs); color: var(--mgis-danger-text); }
 
-/* 图例：位置由服务自己的图例配置定，同角多份竖着摞（不做地图级的 flow/padding） */
-.mgis-legend-stack {
-  position: absolute; z-index: 1010; display: flex; flex-direction: column; gap: 8px;
-  max-width: 300px;
-}
-.mgis-legend-stack--tl { top: 84px; left: 10px; }        /* 让开 leaflet 的 +/− 和收起把手 */
-.mgis-legend-stack--tr { top: 10px; right: 312px; }      /* 让开图层管理器 */
-.mgis-legend-stack--bl { bottom: 22px; left: 10px; }
-.mgis-legend-stack--br { bottom: 22px; right: 10px; }
-
+/* 图例：位置归「界面偏好 → 图例区」一个角，图例本身是角队列里的一件，
+   所以这里只管盒子长相，不再自己 absolute 定位。同角多份由队列表 gap 摞开。 */
 .mgis-legend-box {
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius);
-  padding: 8px 10px; min-width: 170px;
+  padding: 8px 10px; min-width: 170px; max-width: 300px;
 }
 .mgis-legend-head {
   font-size: var(--mgis-fs-sm); color: var(--mgis-text-title); display: flex; gap: 6px; align-items: baseline;

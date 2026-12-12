@@ -25,6 +25,9 @@ export interface Prefs {
   layers: Corner
   /** 图层管理器整体显不显示（有时候只想看地图） */
   layersVisible: boolean
+  /** 图例区：所有图例共用这一个角落，同一角里多份图例竖着摞（加载两个图层就有两个） */
+  legends: Corner
+  legendsVisible: boolean
   zoom: Corner
   zoomVisible: boolean
 }
@@ -38,6 +41,8 @@ export const DEFAULT_PREFS: Prefs = {
   dockVisible: true,
   layers: 'tr',
   layersVisible: true,
+  legends: 'bl',
+  legendsVisible: true,
   zoom: 'tl',
   zoomVisible: true,
 }
@@ -88,6 +93,8 @@ function clean(raw: Partial<Prefs>): Prefs {
     dockVisible: raw.dockVisible !== false,
     layers: corner(raw.layers, DEFAULT_PREFS.layers),
     layersVisible: raw.layersVisible !== false,
+    legends: corner(raw.legends, DEFAULT_PREFS.legends),
+    legendsVisible: raw.legendsVisible !== false,
     zoom: corner(raw.zoom, DEFAULT_PREFS.zoom),
     zoomVisible: raw.zoomVisible !== false,
   }
