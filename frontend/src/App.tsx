@@ -12,7 +12,7 @@ import { LegendBox } from './components/legend/LegendBox'
 import { OperationDock } from './components/OperationDock'
 import { Sidebar, NavBar } from './components/Sidebar'
 import { CatalogButton } from './components/CatalogButton'
-import { ToolIcon } from './icons'
+import { ToolIcon, StackIcon } from './icons'
 import { PreferenceDialog } from './components/PreferenceDialog'
 import { InfoDialog } from './components/info/InfoDialog'
 import { ServiceDialog } from './components/info/ServiceDialog'
@@ -334,26 +334,17 @@ export function App() {
               else zoomApi.current?.out()
             }} />,
           }] : []),
+          // 图层也是"按钮 + 面板"：按钮常驻在角上，亮了就是面板开着，再点一下收起
           ...(prefs.layersVisible ? [{
             id: 'layers',
             corner: prefs.layers,
             node: (
-              <LayerPanel
-                layers={layers}
-                activeId={activeId}
-                baseId={baseId}
-                onBase={setBaseId}
-                onActive={setActiveId}
-                onToggle={toggle}
-                onOpacity={setOpacity}
-                onMove={move}
-                onReorder={reorder}
-                onRename={onRename}
-                onLocate={onLocate}
-                onOpen={setServiceOpen}
-                onRemove={removeLayer}
-                onClear={clearLayers}
-              />
+              <button className={`mgis-cube mgis-layer-btn${prefs.layersClosed ? '' : ' is-on'}`}
+                      title={prefs.layersClosed ? '展开图层' : '收起图层'}
+                      aria-pressed={!prefs.layersClosed}
+                      onClick={() => updatePrefs({ layersClosed: !prefs.layersClosed })}>
+                <StackIcon size={16} />
+              </button>
             ),
           }] : []),
           // 图例也排队：一个图层一份，都在「图例区」挑的那个角里摞着
@@ -375,13 +366,33 @@ export function App() {
             id: 'dock',
             corner: prefs.dockCorner,
             node: (
-              <button ref={dockCube} className="mgis-dock-cube" title="展开工具条"
+              <button ref={dockCube} className="mgis-cube" title="展开工具条"
                       aria-label="展开工具条" onClick={() => updatePrefs({ dockClosed: false })}>
                 <ToolIcon size={16} />
               </button>
             ),
           }] : []),
         ]} />
+
+        {prefs.layersVisible && !prefs.layersClosed && (
+          <LayerPanel
+            corner={prefs.layers}
+            layers={layers}
+            activeId={activeId}
+            baseId={baseId}
+            onBase={setBaseId}
+            onActive={setActiveId}
+            onToggle={toggle}
+            onOpacity={setOpacity}
+            onMove={move}
+            onReorder={reorder}
+            onRename={onRename}
+            onLocate={onLocate}
+            onOpen={setServiceOpen}
+            onRemove={removeLayer}
+            onClear={clearLayers}
+          />
+        )}
 
         {prefs.dockVisible && (
           <OperationDock

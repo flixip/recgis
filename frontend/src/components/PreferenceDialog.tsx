@@ -126,7 +126,9 @@ export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
           <CornerRow value={prefs.layers} allowed={() => true}
                      disabled={!prefs.layersVisible}
                      onPick={(corner) => onChange({ layers: corner })} />
-          <p className="mgis-pref-note">关掉就整块不画；开着时挑个角，躲开底图上的东西</p>
+          <p className="mgis-pref-note">
+            角上那个按钮常驻：亮着就是面板开着，再点一下收起。关掉这个开关连按钮都不画。
+          </p>
         </div>
 
         <div className="mgis-pref-row">

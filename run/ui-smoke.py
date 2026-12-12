@@ -144,10 +144,11 @@ def main() -> int:
         check("导航栏横贯全窗、品牌在左",
               page.locator(".mgis-nav .mgis-brand").count() == 1
               and page.locator(".mgis-app > .mgis-nav").count() == 1)
-        check("目录列自己有个小标题条（目录 + 收起）",
+        check("目录标题条只说两件事：这是目录、连了几个文件夹几份服务",
               page.locator(".mgis-side-head .mgis-side-title").count() == 1
-              and page.locator(".mgis-side-head button[title='收起侧栏']").count() == 1)
-        check("导航栏不掺和收起这件事", page.locator(".mgis-nav button[title='收起侧栏']").count() == 0)
+              and "个文件夹" in page.locator(".mgis-side-head .mgis-side-sub").inner_text())
+        check("标题条上不放收起按钮（开合统一归角上的目录把手）",
+              page.locator(".mgis-side-head button").count() == 0)
         tabs = page.locator(".mgis-side-tab")
         check("标题条下是文件夹 / 服务两个页签",
               tabs.count() == 2 and "文件夹" in tabs.nth(0).inner_text()
@@ -223,12 +224,12 @@ def main() -> int:
         block.locator(".mgis-seg").get_by_role("button", name="收起", exact=True).click()
         page.wait_for_timeout(500)
         check("点收起就缩成左下角一个方块，而且进了角队列",
-              page.locator(".mgis-corner--bl .mgis-dock-cube").count() == 1
+              page.locator(".mgis-corner--bl .mgis-cube").count() >= 1
               and page.locator(".mgis-dock-bar").count() == 0)
         # 遮罩盖着地图，点方块之前先关面板
         prefs_modal.locator(".mgis-modal-x").click()
         page.wait_for_timeout(300)
-        page.locator(".mgis-dock-cube").click()
+        page.locator(".mgis-cube[title='展开工具条']").click()
         page.wait_for_timeout(500)
         check("点方块原样展开（横条贴下边）",
               page.locator(".mgis-dock--h-bottom .mgis-dock-bar").count() == 1)
@@ -238,19 +239,19 @@ def main() -> int:
         prefs_modal = page.locator(".mgis-modal")
         prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="左上").click()
         page.wait_for_timeout(300)
-        check("图层管理器搬到左上", page.locator(".mgis-corner--tl .mgis-layer-panel").count() == 1)
+        check("图层管理器搬到左上", page.locator(".mgis-layer-panel--tl").count() == 1)
         prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("button", name="右下").click()
         page.wait_for_timeout(300)
         check("缩放按钮搬到右下", page.locator(".mgis-corner--br .mgis-zoom").count() == 1)
 
         # 两样都摆到左上：角上是一列队列。顺序按入队先后，不按数组位置——
-        # 缩放这一路被关过又打开，所以它排在图层管理器后面（这正是"追加到队尾"）
+        # 缩放这一路被关过又打开，所以它排在图层按钮后面（这正是"追加到队尾"）
         prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("button", name="左上").click()
         page.wait_for_timeout(350)
         tops = page.evaluate(
             """() => {
                  const z = document.querySelector('.mgis-corner--tl .mgis-zoom');
-                 const l = document.querySelector('.mgis-corner--tl .mgis-layer-panel');
+                 const l = document.querySelector('.mgis-corner--tl .mgis-layer-btn');
                  if (!z || !l) return null;
                  return [Math.round(z.getBoundingClientRect().top),
                          Math.round(l.getBoundingClientRect().top)];
@@ -262,7 +263,7 @@ def main() -> int:
         # 关掉贴角的那件，另一件应该自己补上来
         front = 0 if tops[1] < tops[0] else 2
         back = 2 if front == 0 else 0
-        probe = ".mgis-layer-panel" if back == 0 else ".mgis-zoom"
+        probe = ".mgis-layer-btn" if back == 0 else ".mgis-zoom"
         prefs_modal.locator(".mgis-pref-row").nth(front).get_by_role("switch").click()
         page.wait_for_timeout(350)
         moved = page.evaluate(
@@ -309,7 +310,7 @@ def main() -> int:
         prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("button", name="左上").click()
         page.wait_for_timeout(300)
         check("偏好改完立刻生效", page.locator(".mgis-dock--h-bottom").count() == 1
-              and page.locator(".mgis-corner--tr .mgis-layer-panel").count() == 1)
+              and page.locator(".mgis-layer-panel--tr").count() == 1)
 
         # 开关是"整体隐藏"：关掉地图上连方块都不留
         head = prefs_modal.locator(".mgis-pref-block").first.locator(".mgis-pref-head")
@@ -323,9 +324,9 @@ def main() -> int:
         page.wait_for_timeout(300)
         check("关掉偏好面板", page.locator(".mgis-prefs").count() == 0)
 
-        # 目录控件：角上一个小把手，形态在偏好里切
-        #   sidebar -> 从把手那一侧推入一整列；dock -> 浮在把手旁边，标题条上的短横能拖
-        page.locator(".mgis-side-head button[title='收起侧栏']").click()
+        # 目录控件：角上一个小把手，开合都归它，形态在偏好里切
+        #   侧栏 -> 从把手那一侧推入一整列；停靠 -> 浮在把手旁边，标题条上的短横能拖
+        page.locator(".mgis-catalog-btn").click()
         page.wait_for_timeout(350)
         check("收起后侧栏让出那一列，只剩角上的目录把手",
               page.locator(".mgis-cat--sidebar.is-open").count() == 0
@@ -388,8 +389,8 @@ def main() -> int:
         check("文件行有自己的图标（不是方块）",
               page.locator(".mgis-row--file .mgis-row-icon svg").count() >= 1)
 
-        # 收起按钮长在目录自己的标题条上；收起后靠角上的把手拉回来
-        page.locator(".mgis-side-head button[title='收起侧栏']").click()
+        # 开合只有把手一个入口：点它收起、再点拉回来
+        page.locator(".mgis-catalog-btn").click()
         page.wait_for_timeout(400)
         check("收起后目录列让位、导航栏还在",
               page.locator(".mgis-cat--sidebar.is-open").count() == 0
@@ -408,6 +409,21 @@ def main() -> int:
         groups.first.click()
         page.wait_for_timeout(200)
         check("再点又展开", page.locator(".mgis-bm-list").count() == 1)
+
+        # 图层按钮常驻在角上：亮着 = 面板开着，再点一下收起（按钮不消失）
+        layer_btn = page.locator(".mgis-layer-btn")
+        check("图层按钮在角队列里、亮着表示面板开着",
+              page.locator(".mgis-corner--tr .mgis-layer-btn").count() == 1
+              and "is-on" in (layer_btn.get_attribute("class") or ""))
+        layer_btn.click()
+        page.wait_for_timeout(300)
+        check("点一下收起面板，按钮还留在角上",
+              page.locator(".mgis-layer-panel").count() == 0
+              and page.locator(".mgis-corner--tr .mgis-layer-btn").count() == 1)
+        layer_btn.click()
+        page.wait_for_timeout(300)
+        check("再点一下把面板放回来",
+              page.locator(".mgis-layer-panel--tr").count() == 1)
 
         # 0. 详情浮层：栅格只有 General 一页，矢量多一页属性表
         modal = page.locator(".mgis-modal")

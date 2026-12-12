@@ -15,7 +15,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BASEMAPS, baseMapUrl } from '../domain/basemap'
 import {
-  ChevronIcon, FolderIcon, FolderOpenIcon, GearIcon, GlobeIcon, MoonIcon, MoreIcon, PanelIcon,
+  ChevronIcon, FolderIcon, FolderOpenIcon, GearIcon, GlobeIcon, MoonIcon, MoreIcon,
   PlusIcon, PublishIcon, RasterIcon, ServiceIcon, SunIcon, TrashIcon, VectorIcon, XIcon,
 } from '../icons'
 import { buildMounts, type DirNode, type MountNode } from '../domain/tree'
@@ -268,6 +268,9 @@ export function Sidebar(props: Props & {
       <aside className="mgis-side">
       <header className="mgis-side-head">
         <span className="mgis-side-title">目录</span>
+        <span className="mgis-side-sub">
+          {mounts.length} 个文件夹 · {services.length} 个服务
+        </span>
         {dock && (
           <span className="mgis-side-grip" role="separator" aria-label="拖动目录"
                 title="按住拖动" onPointerDown={startDrag}
@@ -275,10 +278,10 @@ export function Sidebar(props: Props & {
                 onPointerCancel={endDrag} />
         )}
         <div className="mgis-spacer" />
-        {props.onClose && (
-          <button className="mgis-icon-btn" title={dock ? '关闭目录' : '收起侧栏'}
-                  aria-label={dock ? '关闭目录' : '收起侧栏'} onClick={props.onClose}>
-            {dock ? <XIcon /> : <PanelIcon />}
+        {dock && props.onClose && (
+          <button className="mgis-icon-btn" title="关闭目录" aria-label="关闭目录"
+                  onClick={props.onClose}>
+            <XIcon />
           </button>
         )}
       </header>

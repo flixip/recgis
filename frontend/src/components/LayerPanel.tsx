@@ -17,8 +17,11 @@ import {
   RasterIcon, VectorIcon, XIcon,
 } from '../icons'
 import type { Layer, ServiceDto } from '../contract/types'
+import type { Corner } from '../state/prefs'
 
 interface Props {
+  /** 浮在哪个角：面板开着时贴在按钮旁边（差 56px 让开那个方块） */
+  corner: Corner
   layers: Layer[]                       // 底 → 顶
   activeId: string | null
   /** 当前底图的 id，null = 不要底图 */
@@ -40,7 +43,6 @@ const KIND_LABEL: Record<Layer['kind'], string> = { raster: '栅', vector: '矢'
 
 export function LayerPanel(props: Props) {
   const { layers, activeId } = props
-  const [collapsed, setCollapsed] = useState(false)
   /** 两个块各自能收：图层一多，底图那三行就是纯占地方 */
   const [openBase, setOpenBase] = useState(true)
   const [openLayers, setOpenLayers] = useState(true)
@@ -71,13 +73,9 @@ export function LayerPanel(props: Props) {
   }
 
   return (
-    <section className="mgis-layer-panel" aria-label="图层管理器">
+    <section className={`mgis-layer-panel mgis-layer-panel--${props.corner}`}
+             aria-label="图层管理器">
       <header className="mgis-layer-head">
-        <button className="mgis-icon-btn mgis-caret" title={collapsed ? '展开' : '收起'}
-                aria-expanded={!collapsed}
-                onClick={() => setCollapsed((value) => !value)}>
-          <ChevronIcon />
-        </button>
         <b>图层</b>
         <span className="mgis-layer-count">{layers.length}</span>
         <span className="mgis-spacer" />
@@ -86,148 +84,142 @@ export function LayerPanel(props: Props) {
         )}
       </header>
 
-      {!collapsed && (
-        <>
-          <div className="mgis-layer-body">
-            <button className="mgis-layer-group" aria-expanded={openBase}
-                    onClick={() => setOpenBase((value) => !value)}>
-              <ChevronIcon className={`mgis-caret${openBase ? ' is-open' : ''}`} />
-              <span>底图</span>
-              <em>{props.baseId ? '单选' : '无'}</em>
-            </button>
-            {openBase && (
-              <div className="mgis-bm-list" role="radiogroup" aria-label="底图">
-                {BASEMAPS.map((base) => (
-                  <div key={base.id} role="radio" aria-checked={props.baseId === base.id}
-                       className={`mgis-bm-item${props.baseId === base.id ? ' is-on' : ''}`}
-                       title={`${baseMapUrl(base)}\n单选：同一时刻只有一张底图`}
-                       onClick={() => props.onBase(base.id)}>
-                    <span className="mgis-radio" />
-                    <span className="mgis-layer-name">{base.name}</span>
-                  </div>
-                ))}
-                <div role="radio" aria-checked={props.baseId === null}
-                     className={`mgis-bm-item${props.baseId === null ? ' is-on' : ''}`}
-                     title="不挂底图，只看自己的数据"
-                     onClick={() => props.onBase(null)}>
-                  <span className="mgis-radio" />
-                  <span className="mgis-layer-name">无底图</span>
-                </div>
+      <div className="mgis-layer-body">
+        <button className="mgis-layer-group" aria-expanded={openBase}
+                onClick={() => setOpenBase((value) => !value)}>
+          <ChevronIcon className={`mgis-caret${openBase ? ' is-open' : ''}`} />
+          <span>底图</span>
+          <em>{props.baseId ? '单选' : '无'}</em>
+        </button>
+        {openBase && (
+          <div className="mgis-bm-list" role="radiogroup" aria-label="底图">
+            {BASEMAPS.map((base) => (
+              <div key={base.id} role="radio" aria-checked={props.baseId === base.id}
+                   className={`mgis-bm-item${props.baseId === base.id ? ' is-on' : ''}`}
+                   title={`${baseMapUrl(base)}\n单选：同一时刻只有一张底图`}
+                   onClick={() => props.onBase(base.id)}>
+                <span className="mgis-radio" />
+                <span className="mgis-layer-name">{base.name}</span>
               </div>
-            )}
-
-            <button className="mgis-layer-group" aria-expanded={openLayers}
-                    onClick={() => setOpenLayers((value) => !value)}>
-              <ChevronIcon className={`mgis-caret${openLayers ? ' is-open' : ''}`} />
-              <span>叠加图层</span>
-              <em>{layers.length}</em>
-            </button>
-
-            {openLayers && rows.length === 0 && (
-              <div className="mgis-layer-empty">左侧「服务」里点一个，就能加到地图</div>
-            )}
-            {openLayers && rows.map((layer) => {
-              const active = layer.id === activeId
-              const classes = [
-                'mgis-layer-item',
-                active ? 'is-active' : '',
-                dragId === layer.id ? 'is-dragging' : '',
-                dropId === layer.id ? 'is-drop' : '',
-              ].filter(Boolean).join(' ')
-              return (
-                <div className={classes} key={layer.id} data-layer-id={layer.id}>
-                  <div className="mgis-layer-row"
-                       draggable
-                       onClick={() => props.onActive(layer.id)}
-                       onDragStart={(event) => {
-                         setDragId(layer.id)
-                         event.dataTransfer.effectAllowed = 'move'
-                         event.dataTransfer.setData('text/plain', layer.id)
-                       }}
-                       onDragOver={(event) => {
-                         if (!dragId) return
-                         event.preventDefault()
-                         if (dragId !== layer.id) setDropId(layer.id)
-                       }}
-                       onDragLeave={() => setDropId((current) => (current === layer.id ? null : current))}
-                       onDrop={(event) => { event.preventDefault(); drop(layer.id) }}
-                       onDragEnd={() => { setDragId(null); setDropId(null) }}>
-                    <button className={`mgis-eye${layer.visible ? ' is-on' : ''}`}
-                            title={layer.visible ? '隐藏' : '显示'}
-                            aria-pressed={layer.visible}
-                            onClick={(event) => { event.stopPropagation(); props.onToggle(layer.id) }}>
-                      {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
-                    </button>
-                    {/* 形状说类型（栅格/矢量），颜色说这一层是谁——两层都是同一套线宽 */}
-                    <span className="mgis-layer-glyph" style={{ color: layer.color }}>
-                      {layer.kind === 'vector' ? <VectorIcon size={13} /> : <RasterIcon size={13} />}
-                    </span>
-                    {editing === layer.id ? (
-                      <input className="mgis-layer-rename" autoFocus value={draft}
-                             onChange={(event) => setDraft(event.target.value)}
-                             onBlur={() => commitRename(layer.id)}
-                             onClick={(event) => event.stopPropagation()}
-                             onKeyDown={(event) => {
-                               if (event.key === 'Enter') commitRename(layer.id)
-                               if (event.key === 'Escape') setEditing(null)
-                             }} />
-                    ) : (
-                      <span className="mgis-layer-name"
-                            title={`${layer.service.path ?? layer.service.url ?? layer.service.name}　双击改名`}
-                            onDoubleClick={() => { setEditing(layer.id); setDraft(layer.service.name) }}>
-                        {layer.service.name}
-                      </span>
-                    )}
-                    {layer.service.source === 'external' && <span className="mgis-layer-tag">外部</span>}
-                    {layer.service.stale && <span className="mgis-layer-tag is-warn">失效</span>}
-                    <span className={`mgis-layer-kind mgis-kind--${layer.kind}`}>{KIND_LABEL[layer.kind]}</span>
-                    <span className="mgis-layer-ops">
-                      <button className="mgis-icon-btn" title="上移一层"
-                              onClick={(event) => { event.stopPropagation(); props.onMove(layer.id, 1) }}>
-                        <ArrowUpIcon />
-                      </button>
-                      <button className="mgis-icon-btn" title="下移一层"
-                              onClick={(event) => { event.stopPropagation(); props.onMove(layer.id, -1) }}>
-                        <ArrowDownIcon />
-                      </button>
-                      <button className="mgis-icon-btn" title="缩放到这一层"
-                              onClick={(event) => { event.stopPropagation(); props.onLocate(layer.id) }}>
-                        <LocateIcon />
-                      </button>
-                      <button className="mgis-icon-btn" title="服务详情与渲染参数"
-                              onClick={(event) => { event.stopPropagation(); props.onOpen(layer.service) }}>
-                        <MoreIcon />
-                      </button>
-                      <button className="mgis-icon-btn is-danger" title="移出地图"
-                              onClick={(event) => { event.stopPropagation(); props.onRemove(layer.id) }}>
-                        <XIcon />
-                      </button>
-                    </span>
-                  </div>
-
-                  {active && (
-                    <div className="mgis-layer-op">
-                      <span>不透明度</span>
-                      <input type="range" min={0} max={100} value={Math.round(layer.opacity * 100)}
-                             onChange={(event) => props.onOpacity(layer.id, Number(event.target.value) / 100)} />
-                      <em>{Math.round(layer.opacity * 100)}%</em>
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-
-          <div className="mgis-layer-foot">
-            <div className="mgis-layer-hint">
-              拖拽换叠放顺序 · × 只移出地图，服务还在左侧「服务」里
+            ))}
+            <div role="radio" aria-checked={props.baseId === null}
+                 className={`mgis-bm-item${props.baseId === null ? ' is-on' : ''}`}
+                 title="不挂底图，只看自己的数据"
+                 onClick={() => props.onBase(null)}>
+              <span className="mgis-radio" />
+              <span className="mgis-layer-name">无底图</span>
             </div>
           </div>
-        </>
-      )}
+        )}
+
+        <button className="mgis-layer-group" aria-expanded={openLayers}
+                onClick={() => setOpenLayers((value) => !value)}>
+          <ChevronIcon className={`mgis-caret${openLayers ? ' is-open' : ''}`} />
+          <span>叠加图层</span>
+          <em>{layers.length}</em>
+        </button>
+
+        {openLayers && rows.length === 0 && (
+          <div className="mgis-layer-empty">左侧「服务」里点一个，就能加到地图</div>
+        )}
+        {openLayers && rows.map((layer) => {
+          const active = layer.id === activeId
+          const classes = [
+            'mgis-layer-item',
+            active ? 'is-active' : '',
+            dragId === layer.id ? 'is-dragging' : '',
+            dropId === layer.id ? 'is-drop' : '',
+          ].filter(Boolean).join(' ')
+          return (
+            <div className={classes} key={layer.id} data-layer-id={layer.id}>
+              <div className="mgis-layer-row"
+                   draggable
+                   onClick={() => props.onActive(layer.id)}
+                   onDragStart={(event) => {
+                     setDragId(layer.id)
+                     event.dataTransfer.effectAllowed = 'move'
+                     event.dataTransfer.setData('text/plain', layer.id)
+                   }}
+                   onDragOver={(event) => {
+                     if (!dragId) return
+                     event.preventDefault()
+                     if (dragId !== layer.id) setDropId(layer.id)
+                   }}
+                   onDragLeave={() => setDropId((current) => (current === layer.id ? null : current))}
+                   onDrop={(event) => { event.preventDefault(); drop(layer.id) }}
+                   onDragEnd={() => { setDragId(null); setDropId(null) }}>
+                <button className={`mgis-eye${layer.visible ? ' is-on' : ''}`}
+                        title={layer.visible ? '隐藏' : '显示'}
+                        aria-pressed={layer.visible}
+                        onClick={(event) => { event.stopPropagation(); props.onToggle(layer.id) }}>
+                  {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
+                </button>
+                {/* 形状说类型（栅格/矢量），颜色说这一层是谁——两层都是同一套线宽 */}
+                <span className="mgis-layer-glyph" style={{ color: layer.color }}>
+                  {layer.kind === 'vector' ? <VectorIcon size={13} /> : <RasterIcon size={13} />}
+                </span>
+                {editing === layer.id ? (
+                  <input className="mgis-layer-rename" autoFocus value={draft}
+                         onChange={(event) => setDraft(event.target.value)}
+                         onBlur={() => commitRename(layer.id)}
+                         onClick={(event) => event.stopPropagation()}
+                         onKeyDown={(event) => {
+                           if (event.key === 'Enter') commitRename(layer.id)
+                           if (event.key === 'Escape') setEditing(null)
+                         }} />
+                ) : (
+                  <span className="mgis-layer-name"
+                        title={`${layer.service.path ?? layer.service.url ?? layer.service.name}　双击改名`}
+                        onDoubleClick={() => { setEditing(layer.id); setDraft(layer.service.name) }}>
+                    {layer.service.name}
+                  </span>
+                )}
+                {layer.service.source === 'external' && <span className="mgis-layer-tag">外部</span>}
+                {layer.service.stale && <span className="mgis-layer-tag is-warn">失效</span>}
+                <span className={`mgis-layer-kind mgis-kind--${layer.kind}`}>{KIND_LABEL[layer.kind]}</span>
+                <span className="mgis-layer-ops">
+                  <button className="mgis-icon-btn" title="上移一层"
+                          onClick={(event) => { event.stopPropagation(); props.onMove(layer.id, 1) }}>
+                    <ArrowUpIcon />
+                  </button>
+                  <button className="mgis-icon-btn" title="下移一层"
+                          onClick={(event) => { event.stopPropagation(); props.onMove(layer.id, -1) }}>
+                    <ArrowDownIcon />
+                  </button>
+                  <button className="mgis-icon-btn" title="缩放到这一层"
+                          onClick={(event) => { event.stopPropagation(); props.onLocate(layer.id) }}>
+                    <LocateIcon />
+                  </button>
+                  <button className="mgis-icon-btn" title="服务详情与渲染参数"
+                          onClick={(event) => { event.stopPropagation(); props.onOpen(layer.service) }}>
+                    <MoreIcon />
+                  </button>
+                  <button className="mgis-icon-btn is-danger" title="移出地图"
+                          onClick={(event) => { event.stopPropagation(); props.onRemove(layer.id) }}>
+                    <XIcon />
+                  </button>
+                </span>
+              </div>
+
+              {active && (
+                <div className="mgis-layer-op">
+                  <span>不透明度</span>
+                  <input type="range" min={0} max={100} value={Math.round(layer.opacity * 100)}
+                         onChange={(event) => props.onOpacity(layer.id, Number(event.target.value) / 100)} />
+                  <em>{Math.round(layer.opacity * 100)}%</em>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      <div className="mgis-layer-foot">
+        <div className="mgis-layer-hint">
+          拖拽换叠放顺序 · × 只移出地图，服务还在左侧「服务」里
+        </div>
+      </div>
     </section>
   )
 }
-
-
 

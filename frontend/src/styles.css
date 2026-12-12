@@ -223,8 +223,9 @@ body {
   animation: mgis-side-pop .16s ease-out both;
 }
 .mgis-cat--dock .mgis-side { width: 100%; height: auto; }
-.mgis-cat--tl { left: 10px; top: 56px; }
-.mgis-cat--tr { right: 10px; top: 56px; }
+/* 上边这两个角要多让出导航栏那 44：fixed 是按视口算的，按钮却在地图里（顶 44+10） */
+.mgis-cat--tl { left: 10px; top: 100px; }
+.mgis-cat--tr { right: 10px; top: 100px; }
 .mgis-cat--bl { left: 10px; bottom: 56px; }
 .mgis-cat--br { right: 10px; bottom: 56px; }
 @keyframes mgis-side-pop {
@@ -240,6 +241,9 @@ body {
   font-size: var(--mgis-fs); font-weight: 600; letter-spacing: .04em;
   color: var(--mgis-text-mid);
 }
+/* 标题条上就这两句有用的话：这是目录、现在连了几个文件夹几份服务。
+   收起的按钮不在这——开合统一由地图角上的目录把手管，两个入口容易点错 */
+.mgis-side-sub { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
 /* 拖动手柄：按面板宽度居中（不是按标题条剩下的空当居中），所以绝对定位到 50% */
 .mgis-side-grip {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
@@ -303,20 +307,22 @@ body {
 }
 
 /* 到站才淡进来：位移那一段由 ghost 演 */
-@keyframes mgis-dock-arrive {
+@keyframes mgis-cube-in {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-/* 收起后的方块：不再是自己定角的绝对定位，而是角队列里的一件，跟缩放、目录一起排 */
-.mgis-dock-cube {
+/* 角队列里的小方块：工具条收起的、图层收起的共用这一个壳，尺寸和缩放对齐 */
+.mgis-cube {
   display: flex; align-items: center; justify-content: center;
   width: 32px; height: 32px; padding: 0;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
   border-radius: var(--mgis-radius); box-shadow: 0 6px 18px rgba(18, 28, 40, .18);
   color: var(--mgis-text-mid); cursor: pointer;
-  animation: mgis-dock-arrive .14s .16s both;
+  animation: mgis-cube-in .14s .16s both;
 }
-.mgis-dock-cube:hover { color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); }
+.mgis-cube:hover { color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); }
+/* 亮着 = 对应的面板开着（图层按钮就是这个意思：再点一下收起） */
+.mgis-cube.is-on { color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); }
 
 /* 动的那段：一条与方块形状的空壳，尺寸和位置一起变 */
 .mgis-dock-ghost {
@@ -709,15 +715,22 @@ body {
 .mgis-catalog-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
 .mgis-catalog-btn.is-on { color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); }
 
+/* 图层管理器：浮在角上那个图层按钮旁边的一块，按钮在队列里不动，这块不进队列。
+   宽度 286 是"一行放得下名字 + 五个小按钮"的底线，再窄就得换行了。 */
 .mgis-layer-panel {
-  position: relative; width: 286px;
-  /* 不写 100%：父级是 auto 高度的 flex 列，百分比取不到，直接按视口留出上下边距 */
-  max-height: calc(100vh - 36px);
+  position: fixed; z-index: 1028; width: 286px;
+  max-height: calc(100vh - 120px);
   display: flex; flex-direction: column;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
   border-radius: var(--mgis-radius); box-shadow: 0 6px 20px rgba(18, 28, 40, .12);
   overflow: hidden;
+  animation: mgis-side-pop .16s ease-out both;
 }
+/* 与按钮同角、让开 56（10 边距 + 32 方块 + 14 空隙）；上边再加 44 的导航栏 */
+.mgis-layer-panel--tl { left: 10px; top: 100px; }
+.mgis-layer-panel--tr { right: 10px; top: 100px; }
+.mgis-layer-panel--bl { left: 10px; bottom: 56px; }
+.mgis-layer-panel--br { right: 10px; bottom: 56px; }
 
 .mgis-layer-head {
   display: flex; align-items: center; gap: 6px; flex: none;
@@ -879,7 +892,7 @@ body {
   display: flex; align-items: center; justify-content: center; z-index: 1100;
 }
 .mgis-modal {
-  width: min(var(--mgis-modal-w), 94vw); max-height: 76vh; display: flex; flex-direction: column;
+  width: min(var(--mgis-modal-w), 94vw); max-height: 88vh; display: flex; flex-direction: column;
   background: var(--mgis-surface); border-radius: var(--mgis-radius); box-shadow: var(--mgis-shadow);
   overflow: hidden;
   /* 面板宽度是变量，里面的排版按"容器多宽"适配，不看窗口 */
@@ -938,13 +951,17 @@ body {
 }
 
 /* ---------------------------------------------------------- 界面偏好 */
-.mgis-prefs { padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
-/* 一块就是一条：开关 + 名字 + 控件排在上面一行，说明压在块底（grid 的第二行） */
+/* 内容比窗口高时自己能滚：浮层已经封了高度，这里不接滚动条的话下半截就点不到 */
+.mgis-prefs {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 12px;
+}
+/* 一块就是一条：开关 + 名字 + 控件排在上面一行，说明贴在它下面一行 */
 .mgis-pref-row {
   display: grid; grid-template-columns: auto 1fr auto;
-  align-items: center; gap: 6px 12px;
+  align-items: center; gap: 4px 12px;
 }
-.mgis-pref-row .mgis-pref-note { grid-column: 2 / -1; margin: 0; }
+.mgis-pref-row .mgis-pref-note { grid-column: 2 / -1; margin: 0; align-self: start; }
 /* 工具条那块有两排（展开 / 收起），所以是竖着的一块，不是一行 */
 .mgis-pref-block {
   display: flex; flex-direction: column; gap: 8px;
