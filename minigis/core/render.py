@@ -633,12 +633,16 @@ def colors_table(entries: tuple[UniqueEntry, ...]) -> str:
     return json.dumps(table, separators=(",", ":")) if table else ""
 
 
-def unique_colormap(values: list[int], ramp: RampName) -> str:
-    """按色带给每个类别分色；分类色带按顺序取不重复色，连续色带按值域采样。"""
+def unique_rgb(values: list[int], ramp: RampName) -> dict[int, tuple[int, int, int]]:
+    """按色带给每个类别分色；分类色带按顺序取不重复色，连续色带按值域采样。
+
+    瓦片和唯一值图例都走这一个函数：各写一遍的话，图上一种紫、图例一种蓝，
+    而且没人看得出是哪边错了。返回 {值: (r,g,b)}，键序 = 传入 values 的顺序。
+    """
     from rio_tiler.colormap import cmap as rio_cmap   # 局部导入：本模块不装 rio-tiler 也能 import
 
     if not values:
-        return ""
+        return {}
     table = rio_cmap.get(ramp)
     if not table:
         raise GeoError(f"色带不存在：{ramp}")
@@ -655,7 +659,15 @@ def unique_colormap(values: list[int], ramp: RampName) -> str:
         low, high, last = min(values), max(values), len(colors) - 1
         picked = [colors[0] if high == low else colors[round((v - low) / (high - low) * last)]
                   for v in values]
-    return json.dumps({str(v): list(c) for v, c in zip(values, picked, strict=True)},
+    return {int(v): tuple(c[:3]) for v, c in zip(values, picked)}
+
+
+def unique_colormap(values: list[int], ramp: RampName) -> str:
+    """{值: 颜色} -> titiler 的 JSON 色表（图例走 unique_rgb，颜色从同一处来）。"""
+    rgb = unique_rgb(values, ramp)
+    if not rgb:
+        return ""
+    return json.dumps({str(v): list(c) for v, c in rgb.items()},
                       separators=(",", ":"))
 
 

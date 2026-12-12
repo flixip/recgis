@@ -103,17 +103,18 @@ def _spec(path: str, raw: str | None) -> tuple[render.RenderSpec, str]:
 
 
 def _row(path: str) -> dict[str, Any]:
-    """给 to_titiler 的兜底统计：只有"没给拉伸"的 spec 才用得上。"""
+    """给 to_titiler 的兜底统计：只有"没给拉伸"的 spec 才用得上。
+
+    值走 `snapshot()`（采样一次、各处共用），不在这里再读一遍像元。
+    """
     import numpy as np
 
-    from minigis.core.primitives import nodata_mask
-    from minigis.core.rasterslv import sample
+    from minigis.catalog.info import snapshot
 
-    meta = detect(path)
-    arr, _ = sample(path, bidx=tuple(range(1, meta.bands_count + 1)))
+    snap = snapshot(path)
     stats: list[dict[str, Any]] = []
-    for index, band in enumerate(arr, 1):
-        values = band[nodata_mask(band, meta.nodata)]
+    for index in range(1, snap.bands + 1):
+        values = snap.valid(index)
         if not values.size:
             continue
         low, high = (float(v) for v in np.percentile(values, (2, 98)))
@@ -121,7 +122,7 @@ def _row(path: str) -> dict[str, Any]:
         if np.issubdtype(values.dtype, np.integer) and np.unique(values).size <= 512:
             item["values"] = [int(v) for v in np.unique(values)]
         stats.append(item)
-    return {"nodata": meta.nodata, "stats": stats}
+    return {"nodata": snap.meta.nodata, "stats": stats}
 
 
 def _titiler_url(path: str, spec: render.RenderSpec, suffix: str) -> str:
@@ -153,35 +154,59 @@ def _palette_entries(path: str) -> list[dict[str, Any]]:
     """文件自带色板 -> 图例条目：只报"图上真出现的值"，最多 32 条。
 
     色板表本身永远是 256 项（rasterio 会补齐），直接摊开会把没用的槽位也画出来；
-    所以用最粗概览抽一遍像元，取实际出现的值。抽样会漏极稀疏的类别，图例按
-    "看到的"给，不按"理论上有的"给。
+    所以按抽样里实际出现的值给。抽样会漏极稀疏的类别，图例按"看到的"给，
+    不按"理论上有的"给。像元取自 `snapshot()`，和属性面板是同一份抽样。
     """
-    import numpy as np
-    import rasterio
+    from minigis.catalog.info import snapshot
 
-    from minigis.core.rasterslv import sample
-
-    try:
-        with rasterio.open(path) as src:
-            table = src.colormap(1)
-    except (OSError, ValueError, IndexError):
+    meta = detect(path)
+    if not meta.palette:
         return []
-
+    snap = snapshot(path)
+    table = snap.palette()             # {值: '#rrggbb'}，全透明槽位已经跳过
+    if not table:
+        return []
     try:
-        arr, _factor = sample(path, bidx=1)
-        used = {int(value) for value in np.unique(arr)}
+        used = {int(value) for value in snap.valid(1)}
     except (OSError, ValueError):
         used = set(table)
 
     entries: list[dict[str, Any]] = []
     for value in sorted(used):
-        rgba = table.get(value)
-        if rgba is None or (len(rgba) > 3 and rgba[3] == 0):
+        color = table.get(value)
+        if color is None:
             continue
-        entries.append({"value": value, "color": f"#{rgba[0]:02x}{rgba[1]:02x}{rgba[2]:02x}"})
+        entries.append({"value": value, "color": color})
         if len(entries) >= 32:
             break
     return entries
+
+
+def _ramp_entries(path: str, ramp: str | None) -> list[dict[str, Any]]:
+    """唯一值 + 按色带上色 -> 图例条目，颜色从 `unique_rgb` 来。
+
+    瓦片着色走的就是这个函数（见 UniqueRender.to_titiler）：图例要是不从同一处取色，
+    就成了"图上按 tab20、图例按默认十色"两套事实。宁可这里多算一遍，
+    也不要让两边各写一份取色规则。
+    """
+    if not ramp:
+        return []
+    from minigis.catalog.info import snapshot
+    from minigis.core import render as render_mod
+
+    snap = snapshot(path)
+    values = [int(value) for value in snap.valid(1)]
+    if not values:
+        return []
+    seen = sorted(set(values))
+    if len(seen) > render_mod.MAX_UNIQUE:
+        return []                       # 值多到不能逐条列，交给连续档去画
+    try:
+        rgb = render_mod.unique_rgb(seen, ramp)
+    except render_mod.GeoError:
+        return []                       # 色带名不认识：图例空着，瓦片那边会自己报错
+    return [{"value": value, "color": f"#{rgb[value][0]:02x}{rgb[value][1]:02x}{rgb[value][2]:02x}"}
+            for value in seen[:32]]
 
 
 def _ramp_colors(name: str | None, steps: int = 5) -> list[str]:
@@ -237,10 +262,25 @@ def _legend(spec: render.RenderSpec, path: str) -> dict[str, Any]:
         colors = _ramp_colors(cfg.get("colormap"))
         if colors:
             legend["colors"] = colors
+    if kind == "entries" and isinstance(cfg.get("colors"), dict):
+        # 逐值指定：config 里是 {值: 色}，图例要的是按值排好的数组——
+        # 让前端只认 entries 一种形状，别让它自己去拆 colors。
+        pairs: list[tuple[int, str]] = []
+        for key, color in (cfg["colors"] or {}).items():
+            try:
+                pairs.append((int(key), str(color)))
+            except (TypeError, ValueError):
+                continue
+        if pairs:
+            legend["entries"] = [{"value": value, "color": color}
+                                 for value, color in sorted(pairs)]
     if kind == "entries" and "colors" not in cfg:
-        # FilePalette（config 带 use_file_palette，但没有 colors）：色板在文件里，
-        # 图例得从元数据导出，前端不许自己去读 tif。
-        entries = _palette_entries(path)
+        if cfg.get("use_file_palette"):
+            # 色板在文件里：图例得从元数据导出，前端不许自己去读 tif
+            entries = _palette_entries(path)
+        else:
+            # 唯一值 + 按色带上色：条目颜色和瓦片一样从 unique_rgb 来
+            entries = _ramp_entries(path, cfg.get("colormap"))
         if entries:
             legend["entries"] = entries
     return legend
@@ -598,21 +638,17 @@ def api_classify(path: str | None = None, band: int = 1,
                  method: str = "jenks", classes: int = 5) -> dict[str, Any]:
     """分级断点：等间距 / 分位数 / 自然间断，从抽样像元里算。
 
-    前端只有 p2/p50/p98 几个汇总值，插不出真的自然间断；断点必须回到像元上算，
-    而且和瓦片着色用的是同一份 sample()。
+    前端只有 p2/p50/p98 几个汇总值，插不出真的自然间断；断点必须回到像元上算。
+    像元取自 `snapshot()`：和属性面板、图例同一份抽样，换方法/段数不再重读一遍。
     """
-    import numpy as np
-
+    from minigis.catalog.info import snapshot
     from minigis.core import classify
-    from minigis.core.primitives import nodata_mask
-    from minigis.core.rasterslv import sample
 
     target = path or str(DEMO)
-    meta = detect(target)
-    if band < 1 or band > meta.bands_count:
-        raise HTTPException(422, f"波段 {band} 不存在（这份数据只有 {meta.bands_count} 个）")
-    arr, _factor = sample(target, bidx=(band,))
-    values = arr[0][nodata_mask(arr[0], meta.nodata)]
+    snap = snapshot(target)
+    if band < 1 or band > snap.bands:
+        raise HTTPException(422, f"波段 {band} 不存在（这份数据只有 {snap.bands} 个）")
+    values = snap.valid(band)
     try:
         breaks = classify.breaks(values, method=method, classes=classes)
     except classify.ClassifyError as exc:
@@ -654,6 +690,21 @@ def api_spec(path: str | None = None,
     return {"path": path, "render_helper": helper,
             "config": spec.to_config(), "query": spec.to_query(),
             "legend": _legend(spec, path), "meta": _meta(path)}
+
+
+@app.get("/api/legend")
+def api_legend(path: str | None = None,
+               render_raw: str | None = Query(None, alias="render")) -> dict[str, Any]:
+    """按一份**没保存的** render 算图例内容：表单草稿态的预览走这里。
+
+    前端自己按色带给唯一值分色是错的（要和瓦片同一套规则），所以草稿也回来问一次。
+    像元走 snapshot，问多少次都不重读文件。
+    """
+    path = path or str(DEMO)
+    spec, helper = _spec(path, render_raw)
+    _need_raster(path)
+    return {"path": path, "render_helper": helper,
+            "config": spec.to_config(), "legend": _legend(spec, path)}
 
 
 @app.get("/api/quick")

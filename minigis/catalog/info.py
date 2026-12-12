@@ -12,6 +12,8 @@
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -63,18 +65,108 @@ def _palette_colors(path):
     return colors
 
 
-def _classes(path, meta, arr):
+# ------------------------------------------------------------------ 抽样快照
+# 采样是这份数据里最贵的一步（非 COG 要扫全图）。属性面板、图例、分级断点、
+# 兜底拉伸都要"数据里有哪些值"，以前各采各的：同一次打开面板能采三四遍，
+# 采完就丢。这里留一份，键带 mtime+size，文件被换掉自然失效。
+
+SNAPSHOT_MAX = 8            # 只留最近几份：每份可能是几十 MB 的抽样数组
+
+
+class Snapshot:
+    '''一份降采样像元 + 由它派生的东西（有效值、唯一值、文件色板）。'''
+
+    __slots__ = ('path', 'mtime', 'size', 'meta', 'factor', 'arrays',
+                 '_palette', '_valid')
+
+    def __init__(self, path: Path, mtime: float, size: int, meta, factor: int,
+                 arrays: tuple[np.ndarray, ...]) -> None:
+        self.path = path
+        self.mtime = mtime
+        self.size = size
+        self.meta = meta
+        self.factor = factor
+        self.arrays = arrays
+        self._palette: dict[int, str] | None = None
+        self._valid: dict[int, np.ndarray] = {}
+
+    @property
+    def bands(self) -> int:
+        return int(self.meta.bands_count)
+
+    @property
+    def pixels(self) -> int:
+        return int(sum(item.size for item in self.arrays))
+
+    def plane(self, band: int = 1) -> np.ndarray:
+        if not 1 <= band <= len(self.arrays):
+            raise IndexError(f'波段 {band} 不存在（这份数据只有 {len(self.arrays)} 个）')
+        return self.arrays[band - 1]
+
+    def valid(self, band: int = 1) -> np.ndarray:
+        '''这条波段去掉 nodata 之后的像元（缓存：同一份快照反复问是常态）。'''
+        hit = self._valid.get(band)
+        if hit is None:
+            plane = self.plane(band)
+            hit = plane[nodata_mask(plane, self.meta.nodata)]
+            self._valid[band] = hit
+        return hit
+
+    def counts(self, band: int = 1) -> tuple[np.ndarray, np.ndarray]:
+        '''整数波段 -> (值, 计数)；浮点波段没有类别可言，给空。'''
+        values = self.valid(band)
+        if not values.size or not np.issubdtype(values.dtype, np.integer):
+            return np.empty(0, dtype=values.dtype), np.empty(0, dtype=np.int64)
+        return np.unique(values, return_counts=True)
+
+    def palette(self) -> dict[int, str]:
+        '''文件自带色板（惰性：没色板的文件根本不 open 第二次）。'''
+        if self._palette is None:
+            self._palette = _palette_colors(self.path) if self.meta.palette else {}
+        return self._palette
+
+
+_SNAPSHOTS: OrderedDict[str, Snapshot] = OrderedDict()
+
+
+def snapshot(path) -> Snapshot:
+    '''取这份文件的抽样快照：命中缓存就不再读像元。'''
+    target = Path(path)
+    stat = target.stat()
+    key = str(target)
+    hit = _SNAPSHOTS.get(key)
+    if hit is not None and hit.mtime == stat.st_mtime and hit.size == stat.st_size:
+        _SNAPSHOTS.move_to_end(key)
+        return hit
+
+    meta = detect(target)
+    arr, factor = sample(target)
+    snap = Snapshot(target, stat.st_mtime, stat.st_size, meta, int(factor),
+                    tuple(arr[index] for index in range(arr.shape[0])))
+    _SNAPSHOTS[key] = snap
+    _SNAPSHOTS.move_to_end(key)
+    while len(_SNAPSHOTS) > SNAPSHOT_MAX:
+        _SNAPSHOTS.popitem(last=False)
+    return snap
+
+
+def clear_snapshots() -> None:
+    '''测试与"我刚覆盖了文件"的场景用；正常路径靠 mtime+size 自己失效。'''
+    _SNAPSHOTS.clear()
+
+
+def _classes(snap: Snapshot) -> tuple[ClassBucket, ...]:
     '''离散栅格的取值画像：只对单波段整数且类别不多的数据做，其余返回空。'''
-    if meta.bands_count != 1 or not np.issubdtype(arr.dtype, np.integer):
+    meta = snap.meta
+    if meta.bands_count != 1 or not np.issubdtype(snap.plane(1).dtype, np.integer):
         return ()
-    plane = arr[0]
-    values = plane[nodata_mask(plane, meta.nodata)]
+    values = snap.valid(1)
     if not values.size:
         return ()
     uniques, counts = np.unique(values, return_counts=True)
     if uniques.size > CLASS_MAX:
         return ()
-    colors = _palette_colors(path) if meta.palette else {}
+    colors = snap.palette()
     total = int(values.size)
     return tuple(
         ClassBucket(value=int(value), count=int(count),
@@ -85,16 +177,19 @@ def _classes(path, meta, arr):
 
 
 def raster_info(path) -> RasterInfo:
-    '''栅格属性快照：网格 + 结构 + 每波段抽样统计 + 取值画像。'''
-    target = Path(path)
-    meta = detect(target)
-    arr, factor = sample(target)
+    '''栅格属性快照：网格 + 结构 + 每波段抽样统计 + 取值画像。
+
+    统计从 `snapshot()` 取（采样一次、缓存住），不再每次进来重读像元。
+    '''
+    snap = snapshot(path)
+    target, meta = snap.path, snap.meta
     stat = target.stat()
 
     stats: list[BandStat] = []
-    for index, plane in enumerate(arr, 1):
+    for index in range(1, snap.bands + 1):
+        plane = snap.plane(index)
         total = int(plane.size)
-        values = plane[nodata_mask(plane, meta.nodata)]
+        values = snap.valid(index)
         if not values.size:
             stats.append(BandStat(band=index, total=total))
             continue
@@ -126,10 +221,10 @@ def raster_info(path) -> RasterInfo:
         band_names=tuple(names[:meta.bands_count]),
         bounds=meta.bounds,
         bounds_wgs84=_bounds_wgs84(meta.crs, meta.bounds),
-        sample_factor=int(factor),
-        sample_pixels=int(arr.size),
+        sample_factor=int(snap.factor),
+        sample_pixels=int(snap.pixels),
         stats=tuple(stats),
-        classes=_classes(target, meta, arr),
+        classes=_classes(snap),
     )
 
 
