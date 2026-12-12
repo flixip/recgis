@@ -2,6 +2,8 @@ from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from titiler.core.factory import TilerFactory
 
+from minigis.services.titiler_algo import ALGORITHMS
+
 
 app = FastAPI(title="My Dynamic COG Tiler")
 
@@ -15,7 +17,9 @@ app.add_middleware(
 )
 
 # 工厂自动生成全套瓦片接口：tile、statistics、info、WMTS、TileJSON
-cog = TilerFactory()
+# process_dependency 换成自己的算法注册表：多一个 maskcond（渲染层用它挖 nodata）。
+# 注意 titiler 2.x 没有 supported_algorithm 参数，`?algorithm=` 的可选值就是这份注册表。
+cog = TilerFactory(process_dependency=ALGORITHMS.dependency)
 app.include_router(cog.router, tags=["COG"])
 
 @app.get("/")

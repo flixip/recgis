@@ -272,6 +272,35 @@ class TestProjections:
         assert R.QUERY_KEYS <= set(R.RenderInput.__annotations__)
         assert all(keys <= set(R.RenderInput.__annotations__) for keys in R.MODE_KEYS.values())
 
+    # ---- mask_cond：条件式 nodata（比单个 nodata 值宽）
+    @pytest.mark.parametrize("raw", ["<=0", ">=9999", "=1,2,3"])
+    def test_mask_cond_survives_config_roundtrip(self, raw):
+        spec = R.parse_render({"mode": "continuous", "bidx": [1], "mask_cond": raw})
+        assert spec.base.mask == raw
+        assert spec.to_config()["mask_cond"] == raw
+        assert R.parse_render(spec.to_config()) == spec
+
+    def test_mask_cond_canonicalised(self):
+        spec = R.parse_render({"mode": "unique", "bidx": [1], "use_file_palette": True,
+                               "mask_cond": " = 1, 2 "})
+        assert spec.base.mask == "=1,2"
+
+    def test_mask_cond_becomes_algorithm_param(self):
+        params = dict(R.parse_render({"mode": "classes", "bidx": [1], "breaks": [0, 1, 2],
+                                      "colors": ["#000000", "#ffffff"], "mask_cond": "<=0"})
+                      .to_titiler(source="/x.tif"))
+        assert params["algorithm"] == "maskcond"
+        assert json.loads(params["algorithm_params"]) == {"cond": "<=0"}
+
+    def test_no_mask_cond_no_algorithm(self):
+        params = dict(R.parse_render({"mode": "continuous", "bidx": [1]}).to_titiler(source="/x.tif"))
+        assert "algorithm" not in params
+
+    @pytest.mark.parametrize("raw", ["0", "<=x", "<=1,2"])
+    def test_bad_mask_cond_is_geo_error(self, raw):
+        with pytest.raises(R.GeoError, match="nodata 条件"):
+            R.parse_render({"mode": "continuous", "bidx": [1], "mask_cond": raw})
+
 
 # ------------------------------------------------------------------ 图例与能力
 

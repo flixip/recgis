@@ -15,6 +15,8 @@ import json
 from dataclasses import dataclass
 from typing import Any, ClassVar, Final, Literal, NewType, TypedDict
 
+from minigis.core import nodata
+
 # ============================================================ 基础量
 
 class GeoError(Exception):
@@ -32,6 +34,8 @@ Hex = NewType("Hex", str)
 Span = tuple[float, float]              # (low, high)，线上写成 "low:high"
 
 RampName = str                          # 取值域随 rio-tiler 版本变，别写死 Literal
+# ttserver 里注册的算法名：把 mask_cond 命中的像元挖成透明（见 core/nodata.py）
+MASK_ALGORITHM: Final = nodata.ALGORITHM_NAME
 CATEGORICAL_RAMPS: Final[frozenset[str]] = frozenset({
     "tab20", "tab20b", "tab20c", "set1", "set2", "set3",
     "paired", "accent", "dark2", "pastel1", "pastel2",
@@ -199,9 +203,14 @@ class Stretch:
 
 @dataclass(frozen=True, slots=True)
 class RenderBase:
-    """换哪几个波段、怎么拉伸。形态无关，四态共用；nodata 不在这里（数据属性）。"""
+    """换哪几个波段、怎么拉伸、哪些像元算没数据。形态无关，四态共用。
+
+    `mask` 存的是**规范条件文本**（`<=0` / `=1,2,3`），不是文件声明的 nodata：
+    文件里的 nodata 是数据属性（reader 自己用），这里的条件是渲染时额外要挖掉的一批像元。
+    """
     bands: tuple[BandIndex, ...]
     stretch: Stretch = Stretch()
+    mask: str = ""
 
     def __post_init__(self) -> None:
         Rule.bands(self.bands)
@@ -281,6 +290,8 @@ class Render:
         out: dict[str, Any] = {"mode": self.MODE, "bidx": list(self.base.bands)}
         if self.base.stretch.spans:        # unique 禁拉伸，这里天然不命中
             out["rescale"] = self.base.stretch.text()
+        if self.base.mask:
+            out["mask_cond"] = self.base.mask
         return out
 
     def _query_head(self) -> dict[str, str]:
@@ -289,6 +300,8 @@ class Render:
             out["mode"] = self.MODE
         if self.QUERY_RESCALE and self.base.stretch.spans:
             out["rescale"] = self.base.stretch.text()
+        if self.base.mask:                 # 规范条件文本，原样露给看 spec 的人
+            out["mask_cond"] = self.base.mask
         return out
 
     def _titiler_head(self, source: str, row: dict | None,
@@ -301,6 +314,11 @@ class Render:
                    else [("bidx", str(b)) for b in self.base.bands])
         if row and row.get("nodata") is not None:      # 0 是合法 nodata，别按真值判
             params.append(("nodata", str(row["nodata"])))
+        if self.base.mask:
+            # 条件比单个 nodata 值复杂（区间/列表），交给 ttserver 注册的 maskcond 算法
+            params += [("algorithm", MASK_ALGORITHM),
+                       ("algorithm_params",
+                        json.dumps({"cond": self.base.mask}, separators=(",", ":")))]
         return params
 
     @staticmethod
@@ -462,13 +480,15 @@ class RenderInput(TypedDict, total=False):
     palette: list[str]                          # 仅 query 形状（类比的 colors）
     ticks: list[float]
     use_file_palette: bool                      # unique 专用：颜色取自源文件色表
+    mask_cond: str                              # nodata 条件：'<=0' / '>=9999' / '=1,2,3'
 
 
 MODE_KEYS: Final[dict[Mode, frozenset[str]]] = {
-    "rgb":        frozenset({"mode", "bidx", "rescale"}),
-    "continuous": frozenset({"mode", "bidx", "rescale", "colormap", "ticks"}),
-    "unique":     frozenset({"mode", "bidx", "colors", "labels", "colormap", "use_file_palette"}),
-    "classes":    frozenset({"mode", "bidx", "rescale", "breaks", "colors", "labels"}),
+    "rgb":        frozenset({"mode", "bidx", "rescale", "mask_cond"}),
+    "continuous": frozenset({"mode", "bidx", "rescale", "colormap", "ticks", "mask_cond"}),
+    "unique":     frozenset({"mode", "bidx", "colors", "labels", "colormap",
+                             "use_file_palette", "mask_cond"}),
+    "classes":    frozenset({"mode", "bidx", "rescale", "breaks", "colors", "labels", "mask_cond"}),
 }
 CONFIG_KEYS: Final[frozenset[str]] = frozenset(RenderInput.__annotations__) - {"palette"}
 QUERY_KEYS: Final[frozenset[str]] = frozenset({"mode", "bidx", "rescale", "colormap", "breaks", "palette"})
@@ -560,7 +580,11 @@ def parse_render(raw: Any, *, shape: Literal["config", "query"] = "config",
         data.pop(key, None)
 
     bands = _pos_ints(data.get("bidx") or []) or (BandIndex(1),)
-    base = RenderBase(bands=bands, stretch=Stretch.parse(data.get("rescale")))
+    try:
+        mask = nodata.parse(data.get("mask_cond"))
+    except nodata.CondError as exc:            # 契约层只认 GeoError
+        raise GeoError(f"nodata 条件不合法：{exc}") from None
+    base = RenderBase(bands=bands, stretch=Stretch.parse(data.get("rescale")), mask=mask)
 
     if mode == "rgb":
         return RgbRender(base=base)
@@ -789,3 +813,4 @@ def legend_kind(spec: RenderSpec) -> Literal["ramp", "blocks", "entries"]:
             return "entries"
         case RgbRender():
             raise GeoError("RGB 合成不出分类图例")
+
