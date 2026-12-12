@@ -81,6 +81,13 @@ export const ChevronIcon = ({ size = 12, className }: IconProps) => (
   </svg>
 )
 
+/** 下拉箭头：选择器触发器用（RampPicker 原来手写了个 8×5 小三角，统一到这里） */
+export const ChevronDownIcon = ({ size = 10, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M6 9.5 12 15.5 18 9.5" />
+  </svg>
+)
+
 export const SunIcon = ({ size = 14, className }: IconProps) => (
   <svg {...base(size)} className={className}>
     <circle cx="12" cy="12" r="4" />

@@ -13,7 +13,8 @@
 import { useState } from 'react'
 import { BASEMAPS, baseMapUrl } from '../basemap'
 import {
-  ArrowDownIcon, ArrowUpIcon, ChevronIcon, EyeIcon, EyeOffIcon, LocateIcon, MoreIcon, XIcon,
+  ArrowDownIcon, ArrowUpIcon, ChevronIcon, EyeIcon, EyeOffIcon, LocateIcon, MoreIcon,
+  RasterIcon, VectorIcon, XIcon,
 } from '../icons'
 import type { Layer, ServiceDto } from '../types'
 
@@ -157,7 +158,10 @@ export function LayerPanel(props: Props) {
                             onClick={(event) => { event.stopPropagation(); props.onToggle(layer.id) }}>
                       {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
                     </button>
-                    <i className="mgis-layer-swatch" style={{ background: layer.color }} />
+                    {/* 形状说类型（栅格/矢量），颜色说这一层是谁——两层都是同一套线宽 */}
+                    <span className="mgis-layer-glyph" style={{ color: layer.color }}>
+                      {layer.kind === 'vector' ? <VectorIcon size={13} /> : <RasterIcon size={13} />}
+                    </span>
                     {editing === layer.id ? (
                       <input className="mgis-layer-rename" autoFocus value={draft}
                              onChange={(event) => setDraft(event.target.value)}

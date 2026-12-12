@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ChevronDownIcon } from '../../icons'
 
 /** 色带名 → 色标：由服务端 `/api/ramps` 给，前端不自己维护色带表 */
 export type RampColors = Record<string, string[]>
@@ -41,9 +42,7 @@ export function RampPicker({ id, value, options, colorsOf, onChange }: Props) {
               onClick={() => (open ? close() : setOpen(true))}>
         <span className="mgis-ramp-bar" style={{ background: rampBackground(colorsOf(value)) }} />
         <span className="mgis-ramp-name">{value}</span>
-        <svg className="mgis-ramp-caret" viewBox="0 0 8 5" aria-hidden="true">
-          <path d="M0 0h8L4 5z" fill="currentColor" />
-        </svg>
+        <ChevronDownIcon className="mgis-ramp-caret" size={9} />
       </button>
 
       {open && (
