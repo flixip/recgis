@@ -12,6 +12,7 @@
  * 解释给人看"，和波段/色带/nodata 一起还原、一起应用。一次「应用」= 一次 PATCH。
  */
 import { useState } from 'react'
+import { api } from '../../api'
 import type {
   BandStatDto, ClassBucketDto, LegendConfigDto, LegendDto, RenderMode, SpecDto,
 } from '../../types'
@@ -21,14 +22,33 @@ const MODE_LABEL: Record<RenderMode, string> = {
   rgb: 'RGB', continuous: '连续', unique: '唯一值', classes: '分级',
 }
 
-/** 连续色带：只做补全提示，真正的合法域由 rio-tiler 决定（写对了就能用） */
+/** 连续色带：rio-tiler 的色带名，选错了服务端会 422（前端只做下拉，不解析颜色） */
 const RAMPS = [
-  'gray', 'viridis', 'magma', 'inferno', 'plasma', 'cividis', 'terrain', 'rdbu', 'spectral',
-  'greens', 'blues', 'reds', 'ylgnbu', 'ylorrd', 'turbo', 'jet',
+  'gray', 'viridis', 'magma', 'inferno', 'plasma', 'cividis', 'terrain', 'turbo', 'jet',
+  'rdbu', 'rdylbu', 'rdylgn', 'spectral', 'greens', 'blues', 'reds', 'ylgnbu', 'ylorrd',
+  'brbg', 'piyg', 'puor',
 ]
-const CATEGORICAL = ['tab20', 'tab20b', 'tab20c', 'set1', 'set2', 'set3', 'paired', 'dark2']
+/** 分类型色带：条目多时一眼分得开的那种；tab 系列颜色最多 */
+const CATEGORICAL = [
+  'tab20', 'tab20b', 'tab20c', 'tab10', 'set1', 'set2', 'set3',
+  'paired', 'accent', 'dark2', 'pastel1', 'pastel2',
+]
+
+/** 分级方法：和 minigis/core/classify.py 的 METHODS 一一对应，改一处必须改另一处 */
+const CLASS_METHODS: { id: 'jenks' | 'equal' | 'quantile'; label: string }[] = [
+  { id: 'jenks', label: '自然间断' },
+  { id: 'equal', label: '等间距' },
+  { id: 'quantile', label: '分位数' },
+]
+const CLASS_COUNTS = [3, 4, 5, 6, 7, 8, 9]
 
 const DEFAULT_COLORS = ['#f7fcf5', '#c7e9c0', '#74c476', '#238b45', '#00441b']
+
+/** 分级配色：从浅到深的一条，够 9 段用；用户还能逐段改 */
+const CLASS_PALETTE = [
+  '#fde0b2', '#fdc27a', '#fd9d4e', '#f27434', '#e34a33', '#c62f2f',
+  '#a11f2c', '#7b1426', '#4f0b1e',
+]
 
 type Config = Record<string, unknown>
 
@@ -62,9 +82,25 @@ function defaultConfig(mode: RenderMode, meta: SpecDto['meta'],
       ? { mode, bidx: [1], use_file_palette: true }
       : { mode, bidx: [1], colormap: 'tab20' }
   }
-  const breaks = Array.from({ length: 6 }, (_, index) =>
+  const values = Array.from({ length: 6 }, (_, index) =>
     Number((low + ((high - low) * index) / 5).toPrecision(4)))
-  return { mode, bidx: [1], breaks, colors: DEFAULT_COLORS.slice() }
+  return {
+    mode, bidx: [1], breaks: values,
+    labels: breakLabels(values).map((item) => item.label),
+    colors: classColors(values.length - 1),
+  }
+}
+
+const classColors = (count: number): string[] =>
+  Array.from({ length: count }, (_, index) => CLASS_PALETTE[index % CLASS_PALETTE.length])
+
+/** 断点 -> 「a–b」标签：图例上写的就是这个，别让服务端和前端各格式化一次 */
+function breakLabels(breaks: number[]): { low: number; high: number; label: string }[] {
+  return breaks.slice(0, -1).map((low, index) => ({
+    low,
+    high: breaks[index + 1],
+    label: `${fmt(low)}–${fmt(breaks[index + 1])}`,
+  }))
 }
 
 /** 渲染形态 → 图例形态：RGB 合成没有图例，其余四种形态各有各的画法 */
@@ -124,6 +160,8 @@ interface Props {
   meta: SpecDto['meta']
   stats: BandStatDto[] | null
   classes: ClassBucketDto[]
+  /** 真源路径：分级要回服务端从像元上算断点 */
+  path: string | null
   /** 服务端按当前渲染算出来的图例内容（颜色来源；切形态后可能落后一步，只当兜底） */
   savedLegend: LegendDto
   /** 图例预览在没有配置标题时用它当标题，跟图上那块真图例一致 */
@@ -134,10 +172,40 @@ interface Props {
 }
 
 export function RenderEditor(props: Props) {
-  const { config, legend, meta, stats, classes, savedLegend, serviceName, saving, error } = props
+  const { config, legend, meta, stats, classes, path, savedLegend, serviceName, saving, error } = props
   const [draft, setDraft] = useState<Config>(config)
   const [legendDraft, setLegendDraft] = useState<LegendConfigDto>(legend)
   const [mode, setMode] = useState<RenderMode>((config.mode as RenderMode) ?? 'continuous')
+  const [classMethod, setClassMethod] = useState<(typeof CLASS_METHODS)[number]['id']>('jenks')
+  const [classCount, setClassCount] = useState(() => {
+    const saved = (config.breaks as number[] | undefined)?.length
+    return saved ? Math.min(9, Math.max(3, saved - 1)) : 5
+  })
+  const [classBusy, setClassBusy] = useState(false)
+  const [classError, setClassError] = useState<string | null>(null)
+
+  /**
+   * 断点回服务端算：等间距/分位数/自然间断三种口径都落在像元上，
+   * 前端只拿 p2/p50/p98 插值的话，"自然间断"就是假的。
+   */
+  const applyClassify = async (method: string, count: number, targetBand = 1) => {
+    if (!path) return
+    setClassBusy(true)
+    setClassError(null)
+    try {
+      const result = await api.classify(path, targetBand, method, count)
+      setDraft((previous) => ({
+        ...previous, mode: 'classes', bidx: [targetBand],
+        breaks: result.breaks,
+        labels: breakLabels(result.breaks).map((item) => item.label),
+        colors: classColors(result.breaks.length - 1),
+      }))
+    } catch (failure) {
+      setClassError((failure as Error).message)
+    } finally {
+      setClassBusy(false)
+    }
+  }
 
   /** 还原 = 丢掉表单上的改动，回到服务当前存着的那一份（渲染和图例一起回到） */
   const revert = () => {
@@ -155,10 +223,23 @@ export function RenderEditor(props: Props) {
   const patch = (next: Config) => setDraft(next)
   const set = (key: string, value: unknown) => patch({ ...draft, [key]: value })
 
-  /** 切 mode = 整份替换：旧键一个都不带过来，只有 nodata 列表是例外 */
+  /** 切 mode = 整份替换：旧键一个都不带过来，只有 nodata 列表是例外。
+   *  切到分级时顺手按当前方法/段数回服务端算一遍断点（默认的自然间断）。 */
   const switchMode = (next: RenderMode) => {
     setMode(next)
     patch({ ...defaultConfig(next, meta, stats, meta.palette), mask_cond: mask })
+    if (next === 'classes') void applyClassify(classMethod, classCount, band)
+  }
+
+  /** 分级：换方法、换段数、换波段都重算断点；手改分段值不受影响 */
+  const pickClassMethod = (next: (typeof CLASS_METHODS)[number]['id']) => {
+    setClassMethod(next)
+    void applyClassify(next, classCount, band)
+  }
+
+  const pickClassCount = (next: number) => {
+    setClassCount(next)
+    void applyClassify(classMethod, next, band)
   }
 
   const bandOptions = Array.from({ length: bands }, (_, index) => index + 1)
@@ -223,7 +304,11 @@ export function RenderEditor(props: Props) {
           <div className="mgis-render-row">
             <label htmlFor="mgis-band">波段</label>
             <select id="mgis-band" value={band}
-                    onChange={(event) => set('bidx', [Number(event.target.value)])}>
+                    onChange={(event) => {
+                      const next = Number(event.target.value)
+                      set('bidx', [next])
+                      if (mode === 'classes') void applyClassify(classMethod, classCount, next)
+                    }}>
               {bandOptions.map((value) => <option key={value} value={value}>{value}</option>)}
             </select>
           </div>
@@ -233,11 +318,10 @@ export function RenderEditor(props: Props) {
           <>
             <div className="mgis-render-row">
               <label htmlFor="mgis-ramp">色带</label>
-              <input id="mgis-ramp" list="mgis-ramps" value={String(draft.colormap ?? 'gray')}
-                     onChange={(event) => set('colormap', event.target.value)} />
-              <datalist id="mgis-ramps">
-                {RAMPS.map((item) => <option key={item} value={item} />)}
-              </datalist>
+              <select id="mgis-ramp" value={String(draft.colormap ?? 'gray')}
+                      onChange={(event) => set('colormap', event.target.value)}>
+                {RAMPS.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
             </div>
             <div className="mgis-render-row">
               <label>拉伸</label>
@@ -298,12 +382,10 @@ export function RenderEditor(props: Props) {
             {!draft.use_file_palette && Boolean(draft.colormap) && (
               <div className="mgis-render-row">
                 <label htmlFor="mgis-cat">色带</label>
-                <input id="mgis-cat" list="mgis-categorical"
-                       value={String(draft.colormap ?? 'tab20')}
-                       onChange={(event) => set('colormap', event.target.value)} />
-                <datalist id="mgis-categorical">
-                  {CATEGORICAL.map((item) => <option key={item} value={item} />)}
-                </datalist>
+                <select id="mgis-cat" value={String(draft.colormap ?? 'tab20')}
+                        onChange={(event) => set('colormap', event.target.value)}>
+                  {CATEGORICAL.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
               </div>
             )}
 
@@ -328,6 +410,24 @@ export function RenderEditor(props: Props) {
 
         {mode === 'classes' && (
           <>
+            <div className="mgis-render-row">
+              <label htmlFor="mgis-class-method">方法</label>
+              <select id="mgis-class-method" value={classMethod} disabled={classBusy}
+                      onChange={(event) =>
+                        pickClassMethod(event.target.value as typeof classMethod)}>
+                {CLASS_METHODS.map((item) => (
+                  <option key={item.id} value={item.id}>{item.label}</option>
+                ))}
+              </select>
+              <span className="mgis-render-sep" />
+              <label htmlFor="mgis-class-count" className="mgis-render-tight">段数</label>
+              <select id="mgis-class-count" value={classCount} disabled={classBusy}
+                      onChange={(event) => pickClassCount(Number(event.target.value))}>
+                {CLASS_COUNTS.map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+              {classBusy && <span className="mgis-render-hint">算断点…</span>}
+            </div>
+
             <div className="mgis-render-row mgis-render-row--top">
               <label>分段值</label>
               <textarea rows={2} value={breaks.join(', ')}
@@ -383,6 +483,7 @@ export function RenderEditor(props: Props) {
         文件里声明的 nodata 照旧起作用；这里补的是"值合法但其实是空"的那批（比如 0 被画成白色）。
       </div>
 
+      {classError && <div className="mgis-render-error">{classError}</div>}
       {error && <div className="mgis-render-error">{error}</div>}
 
       <div className="mgis-render-foot">

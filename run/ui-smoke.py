@@ -373,7 +373,9 @@ def main() -> int:
         page.get_by_role("radio", name="连续").click()
         page.wait_for_timeout(200)
         check("切形态后出现色带与拉伸", page.locator("#mgis-ramp").count() == 1)
-        page.locator("#mgis-ramp").fill("viridis")
+        ramps = page.locator("#mgis-ramp option").count()
+        check("色带是真下拉且候选列全（≥20）", ramps >= 20, str(ramps))
+        page.locator("#mgis-ramp").select_option("viridis")
         page.get_by_role("button", name="用统计").click()
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-02-continuous.png"))
@@ -388,6 +390,32 @@ def main() -> int:
                   (img) => img.src.includes('rev=2'))"""))
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-03-applied.png"))
+
+        # 8b-0. 分级：断点回服务端按像元算，方法可换（自然间断 / 等间距 / 分位数）
+        page.get_by_role("radio", name="分级").click()
+        page.wait_for_timeout(1200)
+        check("分级有方法 + 段数两个下拉",
+              page.locator("#mgis-class-method").count() == 1
+              and page.locator("#mgis-class-count").count() == 1)
+        method_options = page.locator("#mgis-class-method option").all_inner_texts()
+        check("分级方法三种都给出来", len(method_options) == 3, str(method_options))
+        breaks_box = page.locator(".mgis-render-row textarea").first
+        jenks = breaks_box.input_value()
+        check("切到分级先按自然间断算了一组断点", bool(jenks), jenks)
+        page.locator("#mgis-class-method").select_option("equal")
+        page.wait_for_timeout(1200)
+        equal = breaks_box.input_value()
+        check("换方法断点真的重算", bool(equal) and equal != jenks, f"{jenks} -> {equal}")
+        page.locator("#mgis-class-count").select_option("4")
+        page.wait_for_timeout(1200)
+        segments = page.locator(".mgis-class-color").count()
+        check("段数改成 4 段，色块跟着是 4 个", segments == 4, str(segments))
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "render-06-classes.png"))
+        # 换回连续：后面的 nodata / 报错用例仍测连续那一套
+        page.get_by_role("radio", name="连续").click()
+        page.wait_for_timeout(250)
+        page.locator("#mgis-ramp").select_option("viridis")
 
         # 8b. nodata 值：值合法但其实是空的像元（比如 0 被画成白色），写值列表让服务挖掉
         page.locator("#mgis-mask").fill("=1")
@@ -478,7 +506,7 @@ def main() -> int:
         page.screenshot(path=str(SHOTS / "legend-01-config.png"))
 
         # 9. 校验交给服务端：非法参数原文贴在表单下，rev 不动
-        page.locator("#mgis-ramp").fill("viridis")
+        page.locator("#mgis-ramp").select_option("viridis")
         page.locator(".mgis-render-num").first.fill("不是数字")
         page.get_by_role("button", name="应用").click()
         page.wait_for_timeout(1200)

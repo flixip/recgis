@@ -4,8 +4,8 @@
  * 注入方式：`window.__MGIS_BASE__ = 'http://127.0.0.1:端口'`，或构建期 VITE_MGIS_BASE。
  */
 import type {
-  BrowseDto, CogStateDto, ConversionDto, Counts, DeletionDto, LegendConfigDto, RasterInfoDto,
-  ServiceDto, SpecDto, TableDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
+  BrowseDto, ClassifyDto, CogStateDto, ConversionDto, Counts, DeletionDto, LegendConfigDto,
+  RasterInfoDto, ServiceDto, SpecDto, TableDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
 } from './types'
 
 const BASE: string =
@@ -72,6 +72,11 @@ export const api = {
     request<{ bounds: [[number, number], [number, number]] }>(
       `/api/bounds?path=${encodeURIComponent(path)}`,
     ),
+
+  /** 分级断点：等间距 / 分位数 / 自然间断，从抽样像元上算，不在前端插值 */
+  classify: (path: string, band: number, method: string, classes: number) =>
+    request<ClassifyDto>(`/api/classify?path=${encodeURIComponent(path)}`
+      + `&band=${band}&method=${encodeURIComponent(method)}&classes=${classes}`),
 
   /** 瓦片模板：Leaflet 自己填 {z}/{x}/{y}，服务 id + rev 决定地址 */
   tileUrl: (serviceId: string, rev: number) =>

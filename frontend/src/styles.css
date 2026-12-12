@@ -821,6 +821,9 @@ body {
 }
 .mgis-render-num { width: 84px; }
 .mgis-render-sep { color: var(--mgis-text-faint); }
+.mgis-render-row select { min-width: 96px; }
+/* 分级那一行塞两个下拉：第二个标签（段数）别占满 76px */
+.mgis-render-row > label.mgis-render-tight { width: auto; padding-top: 0; }
 .mgis-render-triple { display: flex; gap: 4px; }
 .mgis-render-choice { display: flex; gap: 10px; flex-wrap: wrap; }
 .mgis-render-row input[type=checkbox] { accent-color: var(--mgis-accent); margin: 5px 0 0; }

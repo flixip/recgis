@@ -105,6 +105,16 @@ export interface SpecDto {
 /** 渲染形态：与 minigis/core/render.py 的 MODES 一一对应，改一处必须改另一处。 */
 export type RenderMode = 'rgb' | 'continuous' | 'unique' | 'classes'
 
+/** 分级断点：服务端从抽样像元算出来的，k+1 个严格递增的值。 */
+export interface ClassifyDto {
+  path: string
+  band: number
+  method: 'jenks' | 'equal' | 'quantile'
+  classes: number
+  breaks: number[]
+  sampled: number
+}
+
 /** 图例配置：服务自己的展示参数，和渲染参数分家（改它不升 rev、不重画瓦片）。
  *
  * 字段照 VRMS 的白名单：地图级的 visible/title/position + 条目级的

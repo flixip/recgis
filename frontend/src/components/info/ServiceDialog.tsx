@@ -205,6 +205,7 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
                 meta={spec.meta}
                 stats={raster?.stats ?? null}
                 classes={raster?.classes ?? []}
+                path={service.path}
                 savedLegend={spec.legend}
                 serviceName={service.name}
                 saving={saving}
