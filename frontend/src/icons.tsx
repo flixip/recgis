@@ -75,6 +75,12 @@ export const PlusIcon = ({ size = 14, className }: IconProps) => (
   </svg>
 )
 
+export const MinusIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M5 12h14" />
+  </svg>
+)
+
 export const ChevronIcon = ({ size = 12, className }: IconProps) => (
   <svg {...base(size)} className={className}>
     <path d="M9 5.5 15.5 12 9 18.5" />

@@ -17,13 +17,10 @@ import {
   RasterIcon, VectorIcon, XIcon,
 } from '../icons'
 import type { Layer, ServiceDto } from '../types'
-import type { Corner } from '../prefs'
 
 interface Props {
   layers: Layer[]                       // 底 → 顶
   activeId: string | null
-  /** 摆在哪个角（界面偏好里定），默认右上 */
-  corner: Corner
   /** 当前底图的 id，null = 不要底图 */
   baseId: string | null
   onBase: (id: string | null) => void
@@ -74,7 +71,7 @@ export function LayerPanel(props: Props) {
   }
 
   return (
-    <section className={`mgis-layer-panel mgis-layer-panel--${props.corner}`} aria-label="图层管理器">
+    <section className="mgis-layer-panel" aria-label="图层管理器">
       <header className="mgis-layer-head">
         <button className="mgis-icon-btn mgis-caret" title={collapsed ? '展开' : '收起'}
                 aria-expanded={!collapsed}

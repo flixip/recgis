@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { BASEMAPS, DEFAULT_BASEMAP_ID } from './basemap'
 import { MapCanvas } from './components/MapCanvas'
+import { CornerStack } from './components/CornerStack'
+import { ZoomPad } from './components/ZoomPad'
 import { FolderPicker } from './components/FolderPicker'
 import { LayerPanel } from './components/LayerPanel'
 import { LegendStack } from './components/LegendStack'
@@ -61,6 +63,8 @@ export function App() {
   /** 控件摆哪：dock 横竖、图层管理器与缩放按钮在哪个角。落 localStorage */
   const [prefs, setPrefs] = useState<Prefs>(initialPrefs)
   const [prefsOpen, setPrefsOpen] = useState(false)
+  /** 自己画的缩放按钮要摸到地图实例（Leaflet 的 zoomControl 关掉了） */
+  const zoomApi = useRef<{ in: () => void; out: () => void } | null>(null)
 
   const updatePrefs = (patch: Partial<Prefs>) => setPrefs((current) => {
     const merged = { ...current, ...patch }
@@ -419,27 +423,45 @@ export function App() {
         )}
 
         <MapCanvas layers={layers} fit={fit} base={base}
-                   zoom={prefs.zoom} zoomVisible={prefs.zoomVisible} />
+                   onMap={(map) => {
+                     zoomApi.current = map
+                       ? { in: () => map.zoomIn(), out: () => map.zoomOut() }
+                       : null
+                   }} />
 
-        {prefs.layersVisible && (
-          <LayerPanel
-            layers={layers}
-            corner={prefs.layers}
-            activeId={activeId}
-            baseId={baseId}
-            onBase={setBaseId}
-            onActive={setActiveId}
-            onToggle={onToggle}
-            onOpacity={onOpacity}
-            onMove={onMove}
-            onReorder={onReorder}
-            onRename={onRename}
-            onLocate={onLocate}
-            onOpen={setServiceOpen}
-            onRemove={onRemoveLayer}
-            onClear={() => { setLayers([]); setActiveId(null) }}
-          />
-        )}
+        {/* 四角一列一个队列：先入队的贴角，谁被关掉后面的自动补位 */}
+        <CornerStack items={[
+          ...(prefs.zoomVisible ? [{
+            id: 'zoom',
+            corner: prefs.zoom,
+            node: <ZoomPad onZoom={(delta) => {
+              if (delta > 0) zoomApi.current?.in()
+              else zoomApi.current?.out()
+            }} />,
+          }] : []),
+          ...(prefs.layersVisible ? [{
+            id: 'layers',
+            corner: prefs.layers,
+            node: (
+              <LayerPanel
+                layers={layers}
+                activeId={activeId}
+                baseId={baseId}
+                onBase={setBaseId}
+                onActive={setActiveId}
+                onToggle={onToggle}
+                onOpacity={onOpacity}
+                onMove={onMove}
+                onReorder={onReorder}
+                onRename={onRename}
+                onLocate={onLocate}
+                onOpen={setServiceOpen}
+                onRemove={onRemoveLayer}
+                onClear={() => { setLayers([]); setActiveId(null) }}
+              />
+            ),
+          }] : []),
+        ]} />
 
         <LegendStack layers={layers} />
 

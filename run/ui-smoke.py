@@ -204,18 +204,37 @@ def main() -> int:
         prefs_modal = page.locator(".mgis-modal")
         prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="左上").click()
         page.wait_for_timeout(300)
-        check("图层管理器搬到左上", page.locator(".mgis-layer-panel--tl").count() == 1)
+        check("图层管理器搬到左上", page.locator(".mgis-corner--tl .mgis-layer-panel").count() == 1)
         prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="右下").click()
         page.wait_for_timeout(300)
-        zoom_corner = page.evaluate(
+        check("缩放按钮搬到右下", page.locator(".mgis-corner--br .mgis-zoom").count() == 1)
+
+        # 两样都摆到左上：角上是一列队列，先入队的贴角、后面的跟在后面
+        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="左上").click()
+        page.wait_for_timeout(350)
+        tops = page.evaluate(
             """() => {
-                 const box = document.querySelector('.leaflet-control-zoom');
-                 const host = box && box.parentElement;
-                 return host ? host.className : 'none';
+                 const z = document.querySelector('.mgis-corner--tl .mgis-zoom');
+                 const l = document.querySelector('.mgis-corner--tl .mgis-layer-panel');
+                 if (!z || !l) return null;
+                 return [Math.round(z.getBoundingClientRect().top),
+                         Math.round(l.getBoundingClientRect().top)];
                }"""
         )
-        check("缩放按钮搬到右下", "leaflet-bottom" in zoom_corner and "leaflet-right" in zoom_corner,
-              zoom_corner)
+        check("同角排队：缩放贴角，图层管理器跟在后面",
+              tops is not None and tops[1] - tops[0] >= 30, str(tops))
+        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
+        page.wait_for_timeout(350)
+        moved = page.evaluate(
+            """() => {
+                 const l = document.querySelector('.mgis-corner--tl .mgis-layer-panel');
+                 return l ? Math.round(l.getBoundingClientRect().top) : -1;
+               }"""
+        )
+        check("缩放出队后图层管理器补到角上", tops is not None and moved == tops[0],
+              f"{moved} vs {tops[0] if tops else '?'}")
+        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
+        page.wait_for_timeout(300)
 
         # 每行前面一个开关：关掉整块就不画，角位跟着变灰
         prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("switch").click()
@@ -225,19 +244,19 @@ def main() -> int:
               prefs_modal.locator(".mgis-pref-row").nth(0).locator(".mgis-choice.is-off").count() == 1)
         prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
         page.wait_for_timeout(300)
-        check("关掉缩放按钮就没有 +/−", page.locator(".leaflet-control-zoom").count() == 0)
+        check("关掉缩放按钮就没有 +/−", page.locator(".mgis-zoom").count() == 0)
         prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("switch").click()
         prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
         page.wait_for_timeout(300)
         check("再打开又回来了", page.locator(".mgis-layer-panel").count() == 1
-              and page.locator(".leaflet-control-zoom").count() == 1)
+              and page.locator(".mgis-zoom").count() == 1)
 
         # 收回默认，后面的断言按右上/左上来的
         prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="右上").click()
         prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="左上").click()
         page.wait_for_timeout(300)
         check("偏好改完立刻生效", page.locator(".mgis-dock--h-bottom").count() == 1
-              and page.locator(".mgis-layer-panel--tr").count() == 1)
+              and page.locator(".mgis-corner--tr .mgis-layer-panel").count() == 1)
 
         # 开关是"整体隐藏"：关掉地图上连方块都不留
         head = prefs_modal.locator(".mgis-pref-block .mgis-pref-head")

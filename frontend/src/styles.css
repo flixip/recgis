@@ -631,18 +631,45 @@ body {
 .mgis-app ::-webkit-scrollbar-track { background: transparent; }
 
 /* ---------------------------------------------------------------- 图层管理器 */
+/* 四角队列：每角一列 flex，不是各自 absolute。
+   absolute 各自写死 top/bottom，一样东西被关掉，底下那件不知道自己该往前挪，
+   角上就留个洞；排成一列就自动补位。上角从顶往下排，下角从底往上排（column-reverse）。 */
+.mgis-corners { position: absolute; inset: 0; z-index: 1020; pointer-events: none; }
+.mgis-corner {
+  position: absolute; display: flex; gap: 8px;
+  top: 10px; bottom: 10px; justify-content: flex-start;
+}
+.mgis-corner > * { pointer-events: auto; min-height: 0; }
+/* 上角从顶往下排，下角从底往上排（column-reverse 的起点在底部，第一项就贴底了） */
+.mgis-corner--tl { left: 10px; flex-direction: column; align-items: flex-start; }
+.mgis-corner--tr { right: 10px; flex-direction: column; align-items: flex-end; }
+.mgis-corner--bl { left: 10px; flex-direction: column-reverse; align-items: flex-start; }
+.mgis-corner--br { right: 10px; flex-direction: column-reverse; align-items: flex-end; }
+.mgis-corner-cell { display: flex; min-height: 0; }
+
+/* 缩放：自己画的 +/−，样子照 Leaflet 那个，但是普通组件，能进队列 */
+.mgis-zoom {
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius); box-shadow: 0 6px 18px rgba(18, 28, 40, .18);
+}
+.mgis-zoom button {
+  display: flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px; padding: 0; border: 0; background: none;
+  color: var(--mgis-text-mid); cursor: pointer;
+}
+.mgis-zoom button + button { border-top: 1px solid var(--mgis-line-soft); }
+.mgis-zoom button:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+
 .mgis-layer-panel {
-  position: absolute; z-index: 1020; width: 286px;
-  max-height: calc(100% - 20px); display: flex; flex-direction: column;
+  position: relative; width: 286px;
+  /* 不写 100%：父级是 auto 高度的 flex 列，百分比取不到，直接按视口留出上下边距 */
+  max-height: calc(100vh - 36px);
+  display: flex; flex-direction: column;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
   border-radius: var(--mgis-radius); box-shadow: 0 6px 20px rgba(18, 28, 40, .12);
   overflow: hidden;
 }
-/* 四角由「界面偏好」定，默认右上 */
-.mgis-layer-panel--tl { top: 10px; left: 10px; }
-.mgis-layer-panel--tr { top: 10px; right: 10px; }
-.mgis-layer-panel--bl { bottom: 10px; left: 10px; }
-.mgis-layer-panel--br { bottom: 10px; right: 10px; }
 
 .mgis-layer-head {
   display: flex; align-items: center; gap: 6px; flex: none;
