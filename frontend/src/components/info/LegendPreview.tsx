@@ -31,17 +31,35 @@ const truncate = (ctx: CanvasRenderingContext2D, text: string, max: number): str
   return `${out}…`
 }
 
+/** 数字怎么写成图例上的字：和 RenderEditor 的 fmt 同一套 */
+const num = (value: number): string => {
+  const text = Math.abs(value) >= 1000 ? value.toFixed(1) : value.toPrecision(4)
+  return String(Number(text))
+}
+
 /** 条目：唯一值走 entries，分级走 colors+labels；色带和 RGB 没有条目 */
 function itemsOf(legend: LegendDto): { color: string; label: string }[] {
   if (legend.kind === 'blocks') {
     const colors = legend.colors?.length ? legend.colors : RAMP_FALLBACK
-    return colors.map((color, index) => ({
-      color,
-      label: String((legend.labels ?? [])[index] ?? `第 ${index + 1} 档`),
-    }))
+    const labels = Array.isArray(legend.labels) ? legend.labels : []
+    const breaks = legend.breaks ?? []
+    return colors.map((color, index) => {
+      const alias = String(labels[index] ?? '')
+      const low = breaks[index]
+      const high = breaks[index + 1]
+      return {
+        color,
+        label: alias || (low !== undefined && high !== undefined
+          ? `${num(low)}–${num(high)}`
+          : `第 ${index + 1} 档`),
+      }
+    })
   }
   if (legend.kind === 'entries') {
-    return (legend.entries ?? []).map((entry) => ({ color: entry.color, label: String(entry.value) }))
+    return (legend.entries ?? []).map((entry) => ({
+      color: entry.color,
+      label: entry.label || String(entry.value),
+    }))
   }
   return []
 }

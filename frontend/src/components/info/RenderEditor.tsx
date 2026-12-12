@@ -128,22 +128,26 @@ function previewOf(draft: Config, mode: RenderMode, classes: ClassBucketDto[],
   if (mode === 'classes') {
     const breaks = (draft.breaks as number[] | undefined) ?? []
     const colors = (draft.colors as string[] | undefined) ?? []
+    const aliases = Array.isArray(draft.labels) ? (draft.labels as string[]) : []
     return {
       kind: 'blocks',
       colors,
+      // 用户起的别名优先；没起名就写区间（图例上看到的是同一句话）
       labels: colors.map((_, index) =>
-        breaks[index] !== undefined && breaks[index + 1] !== undefined
+        String(aliases[index] ?? (breaks[index] !== undefined && breaks[index + 1] !== undefined
           ? `${fmt(breaks[index])}–${fmt(breaks[index + 1])}`
-          : `第 ${index + 1} 档`),
+          : `第 ${index + 1} 档`))),
     }
   }
 
   const custom = draft.colors
   if (custom && !Array.isArray(custom) && typeof custom === 'object') {
+    const aliases = (!Array.isArray(draft.labels) && draft.labels && typeof draft.labels === 'object'
+      ? draft.labels : {}) as Record<string, string>
     return {
       kind: 'entries',
       entries: Object.entries(custom as Record<string, string>)
-        .map(([value, color]) => ({ value: Number(value), color })),
+        .map(([value, color]) => ({ value: Number(value), color, label: aliases[value] ?? '' })),
     }
   }
   if (draft.use_file_palette && saved.kind === 'entries') return saved
@@ -315,8 +319,23 @@ export function RenderEditor(props: Props) {
 
   const breaks = (draft.breaks as number[] | undefined) ?? []
   const colors = (draft.colors as string[] | undefined) ?? []
+  /** 分级段名：与 colors 平行的数组；唯一值那边 labels 是 {值: 别名} 的字典 */
+  const labels = Array.isArray(draft.labels) ? (draft.labels as string[]) : []
+  const aliases = (!Array.isArray(draft.labels) && draft.labels && typeof draft.labels === 'object'
+    ? draft.labels : {}) as Record<string, string>
 
-  /** 段数变了：用色带的话按新段数重新取色，否则默认暖色阶补/减一格 */
+  /** 这一段默认写什么：用户清了输入框就回落到区间，而不是留白 */
+  const rangeText = (index: number): string =>
+    breaks[index] !== undefined && breaks[index + 1] !== undefined
+      ? `${fmt(breaks[index])}–${fmt(breaks[index + 1])}`
+      : `第 ${index + 1} 段`
+
+  /** 图例条目（值 + 颜色）：填别名时要有"有哪些值"可填，颜色不用改 */
+  const liveLegend = expectedLegend ?? previewOf(draft, mode, classes, savedLegend, ramps)
+  const valueEntries = (liveLegend.kind === 'entries' ? liveLegend.entries ?? [] : []).slice(0, 32)
+
+  /** 段数变了：用色带的话按新段数重新取色，否则默认暖色阶补/减一格。
+   *  段结构一变，旧别名就不对应了，段名回到区间（想再起名就在颜色行里改）。 */
   const splitLast = () => {
     if (breaks.length < 2) return
     const low = breaks[breaks.length - 2]
@@ -327,6 +346,7 @@ export function RenderEditor(props: Props) {
       ...draft,
       breaks: nextBreaks,
       colors: classColors(nextBreaks.length - 1),
+      labels: breakLabels(nextBreaks).map((item) => item.label),
     })
     if (classRamp) void repaintWithRamp(nextBreaks.length - 1)
   }
@@ -334,7 +354,12 @@ export function RenderEditor(props: Props) {
   const dropLast = () => {
     if (breaks.length <= 2) return
     const nextBreaks = breaks.slice(0, -1)
-    patch({ ...draft, breaks: nextBreaks, colors: classColors(nextBreaks.length - 1) })
+    patch({
+      ...draft,
+      breaks: nextBreaks,
+      colors: classColors(nextBreaks.length - 1),
+      labels: breakLabels(nextBreaks).map((item) => item.label),
+    })
     if (classRamp) void repaintWithRamp(nextBreaks.length - 1)
   }
 
@@ -401,7 +426,10 @@ export function RenderEditor(props: Props) {
             <select id="mgis-band" value={band}
                     onChange={(event) => {
                       const next = Number(event.target.value)
-                      set('bidx', [next])
+                      // 换波段 = 另一套值，旧的别名键不再对应，整张丢掉
+                      patch(mode === 'unique'
+                        ? { ...draft, bidx: [next], labels: {} }
+                        : { ...draft, bidx: [next] })
                       if (mode === 'classes') void applyClassify(classMethod, classCount, next)
                     }}>
               {bandOptions.map((value) => <option key={value} value={value}>{value}</option>)}
@@ -482,22 +510,42 @@ export function RenderEditor(props: Props) {
               </div>
             )}
 
-            {!draft.use_file_palette && !draft.colormap && (
-              <div className="mgis-render-row mgis-render-row--top">
-                <label>逐值</label>
-                <div className="mgis-unique-list">
-                  {Object.entries((draft.colors as Record<string, string>) ?? {}).map(([value, color]) => (
-                    <label className="mgis-unique-item" key={value}>
-                      <input type="color" value={color}
-                             onChange={(event) => set('colors', {
-                               ...(draft.colors as Record<string, string>), [value]: event.target.value,
-                             })} />
-                      <span>{value}</span>
-                    </label>
-                  ))}
-                </div>
+            {/* 一张表管三件事：色块 / 值 / 名字。逐值指定时色块可点，另两种上色
+                色块只读——颜色来源归上面那三个选项，别名与来源无关。空名字 = 写值。 */}
+            <div className="mgis-render-row mgis-render-row--top">
+              <label>值 / 标签</label>
+              <div className="mgis-unique-labels">
+                {valueEntries.length ? valueEntries.map((entry) => {
+                  const custom = !draft.use_file_palette && !draft.colormap
+                  const picked = (draft.colors as Record<string, string> | undefined)?.[String(entry.value)]
+                  return (
+                    <div className="mgis-unique-label" key={entry.value}
+                         title={`值 ${entry.value} 在图例上显示的名字`}>
+                      {custom ? (
+                        <input type="color" value={picked ?? entry.color}
+                               onChange={(event) => set('colors', {
+                                 ...(draft.colors as Record<string, string>), [String(entry.value)]: event.target.value,
+                               })} />
+                      ) : (
+                        <i style={{ background: entry.color }} />
+                      )}
+                      <span>{entry.value}</span>
+                      <input className="mgis-unique-alias" value={aliases[String(entry.value)] ?? ''}
+                             placeholder="别名（可选）"
+                             onChange={(event) => {
+                               const next = { ...aliases }
+                               const text = event.target.value
+                               if (text) next[String(entry.value)] = text
+                               else delete next[String(entry.value)]
+                               patch({ ...draft, labels: next })
+                             }} />
+                    </div>
+                  )
+                }) : (
+                  <span className="mgis-render-hint">等渲染把取值算出来…</span>
+                )}
               </div>
-            )}
+            </div>
           </>
         )}
 
@@ -536,24 +584,33 @@ export function RenderEditor(props: Props) {
                         onChange={(event) => {
                           const next = event.target.value.split(/[,，\s]+/)
                             .filter(Boolean).map(Number)
-                          patch({ ...draft, breaks: next })
+                          // 断点改了段名也随之重排：旧的别名对不上新的区间了
+                          patch({
+                            ...draft, breaks: next,
+                            labels: next.length >= 2 ? breakLabels(next).map((item) => item.label) : [],
+                          })
                         }} />
             </div>
             <div className="mgis-render-row mgis-render-row--top">
-              <label>颜色</label>
-              <div className="mgis-render-colors">
+              <label>颜色 / 标签</label>
+              <div className="mgis-render-colors mgis-render-colors--pairs">
                 {colors.map((color, index) => (
-                  <label className="mgis-class-color" key={index}>
+                  <div className="mgis-class-color" key={index}>
                     <input type="color" value={color}
                            onChange={(event) => {
                              const next = colors.slice()
                              next[index] = event.target.value
                              patch({ ...draft, colors: next })
                            }} />
-                    <span>{breaks[index] !== undefined && breaks[index + 1] !== undefined
-                      ? `${fmt(breaks[index])}–${fmt(breaks[index + 1])}`
-                      : `第 ${index + 1} 段`}</span>
-                  </label>
+                    <input className="mgis-class-label" value={labels[index] ?? ''}
+                           placeholder={rangeText(index)}
+                           title="图例上显示的名字；清空就写区间"
+                           onChange={(event) => {
+                             const next = colors.map((_, slot) => labels[slot] ?? '')
+                             next[index] = event.target.value
+                             patch({ ...draft, labels: next })
+                           }} />
+                  </div>
                 ))}
                 <div className="mgis-render-steps">
                   <button className="mgis-btn mgis-btn-sm" onClick={splitLast}

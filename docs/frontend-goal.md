@@ -167,6 +167,7 @@ DSH 插件是**两个半边**，不是"一个网页塞进侧栏"：
 | M2.15 | 色带有了色条：`GET /api/ramps`（rio-tiler 全表 211 项、每项 8 个色标）；前端 `RampPicker` 自己摊色板——原生 `option` 里画不了渐变，所以触发器一条渐变 + 名字，点开是 3 列色板（每格一条渐变 + 名字）；色带表同时用于图例预览（换了色带未应用，预览也跟着换）；分级段数放开到 12 | 每个色带格子都有渐变条；选中后收回并显示名字；`/api/ramps` 拿得到 211 项；12 段画得出来；`run/ui-smoke.py` 全绿 |
 | M2.16 | 抽样只做一次：`catalog/info.py` 加 `snapshot()`（按 path+mtime+size 缓存，最多 8 份），属性面板 / `_legend` / `_row` / `/api/classify` / 文件色板图例全吃这一份；`render.unique_rgb()` 成为"值→色"的唯一实现（`unique_colormap` 只是它的 JSON 外壳），唯一值图例的 entries 也从它来；逐值指定的 `colors` 字典在 `_legend` 里转成按值排序的 `entries`；新增 `GET /api/legend?path&render`，表单草稿态的预览回服务端算，前端不再拿十色兜底 | 同一文件连调四个消费者只采样一次、改写文件后失效；唯一值 + tab20 的图例颜色与瓦片 `unique_colormap` 逐值一致；草稿切色带后预览颜色跟着走；`run/ui-smoke.py` 全绿 |
 | M2.17 | 分级也能选色带：`/api/ramps?name=&steps=` 单条取色（按段数均匀取，最多 256 步），分级行里多一条 `RampPicker`（首项「默认」= 回到暖色阶）；换色带只重涂颜色、不动断点，换方法/段数/波段时按当前色带重取；`CLASS_PALETTE` 补到 12 色。色带面板收敛：收起只摆 3 个 + 「还有 n 个 · 展开」，点开才全铺（原来是 21 项一次铺满 7 行） | 收起态 3 个 + 展开链接、点开 21 个；分级 12 段选 viridis 后首段是 `#440154`、段数不变颜色条数对得上；`run/ui-smoke.py` 全绿 |
+| M2.18 | 图例别名（对齐 VRMS 的 `render.labels`）：唯一值的 labels 从"逐值 colors 的附属"提成独立字段，按色带/文件色板/逐值三种上色都能给值起名，不为了写个名字把颜色冻死；`_legend` 把别名贴到 entries（起了名的才带 `label` 键）；前端唯一值多一行「值 → 别名」表（颜色只读）、分级每段一个段名输入框（清空回落到区间），图例与预览都优先写名字；换波段清别名 | VRMS 那张「色块 / 区间 / 标签」表在 minigis 里成立；别名进 `config.labels` 而不是图例配置；图例条目带 `label`；`run/ui-smoke.py` 全绿 |
 | M3 | DSH 插件：Host 路由 + Client 面板 + 图层状态契约 | 侧栏面板能加层、改 render、删层；409 冲突自动重试；卸载无残留 style |
 | M4 | 桌面壳（Tauri 优先）：sidecar + 安装包 | 双击即起、端口随机、退出无残留进程；换机器（无 Python）可跑 |
 

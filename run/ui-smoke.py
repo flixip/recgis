@@ -442,6 +442,11 @@ def main() -> int:
         page.wait_for_timeout(1200)
         segments = page.locator(".mgis-class-color").count()
         check("段数改成 4 段，色块跟着是 4 个", segments == 4, str(segments))
+        check("每段还带一个段名输入框（别名）", page.locator(".mgis-class-label").count() == 4,
+              str(page.locator(".mgis-class-label").count()))
+        check("段名默认写区间",
+              "–" in page.locator(".mgis-class-label").first.input_value(),
+              page.locator(".mgis-class-label").first.input_value())
         counts = page.locator("#mgis-class-count option").all_inner_texts()
         check("段数档位放到 12", counts and counts[-1] == "12", str(counts))
         page.locator("#mgis-class-count").select_option("12")
@@ -452,13 +457,13 @@ def main() -> int:
         # 分级也能选色带：按段数从色带上取色，不是只认那套默认暖色阶
         check("分级也有色带可选", page.locator("#mgis-class-ramp").count() == 1)
         before = page.evaluate("""() => Array.from(
-            document.querySelectorAll('.mgis-class-color input')).map((node) => node.value)""")
+            document.querySelectorAll('.mgis-class-color input[type=color]')).map((node) => node.value)""")
         page.locator("#mgis-class-ramp").click()
         page.wait_for_selector(".mgis-ramp-item")
         page.locator(".mgis-ramp-item[data-name='viridis']").click()
         page.wait_for_timeout(900)
         after = page.evaluate("""() => Array.from(
-            document.querySelectorAll('.mgis-class-color input')).map((node) => node.value)""")
+            document.querySelectorAll('.mgis-class-color input[type=color]')).map((node) => node.value)""")
         check("选色带后每段颜色跟着换", bool(after) and after != before,
               f"{before[:3]} -> {after[:3]}")
         check("取的是 viridis 的色（首段 #440154）", after and after[0] == '#440154',
@@ -614,7 +619,8 @@ def main() -> int:
         probe = post("/api/services", {
             "path": str(pathlib.Path(ROOT) / "2019_autumn.cog.tif"),
             "render": {"mode": "unique", "bidx": [1],
-                       "colors": {str(value): f"#2050a{value % 10}" for value in range(1, 13)}},
+                       "colors": {str(value): f"#2050a{value % 10}" for value in range(1, 13)},
+                       "labels": {str(value): f"类别{value}" for value in range(1, 13)}},
         })
         page.reload(wait_until="networkidle")
         page.wait_for_selector(".mgis-row--svc")
@@ -628,6 +634,22 @@ def main() -> int:
         check("切到列：改成数几条竖列", "列数" in modal.inner_text()
               and "2 列" in page.locator("#mgis-legend-cols").inner_text(),
               page.locator("#mgis-legend-cols").inner_text())
+        # 12a. 别名：唯一值的每个值都能起名，图例上写名字而不是数字
+        alias_boxes = page.locator(".mgis-unique-alias")
+        check("唯一值每个值都有别名输入框", alias_boxes.count() == 12,
+              str(alias_boxes.count()))
+        check("已存的别名回填进表单", alias_boxes.first.input_value() == "类别1",
+              alias_boxes.first.input_value())
+        alias_boxes.first.fill("林地")
+        page.get_by_role("button", name="应用").click()
+        page.wait_for_timeout(1500)
+        spec = get(f"/api/services/{probe['id']}/spec")
+        labels = (spec.get("config") or {}).get("labels") or {}
+        entry = next((item for item in (spec.get("legend", {}).get("entries") or [])
+                      if item.get("value") == 1), {})
+        check("别名落进渲染参数（不是图例配置）", labels.get("1") == "林地",
+              json.dumps(labels, ensure_ascii=False)[:80])
+        check("图例条目带着别名下来", entry.get("label") == "林地", str(entry))
         more = page.locator(".mgis-legend-more")
         check("条目装不下时先说还有几项", more.count() == 1 and "还有 2 项" in more.inner_text(),
               more.inner_text() if more.count() else "")

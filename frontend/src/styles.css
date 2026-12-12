@@ -912,16 +912,55 @@ body {
 .mgis-legend-more:hover { text-decoration: underline; }
 .mgis-render-steps { display: flex; gap: 4px; }
 .mgis-render-colors { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.mgis-class-color, .mgis-unique-item {
+.mgis-class-color {
   display: inline-flex; align-items: center; gap: 4px;
   font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid);
   background: var(--mgis-surface-2); border: 1px solid var(--mgis-line-soft);
   border-radius: var(--mgis-radius-xs); padding: 1px 5px 1px 2px;
 }
-.mgis-class-color input[type=color], .mgis-unique-item input[type=color] {
+.mgis-class-color input[type=color] {
   width: 18px; height: 18px; padding: 0; border: 0; background: none; cursor: pointer;
 }
-.mgis-unique-list { display: flex; flex-wrap: wrap; gap: 5px; }
+/* 分级：色块 + 段名（清空就写区间），两列铺开——一列会把 12 段拉成半米长 */
+.mgis-render-colors--pairs {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px; align-items: stretch;
+}
+.mgis-render-colors--pairs .mgis-render-steps { grid-column: 1 / -1; }
+.mgis-render-colors--pairs .mgis-class-color { width: 100%; min-width: 0; }
+.mgis-class-label {
+  flex: 1 1 auto; min-width: 0; width: 100%;
+  border: 0; background: none; padding: 1px 2px; border-radius: 2px;
+  font: inherit; font-size: var(--mgis-fs-xs); color: var(--mgis-text);
+}
+.mgis-class-label::placeholder { color: var(--mgis-text-faint); }
+.mgis-class-label:focus { background: var(--mgis-bg); outline: none; }
+/* 唯一值：值 -> 别名。颜色只读（改色在上面那三个选项里），这里是"这份渲染怎么读" */
+.mgis-unique-labels {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px; max-height: 168px; overflow-y: auto;
+}
+.mgis-unique-label {
+  display: flex; align-items: center; gap: 4px; min-width: 0;
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid);
+  background: var(--mgis-surface-2); border: 1px solid var(--mgis-line-soft);
+  border-radius: var(--mgis-radius-xs); padding: 1px 4px;
+}
+.mgis-unique-label i {
+  width: 11px; height: 11px; border-radius: 2px; flex: none;
+  border: 1px solid var(--mgis-line);
+}
+.mgis-unique-label input[type=color] {
+  width: 14px; height: 14px; flex: none; padding: 0;
+  border: 0; background: none; cursor: pointer;
+}
+.mgis-unique-label span { flex: none; font-variant-numeric: tabular-nums; }
+.mgis-unique-label input {
+  flex: 1 1 auto; min-width: 0; border: 0; background: none; padding: 1px 2px;
+  border-radius: 2px; font: inherit; font-size: var(--mgis-fs-xs); color: var(--mgis-text);
+}
+.mgis-unique-label input::placeholder { color: var(--mgis-text-faint); }
+.mgis-unique-label input:focus { background: var(--mgis-bg); outline: none; }
 /* nodata 条件那一行：填的是语法，等宽字体比比例字体好读 */
 .mgis-render-row #mgis-mask {
   flex: none; width: 120px;

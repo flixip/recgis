@@ -77,11 +77,12 @@ export interface LegendDto {
   kind: 'ramp' | 'blocks' | 'entries' | 'none'
   colors?: string[]
   colormap?: string
-  labels?: (string | number)[]
+  /** 分级：与 breaks 平行的段名；唯一值：{值: 别名}（别名也可以挂在 entries[].label 上） */
+  labels?: (string | number)[] | Record<string, string>
   breaks?: number[]
   palette?: string
   rescale?: string
-  entries?: { value: number; color: string }[]
+  entries?: { value: number; color: string; label?: string }[]
 }
 
 export interface SpecDto {

@@ -13,9 +13,20 @@ import type { LegendConfigDto, LegendDto } from '../types'
 
 const RAMP_FALLBACK = ['#f7fbff', '#c6dbef', '#6baed6', '#2171b5', '#08306b']
 
+/** 数字怎么写成图例上的字：和 RenderEditor 的 fmt 同一套（改一处得改两处，别分叉） */
+const num = (value: number): string => {
+  const text = Math.abs(value) >= 1000 ? value.toFixed(1) : value.toPrecision(4)
+  return String(Number(text))
+}
+
 function cssColors(legend: LegendDto): string[] {
   if (legend.colors?.length) return legend.colors
   return RAMP_FALLBACK
+}
+
+/** 分级段名：labels 是数组；不是数组（唯一值的 dict）就当没有 */
+function listLabels(legend: LegendDto): (string | number)[] {
+  return Array.isArray(legend.labels) ? legend.labels : []
 }
 
 /** 网格：横向数排（往下铺满 N 排再开下一列），纵向数列（N 条竖列） */
@@ -62,13 +73,23 @@ export function Legend({ legend, config }: { legend: LegendDto; config: LegendCo
 
   if (legend.kind === 'blocks') {
     const colors = cssColors(legend)
-    const labels = legend.labels ?? []
+    const labels = listLabels(legend)
+    const breaks = legend.breaks ?? []
+    const textOf = (index: number): string => {
+      const alias = String(labels[index] ?? '')
+      if (alias) return alias
+      const low = breaks[index]
+      const high = breaks[index + 1]
+      return low !== undefined && high !== undefined
+        ? `${num(low)}–${num(high)}`
+        : `第 ${index + 1} 档`
+    }
     return (
       <div className="mgis-legend" style={gridStyle(config)}>
         {colors.map((color, index) => (
           <div className="mgis-legend-row" key={`${color}-${index}`}>
             <i style={{ background: color }} />
-            {config.numbers && <span>{String(labels[index] ?? `第 ${index + 1} 档`)}</span>}
+            {config.numbers && <span>{textOf(index)}</span>}
           </div>
         ))}
       </div>
@@ -84,7 +105,7 @@ export function Legend({ legend, config }: { legend: LegendDto; config: LegendCo
       {entries.slice(0, 32).map((entry) => (
         <div className="mgis-legend-chip" key={entry.value} title={`值 ${entry.value}`}>
           <i style={{ background: entry.color }} />
-          {config.numbers && <span>{entry.value}</span>}
+          {config.numbers && <span>{entry.label || entry.value}</span>}
         </div>
       ))}
     </div>
