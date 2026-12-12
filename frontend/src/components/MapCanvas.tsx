@@ -21,6 +21,8 @@ interface Props {
   base: BaseMap | null
   /** 缩放控件在哪个角（界面偏好里定） */
   zoom: Corner
+  /** 关掉就不画控件；滚轮缩放不受影响 */
+  zoomVisible: boolean
 }
 
 /** 图层 pane 的起点：底图在 200，Leaflet 的 popup 在 700，中间这段归图层用。 */
@@ -47,7 +49,7 @@ function labelOf(properties: Record<string, unknown> | null, fallback: string): 
 /** 一层的 pane 名：id 是路径，得先洗成合法的 CSS/JS 标识符片段。 */
 const paneNameOf = (id: string) => `mgis-pane-${id.replace(/[^\w-]+/g, '_')}`
 
-export function MapCanvas({ layers, fit, base, zoom }: Props) {
+export function MapCanvas({ layers, fit, base, zoom, zoomVisible }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const tilesRef = useRef<Map<string, L.TileLayer>>(new Map())
@@ -78,11 +80,11 @@ export function MapCanvas({ layers, fit, base, zoom }: Props) {
   /** 缩放按钮换角：Leaflet 的 position 建的时候就写死了，只能拆了重建一个 */
   useEffect(() => {
     const map = mapRef.current
-    if (!map) return
+    if (!map || !zoomVisible) return
     const control = L.control.zoom({ position: ZOOM_CORNER[zoom] })
     control.addTo(map)
     return () => { control.remove() }
-  }, [zoom])
+  }, [zoom, zoomVisible])
 
   /** 底图换张 = 把旧的几张瓦片撤掉、按新底图的顺序重挂（永远垫在最下面的 tilePane） */
   useEffect(() => {

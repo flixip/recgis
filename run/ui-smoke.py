@@ -193,6 +193,21 @@ def main() -> int:
         check("缩放按钮搬到右下", "leaflet-bottom" in zoom_corner and "leaflet-right" in zoom_corner,
               zoom_corner)
 
+        # 每行前面一个开关：关掉整块就不画，角位跟着变灰
+        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
+        page.wait_for_timeout(300)
+        check("关掉图层管理器就整块不画", page.locator(".mgis-layer-panel").count() == 0)
+        check("关掉后角位变灰",
+              prefs_modal.locator(".mgis-pref-row").nth(1).locator(".mgis-choice.is-off").count() == 1)
+        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("switch").click()
+        page.wait_for_timeout(300)
+        check("关掉缩放按钮就没有 +/−", page.locator(".leaflet-control-zoom").count() == 0)
+        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
+        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("switch").click()
+        page.wait_for_timeout(300)
+        check("再打开又回来了", page.locator(".mgis-layer-panel").count() == 1
+              and page.locator(".leaflet-control-zoom").count() == 1)
+
         # 收回默认，后面的断言按右上/左上来的
         prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="横", exact=True).click()
         prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="右上").click()

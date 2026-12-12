@@ -12,14 +12,19 @@ export interface Prefs {
   dockLayout: DockLayout
   dockClosed: boolean
   layers: Corner
+  /** 图层管理器整体显不显示（有时候只想看地图） */
+  layersVisible: boolean
   zoom: Corner
+  zoomVisible: boolean
 }
 
 export const DEFAULT_PREFS: Prefs = {
   dockLayout: 'bottom',
   dockClosed: false,
   layers: 'tr',
+  layersVisible: true,
   zoom: 'tl',
+  zoomVisible: true,
 }
 
 export const CORNERS: { id: Corner; label: string }[] = [
@@ -42,7 +47,9 @@ function clean(raw: Partial<Prefs>): Prefs {
       : DEFAULT_PREFS.dockLayout,
     dockClosed: raw.dockClosed === true,
     layers: corner(raw.layers, DEFAULT_PREFS.layers),
+    layersVisible: raw.layersVisible !== false,
     zoom: corner(raw.zoom, DEFAULT_PREFS.zoom),
+    zoomVisible: raw.zoomVisible !== false,
   }
 }
 

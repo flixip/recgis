@@ -847,8 +847,24 @@ body {
   padding: 3px 9px; border: 0; border-radius: var(--mgis-radius-xs);
   background: none; color: var(--mgis-text-mid); font-size: var(--mgis-fs-sm); cursor: pointer;
 }
-.mgis-choice-btn:hover { color: var(--mgis-text-strong); }
+.mgis-choice-btn:hover:not(:disabled) { color: var(--mgis-text-strong); }
 .mgis-choice-btn.is-on { background: var(--mgis-accent); color: var(--mgis-on-accent); }
+.mgis-choice-btn:disabled { color: var(--mgis-text-faint); cursor: default; opacity: .55; }
+.mgis-choice.is-off { opacity: .55; }
+
+/* 开关：17px 高的小拨片，关着是灰的、开着是主题色 */
+.mgis-switch {
+  position: relative; flex: none; width: 30px; height: 17px; padding: 0;
+  border: 1px solid var(--mgis-line-strong); border-radius: var(--mgis-radius-pill);
+  background: var(--mgis-surface-2); cursor: pointer; transition: background .12s, border-color .12s;
+}
+.mgis-switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 11px; height: 11px;
+  border-radius: 50%; background: var(--mgis-text-faint);
+  transition: transform .12s, background .12s;
+}
+.mgis-switch.is-on { background: var(--mgis-accent); border-color: var(--mgis-accent); }
+.mgis-switch.is-on::after { transform: translateX(13px); background: var(--mgis-on-accent); }
 .mgis-prefs-note {
   font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
   border-top: 1px dashed var(--mgis-line-soft); padding-top: 9px; line-height: 1.5;

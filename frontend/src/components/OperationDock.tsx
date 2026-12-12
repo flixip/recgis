@@ -11,7 +11,7 @@
  * 不给每种操作各写一套判断。引擎还没接，这里先把形态和签名定死。
  */
 import { useState } from 'react'
-import { ChevronIcon, SwapIcon, ToolIcon, XIcon } from '../icons'
+import { ChevronIcon, ToolIcon, XIcon } from '../icons'
 import type { DockLayout } from '../prefs'
 
 /** 一个算子的签名：几样入参、一样出参。类型是有限几种，界面只照签名画。 */
@@ -59,11 +59,10 @@ const OPERATIONS: Operation[] = [
 interface Props {
   layout: DockLayout
   closed: boolean
-  onLayout: (layout: DockLayout) => void
   onClosed: (closed: boolean) => void
 }
 
-export function OperationDock({ layout, closed, onLayout, onClosed }: Props) {
+export function OperationDock({ layout, closed, onClosed }: Props) {
   const [open, setOpen] = useState<string | null>(null)
   const active = OPERATIONS.find((item) => item.id === open) ?? null
 
@@ -118,10 +117,6 @@ export function OperationDock({ layout, closed, onLayout, onClosed }: Props) {
           </button>
         ))}
         <span className="mgis-dock-sep" />
-        <button className="mgis-dock-mini" title="横排 / 竖排"
-                aria-label="横排 / 竖排" onClick={() => onLayout(layout === 'bottom' ? 'right' : 'bottom')}>
-          <SwapIcon />
-        </button>
         <button className="mgis-dock-mini" title="收起成方块"
                 aria-label="收起成方块" onClick={() => { setOpen(null); onClosed(true) }}>
           <ChevronIcon className={layout === 'bottom' ? 'is-down' : undefined} />

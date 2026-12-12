@@ -414,32 +414,34 @@ export function App() {
           <div className={`mgis-toast mgis-toast--${notice.kind}`}>{notice.text}</div>
         )}
 
-        <MapCanvas layers={layers} fit={fit} base={base} zoom={prefs.zoom} />
+        <MapCanvas layers={layers} fit={fit} base={base}
+                   zoom={prefs.zoom} zoomVisible={prefs.zoomVisible} />
 
-        <LayerPanel
-          layers={layers}
-          corner={prefs.layers}
-          activeId={activeId}
-          baseId={baseId}
-          onBase={setBaseId}
-          onActive={setActiveId}
-          onToggle={onToggle}
-          onOpacity={onOpacity}
-          onMove={onMove}
-          onReorder={onReorder}
-          onRename={onRename}
-          onLocate={onLocate}
-          onOpen={setServiceOpen}
-          onRemove={onRemoveLayer}
-          onClear={() => { setLayers([]); setActiveId(null) }}
-        />
+        {prefs.layersVisible && (
+          <LayerPanel
+            layers={layers}
+            corner={prefs.layers}
+            activeId={activeId}
+            baseId={baseId}
+            onBase={setBaseId}
+            onActive={setActiveId}
+            onToggle={onToggle}
+            onOpacity={onOpacity}
+            onMove={onMove}
+            onReorder={onReorder}
+            onRename={onRename}
+            onLocate={onLocate}
+            onOpen={setServiceOpen}
+            onRemove={onRemoveLayer}
+            onClear={() => { setLayers([]); setActiveId(null) }}
+          />
+        )}
 
         <LegendStack layers={layers} />
 
         <OperationDock
           layout={prefs.dockLayout}
           closed={prefs.dockClosed}
-          onLayout={(dockLayout) => updatePrefs({ dockLayout })}
           onClosed={(dockClosed) => updatePrefs({ dockClosed })}
         />
       </div>

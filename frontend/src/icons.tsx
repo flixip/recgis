@@ -173,17 +173,11 @@ export const ToolIcon = ({ size = 13, className }: IconProps) => (
   </svg>
 )
 
-/** 偏好：一圈齿 + 中间一个孔，标准的"设置" */
+/** 偏好：真齿轮——外圈一圈齿、中间一个孔。
+ *  别用"圆 + 八条短线"那种，那是太阳，和主题开关认不出谁是谁。 */
 export const GearIcon = ({ size = 14, className }: IconProps) => (
   <svg {...base(size)} className={className}>
+    <path d="M12 2.6a2 2 0 0 1 2 2v.7a6 6 0 0 1 1.6.9l.6-.4a2 2 0 0 1 2.8 2.8l-.4.6a6 6 0 0 1 .9 1.6h.7a2 2 0 0 1 0 4h-.7a6 6 0 0 1-.9 1.6l.4.6a2 2 0 1 1-2.8 2.8l-.6-.4a6 6 0 0 1-1.6.9v.7a2 2 0 0 1-4 0v-.7a6 6 0 0 1-1.6-.9l-.6.4a2 2 0 1 1-2.8-2.8l.4-.6a6 6 0 0 1-.9-1.6h-.7a2 2 0 0 1 0-4h.7a6 6 0 0 1 .9-1.6l-.4-.6a2 2 0 1 1 2.8-2.8l.6.4a6 6 0 0 1 1.6-.9v-.7a2 2 0 0 1 2-2z" />
     <circle cx="12" cy="12" r="3.1" />
-    <path d="M12 3.2v2.1M12 18.7v2.1M4.6 7.9l1.8 1.1M17.6 15l1.8 1.1M4.6 16.1l1.8-1.1M17.6 9l1.8-1.1" />
-  </svg>
-)
-
-/** 横竖互换：一上一下两个箭头 */
-export const SwapIcon = ({ size = 13, className }: IconProps) => (
-  <svg {...base(size)} className={className}>
-    <path d="M4 8.5h13.4M14.2 5.3l3.2 3.2-3.2 3.2M20 15.5H6.6M9.8 12.3 6.6 15.5l3.2 3.2" />
   </svg>
 )
