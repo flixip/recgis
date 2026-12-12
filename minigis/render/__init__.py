@@ -10,6 +10,11 @@
   classify  分级断点（等间距 / 分位数 / 自然间断）
   nodata    哪些像元算没数据（等值列表 → 掩膜）
   legend    图例形态（由渲染形态决定）
+  present   给前端的形状：图例内容 / 色带清单 / 色标
+  titiler   引擎侧适配：注册 maskcond 算法（唯一 import titiler 的文件）
+
+`titiler` 故意不在下面再导出：它要 titiler + rio-tiler 的重依赖，只有 ttserver
+进程需要；`import minigis.render` 不该把引擎拖进来。
 """
 from minigis.render import classify, nodata
 from minigis.render.errors import GeoError

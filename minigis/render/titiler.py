@@ -6,7 +6,7 @@
 
 注册：ttserver 里 `TilerFactory(process_dependency=ALGORITHMS.dependency)`，
 render 层再通过 `?algorithm=maskcond&algorithm_params={"cond":"=1,2,3"}` 调它。
-语法与规范化在 `minigis/core/nodata.py`——两边共用一份判据。
+语法与规范化在 `minigis/render/nodata.py`——两边共用一份判据。
 """
 from __future__ import annotations
 

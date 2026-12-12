@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from titiler.core.factory import TilerFactory
 
-from minigis.services.titiler_algo import ALGORITHMS
+from minigis.render.titiler import ALGORITHMS
 
 
 app = FastAPI(title="My Dynamic COG Tiler")
