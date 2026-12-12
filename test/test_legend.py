@@ -25,7 +25,7 @@ def tif(tmp_path, make_tif):
 def test_default_is_complete():
     default = legend.default_legend()
     assert default == {"visible": True, "title": "", "position": "bottom-left",
-                       "direction": "horizontal", "columns": 1, "numbers": True}
+                       "direction": "horizontal", "columns": 2, "numbers": True}
     # 每次都是新对象：两个服务不能共享同一个 dict
     assert default is not legend.default_legend()
 
@@ -35,7 +35,7 @@ def test_patch_merges_into_current():
     merged = legend.check_legend({"visible": False}, current)
     assert merged["visible"] is False
     assert merged["position"] == "bottom-left"      # 没给的字段照旧
-    assert merged["columns"] == 1
+    assert merged["columns"] == 2                    # 默认两排：一条横带子看不清
 
 
 def test_unknown_keys_are_dropped():

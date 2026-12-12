@@ -12,7 +12,7 @@
  * 不由前端重新解析色带名。
  */
 import { useEffect, useRef, useState } from 'react'
-import { legendColumns } from '../../legendLayout'
+import { legendAxis, legendCount } from '../../legendLayout'
 import type { LegendConfigDto, LegendDto } from '../../types'
 
 const RAMP_FALLBACK = ['#f7fbff', '#c6dbef', '#6baed6', '#2171b5', '#08306b']
@@ -57,14 +57,18 @@ export function LegendPreview({ legend, config, title }: Props) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [expanded, setExpanded] = useState(false)
 
-  const columns = legend.kind === 'entries' || legend.kind === 'blocks' ? legendColumns(config) : 1
+  const axis = legendAxis(config)
+  const count = legendCount(config)
   const items = itemsOf(legend)
+  /** 横向数排：N 排，每列挤 N 个；纵向数列：N 条竖列 */
+  const columns = axis === 'columns'
+    ? Math.max(1, count)
+    : Math.max(1, Math.ceil(items.length / Math.max(1, count)))
+  const rows = axis === 'columns' ? Math.ceil(items.length / columns) : count
   const perRow = Math.max(1, Math.floor((COLLAPSED_HEIGHT - HEAD - PAD) / ROW))
-  const collapsedLimit = perRow * columns
-  const expandable = items.length > collapsedLimit
-  const rows = Math.ceil(items.length / columns)
-  const height = expanded && expandable ? HEAD + rows * ROW + PAD : COLLAPSED_HEIGHT
-  const limit = expanded ? items.length : collapsedLimit
+  const expandable = axis === 'columns' && rows > perRow
+  const height = expandable && expanded ? HEAD + rows * ROW + PAD : COLLAPSED_HEIGHT
+  const limit = expandable && !expanded ? perRow * columns : items.length
 
   useEffect(() => {
     const canvas = ref.current
@@ -145,11 +149,10 @@ export function LegendPreview({ legend, config, title }: Props) {
 
       const gap = 6
       const columnWidth = (width - gap * (columns - 1)) / columns
-
       ctx.font = `9px ${family}`
       items.slice(0, limit).forEach((item, index) => {
-        const column = index % columns
-        const row = Math.floor(index / columns)
+        const column = axis === 'rows' ? Math.floor(index / count) : index % columns
+        const row = axis === 'rows' ? index % count : Math.floor(index / columns)
         const x = column * (columnWidth + gap)
         const top = y + row * ROW
 
@@ -179,10 +182,10 @@ export function LegendPreview({ legend, config, title }: Props) {
     <div className="mgis-legend-preview">
       <canvas ref={ref} style={{ height }} aria-label="图例预览" />
       <div className="mgis-legend-preview-foot">
-        <span className="mgis-legend-preview-note">{layoutNote(legend, config, columns)}</span>
+        <span className="mgis-legend-preview-note">{layoutNote(legend, config)}</span>
         {expandable && (
           <button className="mgis-legend-more" onClick={() => setExpanded((value) => !value)}>
-            {expanded ? '收起' : `还有 ${items.length - collapsedLimit} 项 · 展开`}
+            {expanded ? '收起' : `还有 ${items.length - perRow * columns} 项 · 展开`}
           </button>
         )}
       </div>
@@ -191,10 +194,10 @@ export function LegendPreview({ legend, config, title }: Props) {
 }
 
 /** 说清当前排法：色带只谈横竖，条目谈排/列 */
-function layoutNote(legend: LegendDto, config: LegendConfigDto, columns: number): string {
+function layoutNote(legend: LegendDto, config: LegendConfigDto): string {
   if (legend.kind === 'ramp') return config.direction === 'vertical' ? '纵向' : '横向'
   if (legend.kind === 'entries' || legend.kind === 'blocks') {
-    return config.direction === 'vertical' ? '列 · 一列到底' : `排 · 每排 ${columns} 个`
+    return legendAxis(config) === 'rows' ? `${legendCount(config)} 排` : `${legendCount(config)} 列`
   }
   return ''
 }

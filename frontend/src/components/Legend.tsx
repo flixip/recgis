@@ -8,7 +8,7 @@
  * direction 横向/纵向、columns 列数（1–3）、numbers 要不要把数值写出来。
  */
 import type { CSSProperties } from 'react'
-import { legendColumns } from '../legendLayout'
+import { legendAxis, legendCount } from '../legendLayout'
 import type { LegendConfigDto, LegendDto } from '../types'
 
 const RAMP_FALLBACK = ['#f7fbff', '#c6dbef', '#6baed6', '#2171b5', '#08306b']
@@ -18,12 +18,23 @@ function cssColors(legend: LegendDto): string[] {
   return RAMP_FALLBACK
 }
 
-/** 网格：列数只对"一堆小方块"有意义，色带用不上 */
+/** 网格：横向数排（往下铺满 N 排再开下一列），纵向数列（N 条竖列） */
 function gridStyle(config: LegendConfigDto): CSSProperties {
+  const count = legendCount(config)
+  if (legendAxis(config) === 'rows') {
+    return {
+      display: 'grid',
+      gridTemplateRows: `repeat(${count}, auto)`,
+      gridAutoFlow: 'column',
+      columnGap: 8,
+      rowGap: 2,
+    }
+  }
   return {
     display: 'grid',
-    gridTemplateColumns: `repeat(${legendColumns(config)}, minmax(0, 1fr))`,
+    gridTemplateColumns: `repeat(${count}, minmax(0, 1fr))`,
     columnGap: 8,
+    rowGap: 2,
   }
 }
 

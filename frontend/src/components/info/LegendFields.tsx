@@ -7,7 +7,7 @@
  * 字段和 VRMS 的白名单对齐（见 minigis/catalog/legend.py）：visible / title /
  * position 是地图级那三个，direction / columns / numbers 是条目级那三个。
  */
-import { legendColumns } from '../../legendLayout'
+import { legendAxis, legendCount } from '../../legendLayout'
 import type { LegendConfigDto, LegendDto } from '../../types'
 import { LegendPreview } from './LegendPreview'
 
@@ -35,14 +35,7 @@ export function LegendFields({ legend, kind, preview, fallbackTitle, onChange }:
 
   const showColumns = kind === 'entries' || kind === 'blocks'
 
-  /** 纵向本来就等于"一列到底"；排还留 1 个就跟列一模一样，点了像没反应，顺手推到 2 个 */
-  const setDirection = (value: LegendConfigDto['direction']) => {
-    if (value === 'horizontal' && showColumns && legend.columns === 1) {
-      onChange({ ...legend, direction: value, columns: 2 })
-      return
-    }
-    set('direction', value)
-  }
+  const setDirection = (value: LegendConfigDto['direction']) => set('direction', value)
 
   return (
     <div className="mgis-legend-block">
@@ -96,13 +89,19 @@ export function LegendFields({ legend, kind, preview, fallbackTitle, onChange }:
               </div>
             </div>
 
-            {showColumns && legend.direction === 'horizontal' && (
+            {showColumns && (
               <div className="mgis-render-row">
-                <label htmlFor="mgis-legend-cols">每排</label>
-                <select id="mgis-legend-cols" value={legendColumns(legend)}
-                        title="一排放几个，放不下就往下换排"
+                <label htmlFor="mgis-legend-cols">
+                  {legendAxis(legend) === 'rows' ? '排数' : '列数'}
+                </label>
+                <select id="mgis-legend-cols" value={legendCount(legend)}
+                        title={legendAxis(legend) === 'rows'
+                          ? '竖着数几排；一列挤满 N 个再往右开下一列'
+                          : '几条竖列，条目按列往下铺'}
                         onChange={(event) => set('columns', Number(event.target.value))}>
-                  {[2, 3].map((value) => <option key={value} value={value}>{value} 个</option>)}
+                  {[1, 2, 3].map((value) => (
+                    <option key={value} value={value}>{value} {legendAxis(legend) === 'rows' ? '排' : '列'}</option>
+                  ))}
                 </select>
               </div>
             )}

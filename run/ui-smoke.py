@@ -363,9 +363,9 @@ def main() -> int:
         check("四种渲染形态都可选", modes.count() == 4, str(modes.all_inner_texts()))
         check("当前形态是唯一值（数据带调色板）",
               page.locator(".mgis-render-mode.is-on").inner_text().strip() == "唯一值")
-        check("横向至少两列（一列和纵向长得一样，那个档位没意义）",
-              page.locator("#mgis-legend-cols").input_value() == "2",
-              page.locator("#mgis-legend-cols").input_value())
+        check("横向数排：默认 2 排、有排数下拉",
+              page.locator("#mgis-legend-cols").input_value() == "2"
+              and "排数" in modal.inner_text(), page.locator("#mgis-legend-cols").input_value())
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-01-unique.png"))
 
@@ -539,6 +539,11 @@ def main() -> int:
         modal.wait_for(state="visible")
         page.get_by_role("tab", name="可视化").click()
         page.wait_for_selector("#mgis-legend-visible")
+        page.get_by_role("radio", name="列", exact=True).click()
+        page.wait_for_timeout(300)
+        check("切到列：改成数几条竖列", "列数" in modal.inner_text()
+              and "2 列" in page.locator("#mgis-legend-cols").inner_text(),
+              page.locator("#mgis-legend-cols").inner_text())
         more = page.locator(".mgis-legend-more")
         check("条目装不下时先说还有几项", more.count() == 1 and "还有 2 项" in more.inner_text(),
               more.inner_text() if more.count() else "")

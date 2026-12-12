@@ -32,6 +32,8 @@ class LegendError(ValueError):
 def default_legend() -> dict[str, Any]:
     '''新服务的默认图例：显示、贴着左下角（和以前的自动图例同一个位置）。
 
+    `columns` 是"沿排布方向的格数"：横向 = 排数，纵向 = 列数。默认横向两排——
+    十个条目挤成一条横带子既不好看也看不清。
     每次返回新对象——不要给两个服务共享同一个 dict。
     '''
     return {
@@ -39,7 +41,7 @@ def default_legend() -> dict[str, Any]:
         'title': '',
         'position': 'bottom-left',
         'direction': 'horizontal',
-        'columns': 1,
+        'columns': 2,
         'numbers': True,
     }
 
