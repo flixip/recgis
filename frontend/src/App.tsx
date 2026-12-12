@@ -59,6 +59,13 @@ export function App() {
   useEffect(() => { applyTheme(theme) }, [theme])
   const flipTheme = () => setTheme((value) => (value === 'dark' ? 'light' : 'dark'))
 
+  /** 提示条自己收：5 秒不点下一个动作就挂着，挡地图中间那块 */
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
   const refresh = async () => {
     const next = await api.view()
     setView(next)
