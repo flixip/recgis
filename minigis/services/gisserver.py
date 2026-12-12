@@ -184,6 +184,32 @@ def _palette_entries(path: str) -> list[dict[str, Any]]:
     return entries
 
 
+def _ramp_colors(name: str | None, steps: int = 5) -> list[str]:
+    """把色带名解析成几个色标：图例画的是渐变条，前端不该自己维护一份色带表。
+
+    `colormap` 只是一个名字（viridis/gray/…），颜色在 rio-tiler 的表里；这里按等距
+    抽几档带下去，前端用它画图例和预览，和瓦片真正上色的是同一张表。
+    """
+    if not name:
+        return []
+    try:
+        from rio_tiler.colormap import cmap
+    except ImportError:
+        return []
+    try:
+        table = cmap.get(name)
+    except Exception:      # 名字不认识时 rio-tiler 抛的是 InvalidColorMapName，不是 KeyError
+        return []
+    if not table:
+        return []
+    keys = sorted(table)
+    if len(keys) == 1:
+        picks = keys * steps
+    else:
+        picks = [keys[round(index * (len(keys) - 1) / (steps - 1))] for index in range(steps)]
+    return [f"#{rgba[0]:02x}{rgba[1]:02x}{rgba[2]:02x}" for rgba in (table[k] for k in picks)]
+
+
 def _legend(spec: render.RenderSpec, path: str) -> dict[str, Any]:
     try:
         kind = render.legend_kind(spec)
@@ -192,6 +218,11 @@ def _legend(spec: render.RenderSpec, path: str) -> dict[str, Any]:
     cfg = spec.to_config()
     keep = ("colormap", "colors", "labels", "breaks", "palette", "rescale")
     legend = {"kind": kind, **{k: cfg[k] for k in keep if k in cfg}}
+    if kind == "ramp" and "colors" not in cfg:
+        # 连续色带只存了名字（viridis…）：把颜色解析出来带下去，图例和预览才画得对
+        colors = _ramp_colors(cfg.get("colormap"))
+        if colors:
+            legend["colors"] = colors
     if kind == "entries" and "colors" not in cfg:
         # FilePalette（config 带 use_file_palette，但没有 colors）：色板在文件里，
         # 图例得从元数据导出，前端不许自己去读 tif。
@@ -511,6 +542,7 @@ def api_service_update(sid: str, body: dict[str, Any] = Body(...)) -> dict[str, 
             sid,
             render_raw=render_raw,
             name=body["name"] if "name" in body else UNSET,
+            legend_raw=body["legend"] if "legend" in body else UNSET,
         )
     except KeyError:
         raise HTTPException(404, "服务不存在（可能已被删除）") from None

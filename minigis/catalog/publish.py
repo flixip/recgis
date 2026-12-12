@@ -19,10 +19,11 @@ import os
 import threading
 import time
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
+from minigis.catalog import legend
 from minigis.catalog.scan import Rule
 from minigis.core import render
 
@@ -54,6 +55,7 @@ class Service:
     path: Path | None = None          # local 才有
     url: str | None = None            # external 才有（含 {z}/{x}/{y} 的模板）
     render: dict[str, Any] | None = None   # local 栅格才有；None = 服务端推荐档
+    legend: dict[str, Any] = field(default_factory=legend.default_legend)
     rev: int = 1
     created_at: float = 0.0
     updated_at: float = 0.0
@@ -71,6 +73,7 @@ class Service:
         return {"id": self.id, "name": self.name, "source": self.source, "kind": self.kind,
                 "path": self.path.as_posix() if self.path else None,
                 "url": self.url, "render": self.render, "mode": self.mode,
+                "legend": self.legend,
                 "rev": self.rev, "created_at": self.created_at,
                 "updated_at": self.updated_at, "stale": self.stale}
 
@@ -94,6 +97,14 @@ def _canonical_render(raw: Any) -> dict[str, Any] | None:
     if raw is _UNSET or raw is None:
         return None
     return render.parse_render(raw, shape="config", strict=True).to_config()
+
+
+def _safe_legend(raw: Any) -> dict[str, Any]:
+    """读盘时的图例：坏配置退回默认，不因为一个键写错就把整个服务丢掉。"""
+    try:
+        return legend.check_legend(raw)
+    except legend.LegendError:
+        return legend.default_legend()
 
 
 class ServiceStore:
@@ -133,6 +144,7 @@ class ServiceStore:
                         path=Path(row["path"]) if row.get("path") else None,
                         url=row.get("url"),
                         render=row.get("render"),
+                        legend=_safe_legend(row.get("legend")),
                         rev=int(row.get("rev") or 1),
                         created_at=float(row.get("created_at") or 0),
                         updated_at=float(row.get("updated_at") or 0),
@@ -198,7 +210,8 @@ class ServiceStore:
             self._save(items)
             return service
 
-    def update(self, sid: str, *, render_raw: Any = _UNSET, name: Any = _UNSET) -> Service:
+    def update(self, sid: str, *, render_raw: Any = _UNSET, name: Any = _UNSET,
+               legend_raw: Any = _UNSET) -> Service:
         with self._lock:
             items = self._load()
             service = items.get(sid)
@@ -217,6 +230,14 @@ class ServiceStore:
                 if config != changed.render:
                     # rev 只跟渲染走：改名不该让浏览器缓存全部失效
                     changed = replace(changed, render=config, rev=changed.rev + 1)
+            if legend_raw is not _UNSET:
+                # 图例不影响瓦片：改图例不升 rev，图片缓存一个字节都不用动
+                try:
+                    config_legend = legend.check_legend(legend_raw, changed.legend)
+                except legend.LegendError as exc:
+                    raise ServiceError(str(exc)) from exc
+                if config_legend != changed.legend:
+                    changed = replace(changed, legend=config_legend)
             if changed == service:
                 return service
             changed = replace(changed, updated_at=time.time())
