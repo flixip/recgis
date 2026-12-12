@@ -30,14 +30,16 @@ class LegendError(ValueError):
 
 
 def default_legend() -> dict[str, Any]:
-    '''新服务的默认图例：显示、贴着左下角（和以前的自动图例同一个位置）。
+    '''新服务的默认图例：**不显示**，用户想看图例就在服务详情里手动勾上。
 
+    以前默认开，结果是每发布一个 COG 往地图上贴一张图例——十二波段那种一屏贴六块，
+    还都不是用户要的。位置和排布仍先填好默认值，勾上之后不用再调。
     `columns` 是"沿排布方向的格数"：横向 = 排数，纵向 = 列数。默认横向两排——
     十个条目挤成一条横带子既不好看也看不清。
     每次返回新对象——不要给两个服务共享同一个 dict。
     '''
     return {
-        'visible': True,
+        'visible': False,
         'title': '',
         'position': 'bottom-left',
         'direction': 'horizontal',

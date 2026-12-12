@@ -25,7 +25,7 @@ def tif(tmp_path, make_tif):
 
 def test_default_is_complete():
     default = legend.default_legend()
-    assert default == {"visible": True, "title": "", "position": "bottom-left",
+    assert default == {"visible": False, "title": "", "position": "bottom-left",
                        "direction": "horizontal", "columns": 2, "numbers": True}
     # 每次都是新对象：两个服务不能共享同一个 dict
     assert default is not legend.default_legend()
@@ -70,9 +70,9 @@ def test_legend_does_not_bump_rev(store, tif):
     service = store.create(path=tif, render_raw={"mode": "continuous", "bidx": [1]})
     assert service.legend == legend.default_legend()
 
-    changed = store.update(service.id, legend_raw={"title": "高程图例", "visible": False})
+    changed = store.update(service.id, legend_raw={"title": "高程图例", "visible": True})
     assert changed.rev == 1                          # 图例不影响瓦片缓存
-    assert changed.legend["title"] == "高程图例" and changed.legend["visible"] is False
+    assert changed.legend["title"] == "高程图例" and changed.legend["visible"] is True
 
     same = store.update(service.id, legend_raw={"title": "高程图例"})
     assert same == changed                           # 一样的东西不算改
@@ -90,7 +90,7 @@ def test_legend_survives_reload(store, tif):
     store.update(service.id, legend_raw={
         "position": "top-right", "columns": 3, "numbers": False, "direction": "vertical"})
     loaded = ServiceStore(store.path).get(service.id)
-    assert loaded.legend == {"visible": True, "title": "", "position": "top-right",
+    assert loaded.legend == {"visible": False, "title": "", "position": "top-right",
                              "direction": "vertical", "columns": 3, "numbers": False}
 
 
