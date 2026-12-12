@@ -5,8 +5,8 @@
  */
 import type {
   BrowseDto, ClassifyDto, CogStateDto, ConversionDto, Counts, DeletionDto, LegendConfigDto,
-  RampDto, RasterInfoDto, ServiceDto, SpecDto, TableDto, VectorDto, VectorInfoDto, VectorStateDto,
-  ViewDto,
+  LegendDto, RampDto, RasterInfoDto, ServiceDto, SpecDto, TableDto, VectorDto, VectorInfoDto,
+  VectorStateDto, ViewDto,
 } from './types'
 
 const BASE: string =
@@ -68,6 +68,13 @@ export const api = {
 
   /** 默认档：服务端按 RenderHelper 规则选，最省事 */
   spec: (path: string) => request<SpecDto>(`/api/spec?path=${encodeURIComponent(path)}`),
+
+  /** 按一份没保存的 render 算图例：草稿态的预览不再由前端自己猜颜色 */
+  legend: (path: string, render: Record<string, unknown>) =>
+    request<{ path: string; config: Record<string, unknown>; legend: LegendDto }>(
+      `/api/legend?path=${encodeURIComponent(path)}`
+      + `&render=${encodeURIComponent(JSON.stringify(render))}`,
+    ),
 
   bounds: (path: string) =>
     request<{ bounds: [[number, number], [number, number]] }>(

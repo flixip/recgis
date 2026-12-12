@@ -148,12 +148,14 @@ function previewOf(draft: Config, mode: RenderMode, classes: ClassBucketDto[],
   }
   if (draft.use_file_palette && saved.kind === 'entries') return saved
 
+  // 到这里说明 /api/legend 还没回来（或者根本拿不到）。先给个"值和颜色都还没有"
+  // 的条目壳，别拿 CATEGORICAL_COLORS 冒充：那套十色和地图上的类目半毛钱关系没有。
   return {
     kind: 'entries',
-    entries: classes.slice(0, 24).map((item, index) => ({
-      value: item.value,
-      color: item.color ?? CATEGORICAL_COLORS[index % CATEGORICAL_COLORS.length],
-    })),
+    entries: classes
+      .filter((item) => item.color)
+      .slice(0, 24)
+      .map((item) => ({ value: item.value, color: item.color as string })),
   }
 }
 
@@ -203,6 +205,33 @@ export function RenderEditor(props: Props) {
   }, [])
 
   const colorsOf = (name: string) => ramps[name] ?? []
+
+  /**
+   * 草稿态的图例内容问服务端（`/api/legend`）：唯一值要按色带给每个值分色，
+   * 这条规则只该有一份实现（瓦片也是它），前端不拿 8 个色标去猜。
+   * 改动停下 220ms 再问，免得敲分段值时一路刷请求。
+   */
+  const [expectedLegend, setExpectedLegend] = useState<LegendDto | null>(null)
+  const draftKey = JSON.stringify([
+    mode, draft.mode, draft.bidx, draft.colormap, draft.colors, draft.rescale,
+    draft.breaks, draft.labels, draft.use_file_palette, draft.mask_cond,
+  ])
+
+  useEffect(() => {
+    if (!path || mode === 'rgb') {
+      setExpectedLegend(null)
+      return
+    }
+    let alive = true
+    const timer = window.setTimeout(() => {
+      api.legend(path, draft)
+        .then((data) => { if (alive) setExpectedLegend(data.legend) })
+        .catch(() => { if (alive) setExpectedLegend(null) })
+    }, 220)
+    return () => { alive = false; window.clearTimeout(timer) }
+    // draft 整体当依赖会每敲一个字都重发，这里只认上面那份快照
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey, path, mode])
 
   /**
    * 断点回服务端算：等间距/分位数/自然间断三种口径都落在像元上，
@@ -491,7 +520,7 @@ export function RenderEditor(props: Props) {
         </div>
 
         <LegendFields legend={legendDraft} kind={legendKindOf(mode)}
-                      preview={previewOf(draft, mode, classes, savedLegend, ramps)}
+                      preview={expectedLegend ?? previewOf(draft, mode, classes, savedLegend, ramps)}
                       fallbackTitle={serviceName}
                       onChange={setLegendDraft} />
       </div>
