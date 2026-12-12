@@ -53,11 +53,6 @@ export function LegendFields({ legend, kind, preview, fallbackTitle, onChange }:
               </div>
 
               <div className="mgis-render-row">
-                <label>位置</label>
-                <span className="mgis-render-hint">界面偏好 → 图例区</span>
-              </div>
-
-              <div className="mgis-render-row">
                 <label>排布</label>
                 <div className="mgis-render-choice">
                   {(['horizontal', 'vertical'] as const).map((value) => {
