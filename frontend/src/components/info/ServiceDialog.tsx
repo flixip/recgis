@@ -134,7 +134,6 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
     <Modal
       title={<>{service.name}</>}
       subtitle={subtitle}
-      width={780}
       onClose={onClose}
       footer={
         <>

@@ -99,6 +99,8 @@
   --mgis-radius-pill: 10px;
   --mgis-shadow: 0 18px 48px rgba(18, 28, 40, .26);
   --mgis-mask: rgba(20, 28, 38, .38);
+  /* 属性面板的统一宽度：改这一个数字，所有浮层跟着变 */
+  --mgis-modal-w: 680px;
 }
 
 /* 暗色：只覆盖色值，规则一条不动。挂在 <html data-theme> 上，
@@ -831,7 +833,7 @@ body {
   display: flex; align-items: center; justify-content: center; z-index: 1100;
 }
 .mgis-modal {
-  width: min(560px, 92vw); max-height: 76vh; display: flex; flex-direction: column;
+  width: min(var(--mgis-modal-w), 94vw); max-height: 76vh; display: flex; flex-direction: column;
   background: var(--mgis-surface); border-radius: var(--mgis-radius); box-shadow: var(--mgis-shadow);
   overflow: hidden;
 }

@@ -58,7 +58,6 @@ export function InfoDialog(props: Props) {
         <span className={`mgis-kind mgis-kind--${resource.kind}`} />
         {isVector ? '矢量' : '栅格'} · <span title={dir}>{dir}</span>
       </>}
-      width={680}
       onClose={props.onClose}
       footer={
         <>
