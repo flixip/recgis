@@ -878,15 +878,11 @@ body {
 .mgis-render-hint { color: var(--mgis-text-faint); font-size: var(--mgis-fs-xs); }
 .mgis-legend-block {
   border: 1px dashed var(--mgis-line); border-radius: 10px;
-  padding: 8px 10px 10px; background: var(--mgis-surface-2);
-}
-.mgis-legend-block-head { display: flex; align-items: center; gap: 6px; }
-.mgis-legend-block-head > label {
-  color: var(--mgis-text-mid); font-size: var(--mgis-fs-sm); width: 76px; flex: none;
+  padding: 9px 10px 10px; background: var(--mgis-surface-2);
 }
 .mgis-legend-block-body {
   display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
-  margin-top: 8px; align-items: stretch;
+  align-items: stretch;
 }
 .mgis-legend-block-fields { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .mgis-legend-block-fields .mgis-render-row > label { width: 60px; }

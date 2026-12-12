@@ -296,6 +296,14 @@ export function RenderEditor(props: Props) {
   const patch = (next: Config) => setDraft(next)
   const set = (key: string, value: unknown) => patch({ ...draft, [key]: value })
 
+  /** 输入框里不写等号：纯值列表自动补 `=`；带比较符（<=0）的原样传，让服务端报原文 */
+  const maskText = mask.replace(/^=/, '')
+  const setMaskText = (text: string) => {
+    const body = text.trim()
+    const bare = body === '' || /^[-\d.,\s]+$/.test(body)
+    set('mask_cond', bare ? (body ? `=${body}` : '') : body)
+  }
+
   /** 切 mode = 整份替换：旧键一个都不带过来，只有 nodata 列表是例外。
    *  切到分级时顺手按当前方法/段数回服务端算一遍断点（默认的自然间断）。 */
   const switchMode = (next: RenderMode) => {
@@ -625,9 +633,9 @@ export function RenderEditor(props: Props) {
 
         <div className="mgis-render-row">
           <label htmlFor="mgis-mask">nodata 值</label>
-          <input id="mgis-mask" value={mask} placeholder="=1,2,3"
-                 title="列出的值当没数据（透明），逗号分隔；留空就不挖。文件自己声明的 nodata 照旧起作用"
-                 onChange={(event) => set('mask_cond', event.target.value)} />
+          <input id="mgis-mask" value={maskText} placeholder="1,2,3"
+                 title="列出的值当没数据（透明），逗号分隔，不用写等号；留空就不挖。文件自己声明的 nodata 照旧起作用"
+                 onChange={(event) => setMaskText(event.target.value)} />
         </div>
 
         <LegendFields legend={legendDraft} kind={legendKindOf(mode)}
@@ -637,7 +645,7 @@ export function RenderEditor(props: Props) {
       </div>
 
       <div className="mgis-render-note">
-        nodata 只做等值列表：写 <code>=0</code> 或 <code>=1,2,3</code>，逗号分隔，留空不挖。
+        nodata 只做等值列表：写 <code>0</code> 或 <code>1,2,3</code>，逗号分隔，不用写等号，留空不挖。
         文件里声明的 nodata 照旧起作用；这里补的是"值合法但其实是空"的那批（比如 0 被画成白色）。
       </div>
 

@@ -479,7 +479,10 @@ def main() -> int:
         pick_ramp("viridis")
 
         # 8b. nodata 值：值合法但其实是空的像元（比如 0 被画成白色），写值列表让服务挖掉
-        page.locator("#mgis-mask").fill("=1")
+        #     输入框里不写等号，`=` 由前端补——存下来的仍是 =1（契约没动）
+        page.locator("#mgis-mask").fill("1")
+        check("nodata 输入框里看不到等号", page.locator("#mgis-mask").input_value() == "1",
+              page.locator("#mgis-mask").input_value())
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-05-nodata.png"))
         page.get_by_role("button", name="应用").click()
@@ -510,7 +513,7 @@ def main() -> int:
               page.locator(".mgis-render-error").inner_text()[:80])
         rev_text = page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first.inner_text()
         check("被拒不动 rev", "v3" in rev_text, rev_text.replace("\n", " "))
-        page.locator("#mgis-mask").fill("=1")
+        page.locator("#mgis-mask").fill("1")
 
         # 8d. 图例：渲染表单里的一段（和波段/nodata 并排），一起应用——rev 一个都不动
         check("图例行就在渲染表单里",
@@ -558,6 +561,9 @@ def main() -> int:
         page.wait_for_timeout(1200)
         check("关掉图例后它从图上消失",
               page.locator(".mgis-legend-stack--tl .mgis-legend-box").count() == 0)
+        check("不勾时整块虚线框也收起来",
+              page.locator(".mgis-legend-block").count() == 0
+              and page.locator("#mgis-legend-visible").count() == 1)
         page.get_by_label("图例", exact=True).check()
         page.get_by_role("button", name="应用").click()
         page.wait_for_timeout(1200)
