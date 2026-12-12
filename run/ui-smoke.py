@@ -350,20 +350,20 @@ def main() -> int:
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-03-applied.png"))
 
-        # 8b. nodata 条件：值合法但其实是空的像元，写条件让服务把它们挖掉
-        page.locator("#mgis-mask").fill("<=1")
+        # 8b. nodata 值：值合法但其实是空的像元（比如 0 被画成白色），写值列表让服务挖掉
+        page.locator("#mgis-mask").fill("=1")
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-05-nodata.png"))
         page.get_by_role("button", name="保存渲染").click()
         page.wait_for_timeout(1500)
-        check("加了 nodata 条件也能存", "已更新" in modal.inner_text())
+        check("加了 nodata 值也能存", "已更新" in modal.inner_text())
         rev_text = page.locator(".mgis-panel .mgis-list .mgis-item",
                                 has_text="2019_autumn.cog").first.inner_text()
         check("nodata 改动也升 rev", "v3" in rev_text, rev_text.replace("\n", " "))
         sid = next((item["id"] for item in get("/api/services")["services"]
                     if item["name"] == "2019_autumn.cog"), None)
         query = get(f"/api/services/{sid}/spec")["query"] if sid else {}
-        check("条件进了渲染描述", query.get("mask_cond") == "<=1",
+        check("值列表进了渲染描述", query.get("mask_cond") == "=1",
               json.dumps(query, ensure_ascii=False))
         # 算法名写错 titiler 会 400/500，所以"出得来一张 PNG"就是它真被认了
         try:
@@ -373,6 +373,18 @@ def main() -> int:
         except urllib.error.HTTPError as exc:
             ok_tile, detail = False, f"{exc.code} {exc.read()[:120]!r}"
         check("带算法的瓦片真的出得来", ok_tile, detail)
+
+        # 8c. 区间不接受：只做等值列表，把服务端原文贴出来
+        page.locator("#mgis-mask").fill("<=0")
+        page.get_by_role("button", name="保存渲染").click()
+        page.wait_for_timeout(1200)
+        check("区间被拒且说明只做等值",
+              "只支持等值列表" in page.locator(".mgis-render-error").inner_text(),
+              page.locator(".mgis-render-error").inner_text()[:80])
+        rev_text = page.locator(".mgis-panel .mgis-list .mgis-item",
+                                has_text="2019_autumn.cog").first.inner_text()
+        check("被拒不动 rev", "v3" in rev_text, rev_text.replace("\n", " "))
+        page.locator("#mgis-mask").fill("=1")
 
         # 9. 校验交给服务端：非法参数原文贴在表单下，rev 不动
         page.locator("#mgis-ramp").fill("viridis")

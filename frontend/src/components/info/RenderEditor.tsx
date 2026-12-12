@@ -80,13 +80,13 @@ export function RenderEditor(props: Props) {
   const bands = meta.bands
   const bidx = (draft.bidx as number[] | undefined) ?? [1]
   const band = bidx[0] ?? 1
-  /** 条件式 nodata：跟形态无关，切形态要留着（它说的是"哪些像元没数据"，不是怎么上色） */
+  /** nodata 值列表：跟形态无关，切形态要留着（它说的是"哪些值是空的"，不是怎么上色） */
   const mask = String(draft.mask_cond ?? '')
 
   const patch = (next: Config) => setDraft(next)
   const set = (key: string, value: unknown) => patch({ ...draft, [key]: value })
 
-  /** 切 mode = 整份替换：旧键一个都不带过来，只有 nodata 条件是例外 */
+  /** 切 mode = 整份替换：旧键一个都不带过来，只有 nodata 列表是例外 */
   const switchMode = (next: RenderMode) => {
     setMode(next)
     patch({ ...defaultConfig(next, meta, stats, meta.palette), mask_cond: mask })
@@ -297,16 +297,16 @@ export function RenderEditor(props: Props) {
         )}
 
         <div className="mgis-render-row">
-          <label htmlFor="mgis-mask">nodata 条件</label>
-          <input id="mgis-mask" value={mask} placeholder="<=0"
-                 title="命中的像元当没数据（透明）。能用 < <= > >= = !=；= 后面可接一串值，如 =1,2,3"
+          <label htmlFor="mgis-mask">nodata 值</label>
+          <input id="mgis-mask" value={mask} placeholder="=1,2,3"
+                 title="列出的值当没数据（透明），逗号分隔；留空就不挖。文件自己声明的 nodata 照旧起作用"
                  onChange={(event) => set('mask_cond', event.target.value)} />
         </div>
       </div>
 
       <div className="mgis-render-note">
-        nodata 条件留空就不挖。文件自己声明的 nodata 照旧起作用；这里补的是"值合法但其实是空"的那批，
-        写 <code>&lt;=0</code>、<code>&gt;=9999</code> 或 <code>=1,2,3</code>。
+        只做等值列表：写 <code>=0</code> 或 <code>=1,2,3</code>，逗号分隔，留空不挖。
+        文件里声明的 nodata 照旧起作用；这里补的是"值合法但其实是空"的那批（比如 0 被画成白色）。
       </div>
 
       {error && <div className="mgis-render-error">{error}</div>}

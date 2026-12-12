@@ -205,8 +205,9 @@ class Stretch:
 class RenderBase:
     """换哪几个波段、怎么拉伸、哪些像元算没数据。形态无关，四态共用。
 
-    `mask` 存的是**规范条件文本**（`<=0` / `=1,2,3`），不是文件声明的 nodata：
-    文件里的 nodata 是数据属性（reader 自己用），这里的条件是渲染时额外要挖掉的一批像元。
+    `mask` 存的是**规范文本**（`=1,2,3`），不是文件声明的 nodata：
+    文件里的 nodata 是数据属性（reader 自己用），这里是渲染时额外要挖掉的一批值。
+    只做等值列表：区间（`<=0`）容易把"值合法只是很小"的真数据一起挖掉。
     """
     bands: tuple[BandIndex, ...]
     stretch: Stretch = Stretch()
@@ -315,7 +316,7 @@ class Render:
         if row and row.get("nodata") is not None:      # 0 是合法 nodata，别按真值判
             params.append(("nodata", str(row["nodata"])))
         if self.base.mask:
-            # 条件比单个 nodata 值复杂（区间/列表），交给 ttserver 注册的 maskcond 算法
+            # 一串值没法用单个 `nodata=` 表达，交给 ttserver 注册的 maskcond 算法
             params += [("algorithm", MASK_ALGORITHM),
                        ("algorithm_params",
                         json.dumps({"cond": self.base.mask}, separators=(",", ":")))]
@@ -480,7 +481,7 @@ class RenderInput(TypedDict, total=False):
     palette: list[str]                          # 仅 query 形状（类比的 colors）
     ticks: list[float]
     use_file_palette: bool                      # unique 专用：颜色取自源文件色表
-    mask_cond: str                              # nodata 条件：'<=0' / '>=9999' / '=1,2,3'
+    mask_cond: str                              # nodata 值列表：'=0' / '=1,2,3'
 
 
 MODE_KEYS: Final[dict[Mode, frozenset[str]]] = {
@@ -583,7 +584,7 @@ def parse_render(raw: Any, *, shape: Literal["config", "query"] = "config",
     try:
         mask = nodata.parse(data.get("mask_cond"))
     except nodata.CondError as exc:            # 契约层只认 GeoError
-        raise GeoError(f"nodata 条件不合法：{exc}") from None
+        raise GeoError(f"nodata 值不合法：{exc}") from None
     base = RenderBase(bands=bands, stretch=Stretch.parse(data.get("rescale")), mask=mask)
 
     if mode == "rgb":
