@@ -188,7 +188,7 @@ export function RenderEditor(props: Props) {
   const [classMethod, setClassMethod] = useState<(typeof CLASS_METHODS)[number]['id']>('jenks')
   const [classCount, setClassCount] = useState(() => {
     const saved = (config.breaks as number[] | undefined)?.length
-    return saved ? Math.min(9, Math.max(3, saved - 1)) : 5
+    return saved ? Math.min(12, Math.max(3, saved - 1)) : 5
   })
   const [classBusy, setClassBusy] = useState(false)
   const [classError, setClassError] = useState<string | null>(null)
@@ -272,6 +272,8 @@ export function RenderEditor(props: Props) {
         labels: breakLabels(result.breaks).map((item) => item.label),
         colors,
       }))
+      // 请求的是"要几段"，回来的是"真分得出几段"：窄簇去重会少一段，下拉跟着实际值走
+      setClassCount(segments)
     } catch (failure) {
       setClassError((failure as Error).message)
     } finally {
@@ -327,10 +329,31 @@ export function RenderEditor(props: Props) {
 
   const breaks = (draft.breaks as number[] | undefined) ?? []
   const colors = (draft.colors as string[] | undefined) ?? []
+  /** 分级段数的唯一真源是断点：n 段 = n+1 个值；断点还没填时才退回颜色个数 */
+  const segmentCount = breaks.length >= 2 ? breaks.length - 1 : colors.length
   /** 分级段名：与 colors 平行的数组；唯一值那边 labels 是 {值: 别名} 的字典 */
   const labels = Array.isArray(draft.labels) ? (draft.labels as string[]) : []
   const aliases = (!Array.isArray(draft.labels) && draft.labels && typeof draft.labels === 'object'
     ? draft.labels : {}) as Record<string, string>
+
+  /** 让下拉、分段值、色块三者始终认同一份断点：
+   *  选档重算、手改分段值、切波段、还原都会走到这里，不会出现"下拉写 5 段、下面只画 4 个"。 */
+  useEffect(() => {
+    if (mode !== 'classes') return
+    if (segmentCount < 1) return
+    if (segmentCount !== classCount) setClassCount(segmentCount)
+    if (colors.length === segmentCount) return
+    setDraft((previous) => {
+      const old = (previous.colors as string[] | undefined) ?? []
+      return {
+        ...previous,
+        colors: Array.from({ length: segmentCount },
+          (_, index) => old[index] ?? CLASS_PALETTE[index % CLASS_PALETTE.length]),
+      }
+    })
+    // 数组每次渲染都是新引用，只认长度；其余依赖都是稳定值
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, segmentCount, colors.length])
 
   /** 这一段默认写什么：用户清了输入框就回落到区间，而不是留白 */
   const rangeText = (index: number): string =>
@@ -572,7 +595,10 @@ export function RenderEditor(props: Props) {
               <label htmlFor="mgis-class-count" className="mgis-render-tight">段数</label>
               <select id="mgis-class-count" value={classCount} disabled={classBusy}
                       onChange={(event) => pickClassCount(Number(event.target.value))}>
-                {CLASS_COUNTS.map((value) => <option key={value} value={value}>{value}</option>)}
+                {CLASS_COUNTS.includes(classCount)
+                  ? CLASS_COUNTS.map((value) => <option key={value} value={value}>{value}</option>)
+                  : [...CLASS_COUNTS, classCount].sort((a, b) => a - b)
+                    .map((value) => <option key={value} value={value}>{value}</option>)}
               </select>
               {classBusy && <span className="mgis-render-hint">算断点…</span>}
             </div>
@@ -602,11 +628,14 @@ export function RenderEditor(props: Props) {
             <div className="mgis-render-row mgis-render-row--top">
               <label>颜色 / 标签</label>
               <div className="mgis-render-colors mgis-render-colors--pairs">
-                {colors.map((color, index) => (
+                {Array.from({ length: segmentCount }, (_, index) => {
+                  const color = colors[index] ?? CLASS_PALETTE[index % CLASS_PALETTE.length]
+                  return (
                   <div className="mgis-class-color" key={index}>
                     <input type="color" value={color}
                            onChange={(event) => {
-                             const next = colors.slice()
+                             const next = Array.from({ length: segmentCount },
+                               (_, slot) => colors[slot] ?? CLASS_PALETTE[slot % CLASS_PALETTE.length])
                              next[index] = event.target.value
                              patch({ ...draft, colors: next })
                            }} />
@@ -614,12 +643,14 @@ export function RenderEditor(props: Props) {
                            placeholder={rangeText(index)}
                            title="图例上显示的名字；清空就写区间"
                            onChange={(event) => {
-                             const next = colors.map((_, slot) => labels[slot] ?? '')
+                             const next = Array.from({ length: segmentCount },
+                               (_, slot) => labels[slot] ?? '')
                              next[index] = event.target.value
                              patch({ ...draft, labels: next })
                            }} />
                   </div>
-                ))}
+                  )
+                })}
                 <div className="mgis-render-steps">
                   <button className="mgis-btn mgis-btn-sm" onClick={splitLast}
                           disabled={breaks.length < 2}>＋ 段</button>
