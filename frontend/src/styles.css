@@ -236,17 +236,33 @@ body {
 }
 .mgis-rail-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-accent); }
 
-/* 操作 dock：底边中间横一条，面板从它上方展开。
-   底边中间是地图上唯一没人占的地方——图层管理器在右上，图例四角可摆。 */
-.mgis-dock {
-  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
-  z-index: 1030; display: flex; flex-direction: column; align-items: center; gap: 8px;
+/* 操作 dock：三种落位——横条贴底边中间、竖条贴右边中间、收起成右边一个小方块。
+   面板永远朝地图内侧长（横排往上、竖排往左），不往边上挤。 */
+.mgis-dock { position: absolute; z-index: 1030; display: flex; gap: 8px; }
+.mgis-dock--bottom {
+  bottom: 14px; left: 50%; transform: translateX(-50%);
+  flex-direction: column; align-items: center;
 }
+.mgis-dock--right {
+  right: 10px; top: 50%; transform: translateY(-50%);
+  flex-direction: row; align-items: center;
+}
+.mgis-dock--hidden { right: 10px; top: 50%; transform: translateY(-50%); }
+.mgis-dock-cube {
+  display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; padding: 0;
+  background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius); box-shadow: 0 6px 18px rgba(18, 28, 40, .18);
+  color: var(--mgis-text-mid); cursor: pointer;
+}
+.mgis-dock-cube:hover { color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); }
+
 .mgis-dock-bar {
   display: flex; gap: 2px; padding: 3px;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
   border-radius: var(--mgis-radius); box-shadow: 0 6px 18px rgba(18, 28, 40, .18);
 }
+.mgis-dock--right .mgis-dock-bar { flex-direction: column; }
 .mgis-dock-btn {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   width: 52px; height: 42px; padding: 0; border: 0; border-radius: var(--mgis-radius-sm);
@@ -255,6 +271,20 @@ body {
 .mgis-dock-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
 .mgis-dock-btn.is-on { background: var(--mgis-accent-soft); color: var(--mgis-accent); }
 .mgis-dock-btn span { font-size: 9.5px; line-height: 1; letter-spacing: .02em; }
+
+/* 横竖互换 / 收起：跟算子在同一条上，但不占一个算子的宽度 */
+.mgis-dock-sep { flex: none; background: var(--mgis-line-soft); }
+.mgis-dock--bottom .mgis-dock-sep { width: 1px; margin: 5px 2px; }
+.mgis-dock--right .mgis-dock-sep { height: 1px; margin: 2px 5px; }
+.mgis-dock-mini {
+  display: flex; align-items: center; justify-content: center; align-self: stretch;
+  padding: 0; border: 0; border-radius: var(--mgis-radius-sm);
+  background: none; color: var(--mgis-text-faint); cursor: pointer;
+}
+.mgis-dock--bottom .mgis-dock-mini { width: 24px; }
+.mgis-dock--right .mgis-dock-mini { height: 24px; }
+.mgis-dock-mini:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-dock-mini .is-down { transform: rotate(90deg); }
 
 .mgis-dock-panel {
   width: 258px; max-height: calc(100vh - 180px); overflow: auto;
@@ -278,25 +308,26 @@ body {
 .mgis-dock-type.is-out { background: var(--mgis-accent-soft); color: var(--mgis-accent); }
 .mgis-dock-note { margin-top: 9px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
 
-/* 标题条下的页签：文件夹 / 服务。点开的那个下沿一道亮线，再点收起 */
-.mgis-tabs {
+/* 标题条下的页签：文件夹 / 服务。点开的那个下沿一道亮线，再点收起。
+   名字带 side：浮层详情里已经有一套 .mgis-tabs/.mgis-tab，别撞。 */
+.mgis-side-tabs {
   flex: none; display: flex; gap: 2px; padding: 0 6px;
   background: var(--mgis-side-head-bg);
   border-bottom: 1px solid var(--mgis-line);
 }
-.mgis-tab {
+.mgis-side-tab {
   display: inline-flex; align-items: center; gap: 5px;
   height: 30px; padding: 0 9px; border: 0; border-bottom: 2px solid transparent;
   background: none; color: var(--mgis-text-mid); font-size: var(--mgis-fs-sm); cursor: pointer;
 }
-.mgis-tab:hover { color: var(--mgis-text-strong); }
-.mgis-tab.is-on { color: var(--mgis-text-strong); border-bottom-color: var(--mgis-accent); }
-.mgis-tab-icon { display: inline-flex; color: inherit; }
-.mgis-tab em {
+.mgis-side-tab:hover { color: var(--mgis-text-strong); }
+.mgis-side-tab.is-on { color: var(--mgis-text-strong); border-bottom-color: var(--mgis-accent); }
+.mgis-side-tab-icon { display: inline-flex; color: inherit; }
+.mgis-side-tab em {
   font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
   min-width: 10px; text-align: center;
 }
-.mgis-tab.is-on em { color: var(--mgis-accent); }
+.mgis-side-tab.is-on em { color: var(--mgis-accent); }
 
 /* 一栏的内容：动作条 + 可滚的列表，撑满页签与页脚之间 */
 .mgis-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -565,12 +596,17 @@ body {
 
 /* ---------------------------------------------------------------- 图层管理器 */
 .mgis-layer-panel {
-  position: absolute; top: 10px; right: 10px; z-index: 1020; width: 286px;
+  position: absolute; z-index: 1020; width: 286px;
   max-height: calc(100% - 20px); display: flex; flex-direction: column;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
   border-radius: var(--mgis-radius); box-shadow: 0 6px 20px rgba(18, 28, 40, .12);
   overflow: hidden;
 }
+/* 四角由「界面偏好」定，默认右上 */
+.mgis-layer-panel--tl { top: 10px; left: 10px; }
+.mgis-layer-panel--tr { top: 10px; right: 10px; }
+.mgis-layer-panel--bl { bottom: 10px; left: 10px; }
+.mgis-layer-panel--br { bottom: 10px; right: 10px; }
 
 .mgis-layer-head {
   display: flex; align-items: center; gap: 6px; flex: none;
@@ -794,6 +830,28 @@ body {
 .mgis-modal-foot {
   display: flex; align-items: center; gap: 8px; padding: 9px 14px;
   border-top: 1px solid var(--mgis-line-soft); background: var(--mgis-surface-3);
+}
+
+/* ---------------------------------------------------------- 界面偏好 */
+.mgis-prefs { padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+.mgis-pref-row { display: flex; align-items: center; gap: 12px; }
+.mgis-pref-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mgis-pref-label { font-size: var(--mgis-fs); color: var(--mgis-text-strong); font-weight: 550; }
+.mgis-pref-note { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); line-height: 1.45; }
+.mgis-choice {
+  flex: none; display: inline-flex; gap: 2px; padding: 2px;
+  background: var(--mgis-surface-2); border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius-sm);
+}
+.mgis-choice-btn {
+  padding: 3px 9px; border: 0; border-radius: var(--mgis-radius-xs);
+  background: none; color: var(--mgis-text-mid); font-size: var(--mgis-fs-sm); cursor: pointer;
+}
+.mgis-choice-btn:hover { color: var(--mgis-text-strong); }
+.mgis-choice-btn.is-on { background: var(--mgis-accent); color: var(--mgis-on-accent); }
+.mgis-prefs-note {
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+  border-top: 1px dashed var(--mgis-line-soft); padding-top: 9px; line-height: 1.5;
 }
 
 /* ---------------------------------------------------------- 资源详情（浮层内页签） */

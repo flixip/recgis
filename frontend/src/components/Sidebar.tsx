@@ -12,7 +12,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { BASEMAPS, baseMapUrl } from '../basemap'
 import {
-  ChevronIcon, FolderIcon, FolderOpenIcon, GlobeIcon, MoonIcon, MoreIcon, PanelIcon,
+  ChevronIcon, FolderIcon, FolderOpenIcon, GearIcon, GlobeIcon, MoonIcon, MoreIcon, PanelIcon,
   PlusIcon, PublishIcon, RasterIcon, ServiceIcon, SunIcon, TrashIcon, VectorIcon, XIcon,
 } from '../icons'
 import { buildMounts, type DirNode, type MountNode } from '../tree'
@@ -57,6 +57,7 @@ interface Props {
   onPublishUrl: (url: string) => void
   onBase: (id: string | null) => void
   onTheme: () => void
+  onPrefs: () => void
   onCollapse: () => void
 }
 
@@ -201,6 +202,10 @@ export function Sidebar(props: Props) {
           <span className="mgis-sub">目录 · 渲染 · 瓦片</span>
         </div>
         <div className="mgis-spacer" />
+        <button className="mgis-icon-btn mgis-icon-btn--lg" title="界面偏好：控件摆哪"
+                aria-label="界面偏好" onClick={props.onPrefs}>
+          <GearIcon />
+        </button>
         <button className="mgis-icon-btn mgis-icon-btn--lg" title={props.theme === 'dark' ? '切成浅色' : '切成暗色'}
                 aria-label="切换主题" onClick={props.onTheme}>
           {props.theme === 'dark' ? <SunIcon /> : <MoonIcon />}
@@ -211,12 +216,12 @@ export function Sidebar(props: Props) {
         </button>
       </header>
 
-      <nav className="mgis-tabs" role="tablist" aria-label="侧栏分区">
+      <nav className="mgis-side-tabs" role="tablist" aria-label="侧栏分区">
         {TABS.map((item) => (
           <button key={item.id} role="tab" aria-selected={tab === item.id}
-                  className={`mgis-tab${tab === item.id ? ' is-on' : ''}`}
+                  className={`mgis-side-tab${tab === item.id ? ' is-on' : ''}`}
                   onClick={() => pick(item.id)}>
-            <span className="mgis-tab-icon">{item.icon}</span>
+            <span className="mgis-side-tab-icon">{item.icon}</span>
             <span>{item.label}</span>
             <em>{tabCount[item.id]}</em>
           </button>

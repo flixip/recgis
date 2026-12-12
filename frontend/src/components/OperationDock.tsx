@@ -1,17 +1,18 @@
-/** 操作 dock：浮在地图底部中间的一条工具条，点哪个算子就从上面展开它的小面板。
+/** 操作 dock：浮在地图上的工具条，点哪个算子就展开它的小面板。
+ *
+ * 两种展开形态（prefs.dockLayout）：横条贴底边中间、竖条贴右边中间；
+ * 收起后是右边一个小方块，点一下原样回来。
  *
  * 为什么不放侧栏：算子只会越加越多，塞进侧栏要么滚一长条、要么挤成图标墙；
  * 而且算子是"就地试一下"的轻动作，贴着地图更顺手。
  * 选文件夹那种重活仍然走 modal——它要整块地方挑路径，dock 不需要。
  *
- * 放底部中间是为了不撞四角：图层管理器在右上、图例四角可摆，
- * 底边中间这块谁也占不到。
- *
  * 每个算子有固定的入参类型和出参类型（OPERATIONS），面板照签名长出来，
  * 不给每种操作各写一套判断。引擎还没接，这里先把形态和签名定死。
  */
 import { useState } from 'react'
-import { ToolIcon, XIcon } from '../icons'
+import { ChevronIcon, SwapIcon, ToolIcon, XIcon } from '../icons'
+import type { DockLayout } from '../prefs'
 
 /** 一个算子的签名：几样入参、一样出参。类型是有限几种，界面只照签名画。 */
 interface OpArg {
@@ -55,12 +56,30 @@ const OPERATIONS: Operation[] = [
   },
 ]
 
-export function OperationDock() {
+interface Props {
+  layout: DockLayout
+  closed: boolean
+  onLayout: (layout: DockLayout) => void
+  onClosed: (closed: boolean) => void
+}
+
+export function OperationDock({ layout, closed, onLayout, onClosed }: Props) {
   const [open, setOpen] = useState<string | null>(null)
   const active = OPERATIONS.find((item) => item.id === open) ?? null
 
+  if (closed) {
+    return (
+      <div className="mgis-dock mgis-dock--hidden">
+        <button className="mgis-dock-cube" title="展开操作" aria-label="展开操作"
+                onClick={() => onClosed(false)}>
+          <ToolIcon size={17} />
+        </button>
+      </div>
+    )
+  }
+
   return (
-    <div className="mgis-dock">
+    <div className={`mgis-dock mgis-dock--${layout}`}>
       {active && (
         <div className="mgis-dock-panel" role="dialog" aria-label={active.name}>
           <div className="mgis-dock-head">
@@ -98,6 +117,15 @@ export function OperationDock() {
             <span>{item.label}</span>
           </button>
         ))}
+        <span className="mgis-dock-sep" />
+        <button className="mgis-dock-mini" title="横排 / 竖排"
+                aria-label="横排 / 竖排" onClick={() => onLayout(layout === 'bottom' ? 'right' : 'bottom')}>
+          <SwapIcon />
+        </button>
+        <button className="mgis-dock-mini" title="收起成方块"
+                aria-label="收起成方块" onClick={() => { setOpen(null); onClosed(true) }}>
+          <ChevronIcon className={layout === 'bottom' ? 'is-down' : undefined} />
+        </button>
       </div>
     </div>
   )

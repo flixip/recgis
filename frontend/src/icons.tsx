@@ -172,3 +172,18 @@ export const ToolIcon = ({ size = 13, className }: IconProps) => (
     <path d="M14.4 6.4a3.6 3.6 0 0 1 4.9-4.6l-2.5 2.5.9 3 3 .9 2.5-2.5a3.6 3.6 0 0 1-4.6 4.9l-8.4 8.4a2 2 0 1 1-2.8-2.8z" />
   </svg>
 )
+
+/** 偏好：一圈齿 + 中间一个孔，标准的"设置" */
+export const GearIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="12" cy="12" r="3.1" />
+    <path d="M12 3.2v2.1M12 18.7v2.1M4.6 7.9l1.8 1.1M17.6 15l1.8 1.1M4.6 16.1l1.8-1.1M17.6 9l1.8-1.1" />
+  </svg>
+)
+
+/** 横竖互换：一上一下两个箭头 */
+export const SwapIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M4 8.5h13.4M14.2 5.3l3.2 3.2-3.2 3.2M20 15.5H6.6M9.8 12.3 6.6 15.5l3.2 3.2" />
+  </svg>
+)

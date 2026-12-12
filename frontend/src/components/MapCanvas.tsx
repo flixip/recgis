@@ -11,6 +11,7 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import { api } from '../api'
 import type { BaseMap } from '../basemap'
+import type { Corner } from '../prefs'
 import type { Layer } from '../types'
 
 interface Props {
@@ -18,10 +19,17 @@ interface Props {
   fit?: { id: string; key: number } | null
   /** 底图也是服务（BASEMAPS 里的一张），单选、只切哪张，不进图层数组 */
   base: BaseMap | null
+  /** 缩放控件在哪个角（界面偏好里定） */
+  zoom: Corner
 }
 
 /** 图层 pane 的起点：底图在 200，Leaflet 的 popup 在 700，中间这段归图层用。 */
 const PANE_BASE = 300
+
+/** 偏好里的四角缩写就是 Leaflet 的角名缩写，只差个前缀 */
+const ZOOM_CORNER: Record<Corner, L.ControlPosition> = {
+  tl: 'topleft', tr: 'topright', bl: 'bottomleft', br: 'bottomright',
+}
 
 /** 要素上挂个名字，鼠标移上去能认出是谁（属性里没有就用要素 id）。 */
 const LABEL_FIELDS = ['name', 'NAME', 'Name', 'title', 'label', '名称', '省', '市']
@@ -39,7 +47,7 @@ function labelOf(properties: Record<string, unknown> | null, fallback: string): 
 /** 一层的 pane 名：id 是路径，得先洗成合法的 CSS/JS 标识符片段。 */
 const paneNameOf = (id: string) => `mgis-pane-${id.replace(/[^\w-]+/g, '_')}`
 
-export function MapCanvas({ layers, fit, base }: Props) {
+export function MapCanvas({ layers, fit, base, zoom }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const tilesRef = useRef<Map<string, L.TileLayer>>(new Map())
@@ -50,7 +58,7 @@ export function MapCanvas({ layers, fit, base }: Props) {
   useEffect(() => {
     if (!hostRef.current || mapRef.current) return
     const host = hostRef.current
-    const map = L.map(host, { zoomControl: true, attributionControl: true })
+    const map = L.map(host, { zoomControl: false, attributionControl: true })
     map.setView([34.8, 113.9], 6)
     mapRef.current = map
     // 侧栏收起/展开会让画布整块变宽，Leaflet 不知道容器变了会留着旧瓦片、右下角露白
@@ -66,6 +74,15 @@ export function MapCanvas({ layers, fit, base }: Props) {
       baseRef.current = { id: '', tiles: [] }
     }
   }, [])
+
+  /** 缩放按钮换角：Leaflet 的 position 建的时候就写死了，只能拆了重建一个 */
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+    const control = L.control.zoom({ position: ZOOM_CORNER[zoom] })
+    control.addTo(map)
+    return () => { control.remove() }
+  }, [zoom])
 
   /** 底图换张 = 把旧的几张瓦片撤掉、按新底图的顺序重挂（永远垫在最下面的 tilePane） */
   useEffect(() => {

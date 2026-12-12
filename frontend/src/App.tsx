@@ -7,10 +7,12 @@ import { LayerPanel } from './components/LayerPanel'
 import { LegendStack } from './components/LegendStack'
 import { OperationDock } from './components/OperationDock'
 import { Sidebar } from './components/Sidebar'
+import { PreferenceDialog } from './components/PreferenceDialog'
 import { InfoDialog } from './components/info/InfoDialog'
 import { ServiceDialog } from './components/info/ServiceDialog'
-import { MoonIcon, PanelIcon, SunIcon } from './icons'
+import { GearIcon, MoonIcon, PanelIcon, SunIcon } from './icons'
 import { applyTheme, initialTheme, type Theme } from './theme'
+import { initialPrefs, savePrefs, type Prefs } from './prefs'
 import type {
   CogStateDto, Layer, RasterInfoDto, ResourceDto, ServiceDto, TableDto, VectorInfoDto,
   ViewDto,
@@ -56,6 +58,15 @@ export function App() {
   /** 侧栏收起后地图占满，左上一个竖条按钮能再拉出来 */
   const [sideOpen, setSideOpen] = useState(true)
   const [theme, setTheme] = useState<Theme>(initialTheme)
+  /** 控件摆哪：dock 横竖、图层管理器与缩放按钮在哪个角。落 localStorage */
+  const [prefs, setPrefs] = useState<Prefs>(initialPrefs)
+  const [prefsOpen, setPrefsOpen] = useState(false)
+
+  const updatePrefs = (patch: Partial<Prefs>) => setPrefs((current) => {
+    const next = { ...current, ...patch }
+    savePrefs(next)
+    return next
+  })
 
   useEffect(() => { applyTheme(theme) }, [theme])
   const flipTheme = () => setTheme((value) => (value === 'dark' ? 'light' : 'dark'))
@@ -376,6 +387,7 @@ export function App() {
           onPublishUrl={onPublishUrl}
           onBase={setBaseId}
           onTheme={flipTheme}
+          onPrefs={() => setPrefsOpen(true)}
           onCollapse={() => setSideOpen(false)}
         />
       )}
@@ -386,6 +398,10 @@ export function App() {
             <button className="mgis-rail-btn" title="展开侧栏" aria-label="展开侧栏"
                     onClick={() => setSideOpen(true)}>
               <PanelIcon />
+            </button>
+            <button className="mgis-rail-btn" title="界面偏好" aria-label="界面偏好"
+                    onClick={() => setPrefsOpen(true)}>
+              <GearIcon />
             </button>
             <button className="mgis-rail-btn" title="切换主题" aria-label="切换主题"
                     onClick={flipTheme}>
@@ -398,10 +414,11 @@ export function App() {
           <div className={`mgis-toast mgis-toast--${notice.kind}`}>{notice.text}</div>
         )}
 
-        <MapCanvas layers={layers} fit={fit} base={base} />
+        <MapCanvas layers={layers} fit={fit} base={base} zoom={prefs.zoom} />
 
         <LayerPanel
           layers={layers}
+          corner={prefs.layers}
           activeId={activeId}
           baseId={baseId}
           onBase={setBaseId}
@@ -419,7 +436,12 @@ export function App() {
 
         <LegendStack layers={layers} />
 
-        <OperationDock />
+        <OperationDock
+          layout={prefs.dockLayout}
+          closed={prefs.dockClosed}
+          onLayout={(dockLayout) => updatePrefs({ dockLayout })}
+          onClosed={(dockClosed) => updatePrefs({ dockClosed })}
+        />
       </div>
 
       {picking && (
@@ -451,6 +473,10 @@ export function App() {
           onSaved={onServiceSaved}
           onAddToMap={(service) => { setServiceOpen(null); void onAddService(service) }}
         />
+      )}
+
+      {prefsOpen && (
+        <PreferenceDialog prefs={prefs} onChange={updatePrefs} onClose={() => setPrefsOpen(false)} />
       )}
     </div>
   )

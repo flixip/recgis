@@ -5,7 +5,7 @@
 服务落盘在 .minigis/services.json，脚本开始前先清空，保证从零开始。
 
 DOM 契约（侧栏是「文件夹 / 服务」两个页签，一次只开一栏；算子在底边的 dock 上）：
-    .mgis-tab          页签（文件夹 / 服务），点当前那个收起
+    .mgis-side-tab          页签（文件夹 / 服务），点当前那个收起
     .mgis-panel        一栏的内容（动作条 + 树）
     .mgis-row--file    文件行（点开属性浮层，⤴ 发布）—— 只在文件夹栏里
     .mgis-row--svc     服务行（点入图，≡ 属性，× 删服务）—— 只在服务栏里
@@ -78,7 +78,7 @@ def svc_names(page) -> list[str]:
 
 def show_tab(page, label: str) -> None:
     """切到某一栏。已经是那栏就什么都不做——再点一次是收起，会把后面的选择器全饿死。"""
-    tab = page.locator(".mgis-tab", has_text=label)
+    tab = page.locator(".mgis-side-tab", has_text=label)
     if tab.get_attribute("aria-selected") != "true":
         tab.click()
         page.wait_for_timeout(200)
@@ -120,7 +120,7 @@ def main() -> int:
 
         # 顶层布局：侧栏自带标题栏，地图那边没有全宽头
         check("侧栏自带标题栏", page.locator(".mgis-side-head .mgis-brand").count() == 1)
-        tabs = page.locator(".mgis-tab")
+        tabs = page.locator(".mgis-side-tab")
         check("标题条下是文件夹 / 服务两个页签",
               tabs.count() == 2 and "文件夹" in tabs.nth(0).inner_text()
               and "服务" in tabs.nth(1).inner_text())
@@ -154,6 +154,56 @@ def main() -> int:
         page.wait_for_timeout(200)
         check("面板能收起", page.locator(".mgis-dock-panel").count() == 0)
 
+        # 界面偏好：dock 横竖 / 收起，图层管理器与缩放按钮换角
+        page.locator(".mgis-side-head button[title^='界面偏好']").click()
+        page.wait_for_timeout(300)
+        prefs_modal = page.locator(".mgis-modal")
+        check("偏好面板列出三组控件", prefs_modal.locator(".mgis-pref-row").count() == 3)
+        dock_row = prefs_modal.locator(".mgis-pref-row").nth(0)
+        dock_row.get_by_role("button", name="竖", exact=True).click()
+        page.wait_for_timeout(300)
+        check("dock 切到竖条贴右边", page.locator(".mgis-dock--right").count() == 1)
+        prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="收起", exact=True).click()
+        page.wait_for_timeout(300)
+        check("dock 收成右边一个小方块",
+              page.locator(".mgis-dock--hidden .mgis-dock-cube").count() == 1
+              and page.locator(".mgis-dock-bar").count() == 0)
+        # 遮罩盖着地图，点方块之前先关面板
+        prefs_modal.locator(".mgis-modal-x").click()
+        page.wait_for_timeout(300)
+        page.locator(".mgis-dock-cube").click()
+        page.wait_for_timeout(300)
+        check("点方块原样展开", page.locator(".mgis-dock--right .mgis-dock-bar").count() == 1)
+
+        page.locator(".mgis-side-head button[title^='界面偏好']").click()
+        page.wait_for_timeout(300)
+        prefs_modal = page.locator(".mgis-modal")
+        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="左上").click()
+        page.wait_for_timeout(300)
+        check("图层管理器搬到左上", page.locator(".mgis-layer-panel--tl").count() == 1)
+        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("button", name="右下").click()
+        page.wait_for_timeout(300)
+        zoom_corner = page.evaluate(
+            """() => {
+                 const box = document.querySelector('.leaflet-control-zoom');
+                 const host = box && box.parentElement;
+                 return host ? host.className : 'none';
+               }"""
+        )
+        check("缩放按钮搬到右下", "leaflet-bottom" in zoom_corner and "leaflet-right" in zoom_corner,
+              zoom_corner)
+
+        # 收回默认，后面的断言按右上/左上来的
+        prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="横", exact=True).click()
+        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="右上").click()
+        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("button", name="左上").click()
+        page.wait_for_timeout(300)
+        check("偏好改完立刻生效", page.locator(".mgis-dock--bottom").count() == 1
+              and page.locator(".mgis-layer-panel--tr").count() == 1)
+        prefs_modal.locator(".mgis-modal-x").click()
+        page.wait_for_timeout(300)
+        check("关掉偏好面板", page.locator(".mgis-prefs").count() == 0)
+
         check("暗色是默认（白底刺眼）",
               page.evaluate("document.documentElement.dataset.theme") == "dark")
         check("文件树按文件夹铺开",
@@ -161,8 +211,8 @@ def main() -> int:
         check("文件行有自己的图标（不是方块）",
               page.locator(".mgis-row--file .mgis-row-icon svg").count() >= 1)
 
-        # 侧栏能收起来、再拉回来
-        page.locator(".mgis-side-head button").nth(1).click()
+        # 侧栏能收起来、再拉回来（标题条右起：偏好 / 主题 / 收起）
+        page.locator(".mgis-side-head button").nth(2).click()
         page.wait_for_timeout(400)
         check("收起后侧栏没了、把手在", page.locator(".mgis-side").count() == 0
               and page.locator(".mgis-rail").count() == 1)
