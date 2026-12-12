@@ -18,7 +18,7 @@
 """
 from minigis.render import classify, nodata
 from minigis.render.errors import GeoError
-from minigis.render.spec import *
+from minigis.render.spec import *  # noqa: F403  ← 32 个值对象逐个列没意义，见 __all__ 收口
 from minigis.render.spec import __all__ as _spec_all
 from minigis.render.schema import (
     CONFIG_KEYS, MODE_KEYS, QUERY_KEYS, RenderInput, parse_render,

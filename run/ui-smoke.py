@@ -858,9 +858,10 @@ def main() -> int:
         more = page.locator(".mgis-legend-more")
         check("条目装不下时先说还有几项", more.count() == 1 and "还有 2 项" in more.inner_text(),
               more.inner_text() if more.count() else "")
-        height = lambda: page.evaluate(
-            "() => document.querySelector('.mgis-legend-preview canvas')"
-            ".getBoundingClientRect().height")
+        def height() -> float:
+            return page.evaluate(
+                "() => document.querySelector('.mgis-legend-preview canvas')"
+                ".getBoundingClientRect().height")
         before = height()
         more.click()
         page.wait_for_timeout(300)

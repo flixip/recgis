@@ -5,7 +5,7 @@ from rasterio.features import shapes
 
 import numpy as np
 
-from minigis.core.gdalcmd import gdalinfo_cmd, gdalwarp_cmd, run
+from minigis.core.gdalcmd import gdalinfo_cmd, run
 from minigis.core.primitives import (
     as_src, as_window, nodata_mask, to_rasterio_resampling, write_raster,
 )

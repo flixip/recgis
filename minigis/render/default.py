@@ -9,9 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from minigis.render.errors import GeoError
 from minigis.render.spec import (
-    BandIndex, ContinuousRender, FilePalette, RampName, RampPaint, RenderBase,
+    BandIndex, ContinuousRender, FilePalette, Mode, RampName, RampPaint, RenderBase,
     RenderSpec, RgbRender, Span, Stretch, UniqueRender,
 )
 

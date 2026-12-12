@@ -80,9 +80,9 @@ def as_window(win):
     原样返回，(t, l, h, w) 像元四元组构造，None 给 None。'''
     if win is None or hasattr(win, 'col_off'):
         return win
-    t, l, h, w = win
+    top, left, height, width = win
     from rasterio.windows import Window
-    return Window(col_off=l, row_off=t, width=w, height=h)
+    return Window(col_off=left, row_off=top, width=width, height=height)
 
 
 def as_bounds(b):

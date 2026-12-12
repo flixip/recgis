@@ -5,16 +5,14 @@
 """
 from __future__ import annotations
 
-import json
 from typing import Any, Final, Literal, TypedDict
 
 from minigis.render import nodata
 from minigis.render.errors import GeoError
 from minigis.render.spec import (
-    BandIndex, CATEGORICAL_RAMPS, ClassesRender, ContinuousRender, FilePalette, Hex,
-    Ladder, LadderStep, MAX_CLASSES, MAX_TICKS, MAX_UNIQUE, MODES, Mode, RampName,
-    RampPaint, RenderBase, RgbRender, Rule, Span, Stretch, UniqueEntry, UniqueRender,
-    hex_color, rgba,
+    BandIndex, ClassesRender, ContinuousRender, FilePalette, Hex,
+    Ladder, LadderStep, MAX_CLASSES, MAX_TICKS, MAX_UNIQUE, MODES, Mode, Paint, RampPaint, RenderBase, RenderSpec, RgbRender, Rule, Stretch, UniqueEntry,
+    UniqueRender, hex_color,
 )
 
 

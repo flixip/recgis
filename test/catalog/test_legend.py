@@ -11,7 +11,6 @@ import pytest
 from minigis.catalog import legend
 from minigis.catalog.publish import ServiceError, ServiceStore
 from minigis import render
-from minigis.services import gisserver
 
 
 @pytest.fixture

@@ -160,7 +160,6 @@ class Scanner:
                            for suffix, path in sorted(parts.items()) if suffix != ".shp")
             resources.append(self._resource(main, "vector", extras))
 
-        by_name = {name: path for name, (path, _kind) in candidates.items()}
         by_stem = {Path(name).stem: name for name in candidates}
 
         attached: dict[str, list[Sidecar]] = {name: [] for name in candidates}

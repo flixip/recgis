@@ -4,7 +4,9 @@ from __future__ import annotations
 from typing import Literal
 
 from minigis.render.errors import GeoError
-from minigis.render.spec import ClassesRender, ContinuousRender, RgbRender, UniqueRender
+from minigis.render.spec import (
+    ClassesRender, ContinuousRender, RenderSpec, RgbRender, UniqueRender,
+)
 
 
 def legend_kind(spec: RenderSpec) -> Literal["ramp", "blocks", "entries"]:
