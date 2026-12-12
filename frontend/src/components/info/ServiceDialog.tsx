@@ -2,15 +2,19 @@
  *
  * 和 InfoDialog 的分工：那边是"看一个真源"（只有属性，没有渲染），
  * 这边是"看一个服务"——General 与属性表都从真源继承，只有可视化页是服务自己的东西。
- * 所以栅格服务三页里，属性表没有、可视化有；矢量服务正好相反。
+ * 所以栅格服务三页里属性表没有、可视化有；矢量服务的可视化里只有图例（没有渲染表单）。
+ *
+ * 可视化的写入口只有一个：底部的「应用」。渲染参数和图例一起发 PATCH，rev 只在
+ * 渲染真的变了时才涨（图例影响的是说明牌，不是瓦片）。
  */
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import type {
-  RasterInfoDto, ServiceDto, SpecDto, TableDto, VectorInfoDto,
+  LegendConfigDto, RasterInfoDto, ServiceDto, SpecDto, TableDto, VectorInfoDto,
 } from '../../types'
 import { Modal } from '../Modal'
 import { AttributeTab } from './AttributeTab'
+import { LegendOnlyForm } from './LegendOnlyForm'
 import { RasterGeneral } from './RasterGeneral'
 import { Row, Section } from './parts'
 import { RenderEditor } from './RenderEditor'
@@ -90,16 +94,19 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
     }
   }
 
-  /** 渲染参数是服务唯一可写的东西：存回去就拿新的 rev 与 spec */
-  const saveRender = async (config: Record<string, unknown> | null) => {
+  /** 可视化页唯一的写入口：渲染（矢量没有）与图例一次发出去，rev 只跟渲染走 */
+  const saveService = async (config: Record<string, unknown> | null, legend: LegendConfigDto) => {
     setSaving(true)
     setError(null)
     try {
-      const updated = await api.updateService(service.id, { render: config })
-      const own = await api.serviceSpec(updated.id)
-      setSpec(own)
+      const updated = await api.updateService(
+        service.id, isVector ? { legend } : { render: config, legend })
+      if (!isVector) setSpec(await api.serviceSpec(updated.id))
       onSaved(updated)
-      setNotice(config ? '渲染已更新，图上按新参数重画' : '已重置为推荐档')
+      const sameLegend = JSON.stringify(updated.legend) === JSON.stringify(service.legend)
+      setNotice(updated.rev !== service.rev
+        ? '渲染已更新，图上按新参数重画'
+        : sameLegend ? '表单和服务上存的一样，没改动' : '图例已更新，图上按新名字/位置重摆')
     } catch (failure) {
       setError((failure as Error).message)
       setNotice(null)          // 失败就别留着上一次的成功提示
@@ -110,7 +117,7 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: 'general', label: 'General' },
-    ...(!isExternal && !isVector ? [{ id: 'render' as Tab, label: '可视化' }] : []),
+    ...(!isExternal ? [{ id: 'render' as Tab, label: '可视化' }] : []),
     ...(!isExternal && isVector ? [{ id: 'table' as Tab, label: '属性表', count: table?.total }] : []),
   ]
 
@@ -173,19 +180,36 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
         )}
 
         {tab === 'render' && (
-          spec ? (
+          isVector ? (
+            <>
+              {notice && <div className="mgis-note mgis-note--ok">{notice}</div>}
+              <LegendOnlyForm
+                key={JSON.stringify(service.legend)}
+                legend={service.legend}
+                serviceName={service.name}
+                saving={saving}
+                error={error}
+                onSave={(next) => void saveService(null, next)}
+              />
+              <div className="mgis-note">
+                矢量的描边/填充是图层的事（图层管理器里改颜色），服务这边只管图例怎么摆。
+              </div>
+            </>
+          ) : spec ? (
             <>
               {notice && <div className="mgis-note mgis-note--ok">{notice}</div>}
               <RenderEditor
-                key={`${service.rev}-${JSON.stringify(spec.config)}`}
+                key={`${service.rev}-${JSON.stringify(spec.config)}-${JSON.stringify(service.legend)}`}
                 config={spec.config}
+                legend={service.legend}
                 meta={spec.meta}
                 stats={raster?.stats ?? null}
                 classes={raster?.classes ?? []}
+                savedLegend={spec.legend}
+                serviceName={service.name}
                 saving={saving}
                 error={error}
-                onSave={(config) => void saveRender(config)}
-                onReset={() => void saveRender(null)}
+                onSave={(config, legend) => void saveService(config, legend)}
               />
             </>
           ) : (

@@ -105,6 +105,20 @@ export interface SpecDto {
 /** 渲染形态：与 minigis/core/render.py 的 MODES 一一对应，改一处必须改另一处。 */
 export type RenderMode = 'rgb' | 'continuous' | 'unique' | 'classes'
 
+/** 图例配置：服务自己的展示参数，和渲染参数分家（改它不升 rev、不重画瓦片）。
+ *
+ * 字段照 VRMS 的白名单：地图级的 visible/title/position + 条目级的
+ * direction/columns/numbers。位置收在服务上，同角多份由前端竖着摞。
+ */
+export interface LegendConfigDto {
+  visible: boolean
+  title: string                       // 空 = 用服务名
+  position: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+  direction: 'horizontal' | 'vertical'  // 色带朝向 / 条目排布方向
+  columns: number                     // 1–3：条目网格列数
+  numbers: boolean                    // 是否把数值写出来
+}
+
 /** 服务来源：local = 目录真源发布出来的；external = 粘进来的 XYZ 模板（只读）。
  *
  * 服务是入图的唯一入口——图层不持有文件路径，只持有 serviceId。
@@ -118,6 +132,7 @@ export interface ServiceDto {
   path: string | null
   url: string | null
   render: Record<string, unknown> | null
+  legend: LegendConfigDto
   mode: RenderMode | null
   rev: number
   created_at: number

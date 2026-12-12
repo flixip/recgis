@@ -2,12 +2,14 @@ import { useEffect, useState } from 'react'
 import { api } from './api'
 import { BASEMAPS, DEFAULT_BASEMAP_ID } from './basemap'
 import { MapCanvas } from './components/MapCanvas'
-import { CatalogPanel } from './components/CatalogPanel'
 import { FolderPicker } from './components/FolderPicker'
 import { LayerPanel } from './components/LayerPanel'
-import { Legend } from './components/Legend'
+import { LegendStack } from './components/LegendStack'
+import { Sidebar } from './components/Sidebar'
 import { InfoDialog } from './components/info/InfoDialog'
 import { ServiceDialog } from './components/info/ServiceDialog'
+import { MoonIcon, PanelIcon, SunIcon } from './icons'
+import { applyTheme, initialTheme, type Theme } from './theme'
 import type {
   CogStateDto, Layer, RasterInfoDto, ResourceDto, ServiceDto, TableDto, VectorInfoDto,
   ViewDto,
@@ -50,6 +52,12 @@ export function App() {
   /** 底图是单选：null = 不要底图；换一张就换一张 */
   const [baseId, setBaseId] = useState<string | null>(DEFAULT_BASEMAP_ID)
   const [serviceOpen, setServiceOpen] = useState<ServiceDto | null>(null)
+  /** 侧栏收起后地图占满，左上一个竖条按钮能再拉出来 */
+  const [sideOpen, setSideOpen] = useState(true)
+  const [theme, setTheme] = useState<Theme>(initialTheme)
+
+  useEffect(() => { applyTheme(theme) }, [theme])
+  const flipTheme = () => setTheme((value) => (value === 'dark' ? 'light' : 'dark'))
 
   const refresh = async () => {
     const next = await api.view()
@@ -336,28 +344,12 @@ export function App() {
     })
   }
 
-  /** 图例跟着"选中的那层"；没选就退到最上面一层可见的 */
-  const shown = layers.find((layer) => layer.id === activeId && layer.visible)
-    ?? [...layers].reverse().find((layer) => layer.visible)
-
   const base = BASEMAPS.find((item) => item.id === baseId) ?? null
 
   return (
     <div className="mgis-app">
-      <header className="mgis-head">
-        <div className="mgis-brand">minigis</div>
-        <div className="mgis-sub">目录 · 渲染 · 瓦片</div>
-        {notice && (
-          <div className={`mgis-notice mgis-notice--${notice.kind}`}>{notice.text}</div>
-        )}
-        <div className="mgis-spacer" />
-        <div className="mgis-stat">
-          {layers.length} 层 · {view ? `${view.counts.resources} 资源` : '未连接'}
-        </div>
-      </header>
-
-      <main className="mgis-body">
-        <CatalogPanel
+      {sideOpen && (
+        <Sidebar
           view={view}
           roots={roots}
           services={services}
@@ -365,6 +357,7 @@ export function App() {
           inspecting={busy === 'inspect'}
           busy={busy}
           baseId={baseId}
+          theme={theme}
           onBrowse={() => setPicking(true)}
           onUnmount={onUnmount}
           onSelect={onSelect}
@@ -374,61 +367,50 @@ export function App() {
           onDeleteService={onDeleteService}
           onPublishUrl={onPublishUrl}
           onBase={setBaseId}
+          onTheme={flipTheme}
+          onCollapse={() => setSideOpen(false)}
+        />
+      )}
+
+      <div className="mgis-stage">
+        {!sideOpen && (
+          <div className="mgis-rail">
+            <button className="mgis-rail-btn" title="展开侧栏" aria-label="展开侧栏"
+                    onClick={() => setSideOpen(true)}>
+              <PanelIcon />
+            </button>
+            <button className="mgis-rail-btn" title="切换主题" aria-label="切换主题"
+                    onClick={flipTheme}>
+              {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+            </button>
+          </div>
+        )}
+
+        {notice && (
+          <div className={`mgis-toast mgis-toast--${notice.kind}`}>{notice.text}</div>
+        )}
+
+        <MapCanvas layers={layers} fit={fit} base={base} />
+
+        <LayerPanel
+          layers={layers}
+          activeId={activeId}
+          baseId={baseId}
+          onBase={setBaseId}
+          onActive={setActiveId}
+          onToggle={onToggle}
+          onOpacity={onOpacity}
+          onMove={onMove}
+          onReorder={onReorder}
+          onRename={onRename}
+          onLocate={onLocate}
+          onOpen={setServiceOpen}
+          onRemove={onRemoveLayer}
+          onClear={() => { setLayers([]); setActiveId(null) }}
         />
 
-        <div className="mgis-stage">
-          <MapCanvas layers={layers} fit={fit} base={base} />
-
-          <LayerPanel
-            layers={layers}
-            activeId={activeId}
-            baseId={baseId}
-            onBase={setBaseId}
-            onActive={setActiveId}
-            onToggle={onToggle}
-            onOpacity={onOpacity}
-            onMove={onMove}
-            onReorder={onReorder}
-            onRename={onRename}
-            onLocate={onLocate}
-            onOpen={setServiceOpen}
-            onRemove={onRemoveLayer}
-            onClear={() => { setLayers([]); setActiveId(null) }}
-          />
-
-          {shown && (
-            <div className="mgis-legend-box">
-              <div className="mgis-legend-head">
-                {shown.service.name}
-                <em>{shown.kind === 'vector'
-                  ? '矢量'
-                  : shown.service.source === 'external'
-                    ? '外部服务'
-                    : shown.spec?.render_helper === 'recommend' ? '服务端推荐' : '服务渲染'}</em>
-              </div>
-              {shown.kind === 'vector' ? (
-                <div className="mgis-legend">
-                  <div className="mgis-legend-row">
-                    <i style={{ background: shown.color }} />
-                    <span>{shown.feature?.features.length ?? 0} 个要素</span>
-                  </div>
-                  <div className="mgis-legend-meta">描边与填充同色 · 悬停看名称</div>
-                </div>
-              ) : shown.service.source === 'external' ? (
-                <div className="mgis-legend-meta">{shown.service.url}</div>
-              ) : (
-                <>
-                  {shown.spec && <Legend legend={shown.spec.legend} />}
-                  <div className="mgis-legend-meta">
-                    {shown.spec?.meta.bands} 波段 · {shown.spec?.meta.shape[1]}×{shown.spec?.meta.shape[0]}
-                    {(shown.spec?.meta.ovrs.length ?? 0) > 0 && ` · ovr ${shown.spec?.meta.ovrs.join('/')}`}
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </main>
+        <LegendStack layers={layers} />
+      </div>
 
       {picking && (
         <FolderPicker roots={roots} onClose={() => setPicking(false)} onPick={onPick} />

@@ -4,6 +4,13 @@
 并且 test_data 已在 catalog 里挂上——脚本自己会去 POST mount，重复挂也没事。
 服务落盘在 .minigis/services.json，脚本开始前先清空，保证从零开始。
 
+DOM 契约（这一轮侧栏改成一棵树，别再找"资源/服务"页签了）：
+    .mgis-row--file    文件行（点开属性浮层，⤴ 发布）
+    .mgis-row--svc     服务行（点入图，≡ 属性，× 删服务）
+    .mgis-row--base    底图（单选，只在侧栏「服务」组里）
+    .mgis-side-actions 「连接文件夹」「添加服务」
+    .mgis-side-add     粘外部 XYZ 模板的内联表单
+
 跑法：
     E:\\miniconda3\\python.exe run\\ui-smoke.py
 截图落在 run/shots/ 下。
@@ -62,6 +69,10 @@ def row_names(page) -> list[str]:
     return page.locator(".mgis-layer-item .mgis-layer-name").all_inner_texts()
 
 
+def svc_names(page) -> list[str]:
+    return page.locator(".mgis-tree .mgis-row--svc .mgis-row-name").all_inner_texts()
+
+
 def layer_z(page) -> dict[str, int]:
     """图层 id -> 它的 pane 的 zIndex（pane 名里带服务 id）。"""
     return page.evaluate(
@@ -94,10 +105,40 @@ def main() -> int:
         page_errors: list[str] = []
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         page.goto(BASE + "/", wait_until="networkidle")
+        page.wait_for_selector(".mgis-tree .mgis-row--file")
+
+        # 顶层布局：侧栏自带标题栏，地图那边没有全宽头
+        check("侧栏自带标题栏", page.locator(".mgis-side-head .mgis-brand").count() == 1)
+        check("连接文件夹与添加服务并排", page.locator(".mgis-side-actions button").count() == 2)
+        check("暗色是默认（白底刺眼）",
+              page.evaluate("document.documentElement.dataset.theme") == "dark")
+        check("文件树按文件夹铺开",
+              page.locator(".mgis-row--dir .mgis-row-icon svg").count() >= 1)
+        check("文件行有自己的图标（不是方块）",
+              page.locator(".mgis-row--file .mgis-row-icon svg").count() >= 1)
+
+        # 侧栏能收起来、再拉回来
+        page.locator(".mgis-side-head button").nth(1).click()
+        page.wait_for_timeout(400)
+        check("收起后侧栏没了、把手在", page.locator(".mgis-side").count() == 0
+              and page.locator(".mgis-rail").count() == 1)
+        page.locator(".mgis-rail button").first.click()
+        page.wait_for_timeout(400)
+        check("把手能把侧栏拉回来", page.locator(".mgis-side").count() == 1)
+
+        # 图层管理器的两个块各自可收
+        groups = page.locator(".mgis-layer-group")
+        check("图层管理器分底图 / 叠加图层两块", groups.count() == 2)
+        groups.first.click()
+        page.wait_for_timeout(200)
+        check("底图块能收起", page.locator(".mgis-bm-list").count() == 0)
+        groups.first.click()
+        page.wait_for_timeout(200)
+        check("再点又展开", page.locator(".mgis-bm-list").count() == 1)
 
         # 0. 详情浮层：栅格只有 General 一页，矢量多一页属性表
         modal = page.locator(".mgis-modal")
-        page.locator(".mgis-item", has_text="2019_autumn.tif").first.click()
+        page.locator(".mgis-row--file", has_text="2019_autumn.tif").first.click()
         modal.wait_for(state="visible")
         page.wait_for_selector(".mgis-modal .mgis-stats tbody tr")
 
@@ -114,7 +155,7 @@ def main() -> int:
         check("取值分布十类", modal.locator(".mgis-class").count() == 10)
         stats_head = modal.locator(".mgis-sec-head").filter(has_text="统计").inner_text()
         check("抽样口径写在界面上", "1/21" in stats_head, stats_head)
-        check("侧栏不再被属性卡占住", page.locator(".mgis-panel .mgis-sec").count() == 0)
+        check("浮层开着时侧栏没被挤走", page.locator(".mgis-side .mgis-tree").count() == 1)
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "info-01-raster.png"))
 
@@ -122,7 +163,7 @@ def main() -> int:
         modal.wait_for(state="detached")
         check("Esc 关掉浮层", page.locator(".mgis-modal").count() == 0)
 
-        page.locator(".mgis-item", has_text="河南省.geojson").first.click()
+        page.locator(".mgis-row--file", has_text="河南省.geojson").first.click()
         modal.wait_for(state="visible")
         page.get_by_role("tab", name="属性表").wait_for()
         check("矢量有两个页签", modal.get_by_role("tab").count() == 2)
@@ -147,35 +188,35 @@ def main() -> int:
         page.get_by_role("tab", name="属性表").click()
         page.keyboard.press("Escape")
         page.locator(".mgis-modal").wait_for(state="detached")
-        page.locator(".mgis-item", has_text="2019_autumn.tif").first.click()
+        page.locator(".mgis-row--file", has_text="2019_autumn.tif").first.click()
         page.wait_for_selector(".mgis-modal .mgis-stats tbody tr")
         check("换文件后回到 General",
               page.get_by_role("tab", name="General").get_attribute("aria-selected") == "true")
         page.keyboard.press("Escape")
         page.locator(".mgis-modal").wait_for(state="detached")
 
-        # 1. 资源 → 发布成服务 → 服务页签 → 点它上图
-        page.locator(".mgis-item", has_text="河南省.geojson").first.click()
+        # 1. 资源 → 发布成服务（浮层里那条按钮）
+        page.locator(".mgis-row--file", has_text="河南省.geojson").first.click()
         page.get_by_role("button", name="发布为服务").click()
         page.wait_for_timeout(1200)
         check("发布后浮层自动关掉", page.locator(".mgis-modal").count() == 0)
-        page.locator(".mgis-item", has_text="2019_autumn.cog.tif").first.click()
-        page.get_by_role("button", name="发布为服务").click()
+
+        # 行上的 ⤴ 也能发布：不用进浮层
+        page.locator(".mgis-row--file", has_text="2019_autumn.cog.tif").first \
+            .locator("[title='发布为服务']").click()
         page.wait_for_timeout(2500)
 
-        page.get_by_role("tab", name="服务").click()
-        page.wait_for_timeout(300)
-        services = page.locator(".mgis-panel .mgis-list .mgis-item").all_inner_texts()
-        check("服务页签里有两个服务", len(services) == 2, str(services))
+        services = svc_names(page)
+        check("树里出现两个服务", len(services) == 2, str(services))
         check("服务行带模式标签",
-              page.locator(".mgis-panel .mgis-list .mgis-item .mgis-tag").count() >= 1)
+              page.locator(".mgis-row--svc .mgis-tag").count() >= 1)
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "svc-01-list.png"))
 
         # 点服务上图（列表顺序：后发布的在上）
-        page.locator(".mgis-panel .mgis-list .mgis-item", has_text="2019_autumn.cog").first.click()
+        page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first.click()
         page.wait_for_timeout(2200)
-        page.locator(".mgis-panel .mgis-list .mgis-item", has_text="河南省").first.click()
+        page.locator(".mgis-row--svc", has_text="河南省").first.click()
         page.wait_for_timeout(1200)
 
         names = row_names(page)
@@ -197,7 +238,8 @@ def main() -> int:
         page.wait_for_timeout(400)
         hidden = [item for item in panes(page) if item["kids"] == 0]
         check("关掉后那层不画了", len(hidden) == 1, json.dumps(panes(page), ensure_ascii=False))
-        check("眼睛变成空心", top.locator(".mgis-eye").inner_text().strip() == "○")
+        check("眼睛按下去就是灭的",
+              top.locator(".mgis-eye").get_attribute("aria-pressed") == "false")
         top.locator(".mgis-eye").click()
         page.wait_for_timeout(600)
         check("再点开又画出来", all(item["kids"] > 0 for item in panes(page)))
@@ -234,19 +276,18 @@ def main() -> int:
         check("列表最上的层 zIndex 更高",
               zs[after[0]] > zs[after[1]], json.dumps(zs, ensure_ascii=False))
 
-        # 5. 服务页签里粘一个外部 XYZ 模板
-        page.get_by_role("tab", name="服务").click()
-        page.locator(".mgis-service-add input").fill("https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+        # 5. 侧栏「添加服务」里粘一个外部 XYZ 模板
         page.get_by_role("button", name="添加服务").click()
+        page.locator(".mgis-side-add input").fill("https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+        page.get_by_role("button", name="添加", exact=True).click()
         page.wait_for_timeout(1500)
-        services = page.locator(".mgis-panel .mgis-list .mgis-item").all_inner_texts()
-        check("外部服务进列表", any("tile.openstreetmap.org" in item for item in services),
+        services = svc_names(page)
+        check("外部服务进树", any("tile.openstreetmap.org" in item for item in services),
               str(services))
         check("外部服务带「外部」标记",
-              page.locator(".mgis-panel .mgis-list .mgis-item .mgis-layer-tag").count() == 1)
+              page.locator(".mgis-row--svc .mgis-tag", has_text="外部").count() == 1)
 
-        page.locator(".mgis-panel .mgis-list .mgis-item",
-                     has_text="tile.openstreetmap.org").first.click()
+        page.locator(".mgis-row--svc", has_text="tile.openstreetmap.org").first.click()
         page.wait_for_timeout(1500)
         names = row_names(page)
         check("外部服务也能上图",
@@ -255,57 +296,54 @@ def main() -> int:
               page.locator(".mgis-layer-item").first.locator(".mgis-layer-tag").count() == 1)
 
         # 6. 模板不合法要拦住，不能静默建一个画不出来的服务
-        page.locator(".mgis-service-add input").fill("这里没有占位符")
+        # 成功添加后表单会自己收起来，这里再点开一次
         page.get_by_role("button", name="添加服务").click()
+        page.locator(".mgis-side-add input").fill("这里没有占位符")
+        page.get_by_role("button", name="添加", exact=True).click()
         page.wait_for_timeout(300)
         check("坏模板报错且不建服务",
-              page.locator(".mgis-note--error").count() == 1
-              and len(page.locator(".mgis-panel .mgis-list .mgis-item").all_inner_texts()) == 3)
+              page.locator(".mgis-note--error").count() == 1 and len(svc_names(page)) == 3,
+              str(svc_names(page)))
 
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "layers-02-three.png"))
 
-        # 6b. 生命周期分离：图层上的 × 只移出地图，服务还在
+        # 6b. 生命周期分离：图层上的 × 只移出地图，服务还在树里
         page.locator(".mgis-layer-item", has_text="tile.openstreetmap.org").first \
             .locator("[title='移出地图']").click()
         page.wait_for_timeout(400)
         check("× 只移出图层", len(row_names(page)) == 2, str(row_names(page)))
-        page.get_by_role("tab", name="服务").click()
-        check("移出后服务还在",
-              len(page.locator(".mgis-panel .mgis-list .mgis-item").all_inner_texts()) == 3)
+        check("移出后服务还在", len(svc_names(page)) == 3, str(svc_names(page)))
 
-
-        # 7. 底图服务单独一组：图层管理器里是单选块，服务页签里把 URL 摆出来
-        check("底图服务单独一组", page.locator(".mgis-group-head", has_text="底图服务").count() == 1)
-        cards = page.locator(".mgis-bm-cards .mgis-bm-card")
-        check("两张内置底图", cards.count() == 2, str(cards.all_inner_texts()))
-        card_url = page.locator(".mgis-bm-card-url").first.inner_text()
-        check("底图把 URL 显示出来", "{z}" in card_url and "autonavi" in card_url, card_url)
+        # 7. 底图是只读服务的一种：树里单开一组，单选，URL 挂在行 title 上
+        check("底图在树里单独一组",
+              page.locator(".mgis-subhead", has_text="底图").count() == 1)
+        radios = page.locator(".mgis-row--base")
+        check("单选块 = 两张底图 + 无底图", radios.count() == 3, str(radios.all_inner_texts()))
+        base_title = page.locator(".mgis-row--base").first.get_attribute("title")
+        check("底图把 URL 显示出来",
+              "{z}" in base_title and "autonavi" in base_title, base_title)
 
         def base_tiles() -> int:
             return page.locator(".leaflet-tile-pane img").count()
 
         check("默认那张底图在画", base_tiles() > 0, str(base_tiles()))
-        radios = page.locator(".mgis-bm-list .mgis-bm-item")
-        check("单选块 = 两张底图 + 无底图", radios.count() == 3, str(radios.all_inner_texts()))
-        page.locator(".mgis-bm-list .mgis-bm-item", has_text="高德矢量").click()
+        page.locator(".mgis-row--base", has_text="高德矢量").click()
         page.wait_for_timeout(1200)
         check("换一张底图，画布上还有瓦片", base_tiles() > 0, str(base_tiles()))
-        check("服务页签跟着变",
-              "显示中" in page.locator(".mgis-bm-cards .mgis-bm-card").nth(1).inner_text()
-              and "未使用" in page.locator(".mgis-bm-cards .mgis-bm-card").first.inner_text())
-        page.locator(".mgis-bm-list .mgis-bm-item", has_text="无底图").click()
+        check("显示中跟着换行",
+              "显示中" in page.locator(".mgis-row--base.is-on").inner_text())
+        page.locator(".mgis-row--base", has_text="无底图").click()
         page.wait_for_timeout(800)
         check("选「无底图」就真的没底图", base_tiles() == 0, str(base_tiles()))
-        page.locator(".mgis-bm-list .mgis-bm-item", has_text="高德影像").click()
+        page.locator(".mgis-row--base", has_text="高德影像").click()
         page.wait_for_timeout(1000)
         check("再选回来还有瓦片", base_tiles() > 0, str(base_tiles()))
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "layers-04-basemap.png"))
 
         # 8. 服务详情 → 可视化页签：改渲染 → 保存 → rev+1、瓦片地址换、图上重画
-        page.locator(".mgis-panel .mgis-list .mgis-item",
-                     has_text="tile.openstreetmap.org").first \
+        page.locator(".mgis-row--svc", has_text="tile.openstreetmap.org").first \
             .locator("[title='属性与渲染参数']").click()
         modal = page.locator(".mgis-modal")
         modal.wait_for(state="visible")
@@ -314,8 +352,7 @@ def main() -> int:
         page.keyboard.press("Escape")
         modal.wait_for(state="detached")
 
-        page.locator(".mgis-panel .mgis-list .mgis-item",
-                     has_text="2019_autumn.cog").first \
+        page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first \
             .locator("[title='属性与渲染参数']").click()
         modal.wait_for(state="visible")
         page.get_by_role("tab", name="可视化").wait_for()
@@ -326,6 +363,9 @@ def main() -> int:
         check("四种渲染形态都可选", modes.count() == 4, str(modes.all_inner_texts()))
         check("当前形态是唯一值（数据带调色板）",
               page.locator(".mgis-render-mode.is-on").inner_text().strip() == "唯一值")
+        check("横向至少两列（一列和纵向长得一样，那个档位没意义）",
+              page.locator("#mgis-legend-cols").input_value() == "2",
+              page.locator("#mgis-legend-cols").input_value())
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-01-unique.png"))
 
@@ -337,11 +377,10 @@ def main() -> int:
         page.get_by_role("button", name="用统计").click()
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-02-continuous.png"))
-        page.get_by_role("button", name="保存渲染").click()
+        page.get_by_role("button", name="应用").click()
         page.wait_for_timeout(1500)
         check("保存后提示已更新", "已更新" in modal.inner_text())
-        rev_text = page.locator(".mgis-panel .mgis-list .mgis-item",
-                                has_text="2019_autumn.cog").first.inner_text()
+        rev_text = page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first.inner_text()
         check("服务 rev 变成 v2", "v2" in rev_text, rev_text.replace("\n", " "))
         check("图层上的瓦片地址带上了新 rev",
               page.evaluate("""() => Array.from(document.querySelectorAll(
@@ -354,11 +393,10 @@ def main() -> int:
         page.locator("#mgis-mask").fill("=1")
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-05-nodata.png"))
-        page.get_by_role("button", name="保存渲染").click()
+        page.get_by_role("button", name="应用").click()
         page.wait_for_timeout(1500)
         check("加了 nodata 值也能存", "已更新" in modal.inner_text())
-        rev_text = page.locator(".mgis-panel .mgis-list .mgis-item",
-                                has_text="2019_autumn.cog").first.inner_text()
+        rev_text = page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first.inner_text()
         check("nodata 改动也升 rev", "v3" in rev_text, rev_text.replace("\n", " "))
         sid = next((item["id"] for item in get("/api/services")["services"]
                     if item["name"] == "2019_autumn.cog"), None)
@@ -376,38 +414,105 @@ def main() -> int:
 
         # 8c. 区间不接受：只做等值列表，把服务端原文贴出来
         page.locator("#mgis-mask").fill("<=0")
-        page.get_by_role("button", name="保存渲染").click()
+        page.get_by_role("button", name="应用").click()
         page.wait_for_timeout(1200)
         check("区间被拒且说明只做等值",
               "只支持等值列表" in page.locator(".mgis-render-error").inner_text(),
               page.locator(".mgis-render-error").inner_text()[:80])
-        rev_text = page.locator(".mgis-panel .mgis-list .mgis-item",
-                                has_text="2019_autumn.cog").first.inner_text()
+        rev_text = page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first.inner_text()
         check("被拒不动 rev", "v3" in rev_text, rev_text.replace("\n", " "))
         page.locator("#mgis-mask").fill("=1")
+
+        # 8d. 图例：渲染表单里的一段（和波段/nodata 并排），一起应用——rev 一个都不动
+        check("图例行就在渲染表单里",
+              page.locator(".mgis-render-grid #mgis-legend-visible").count() == 1)
+        check("整页只有一个「应用」，没有单独的保存图例",
+              modal.get_by_role("button", name="应用").count() == 1
+              and modal.get_by_role("button", name="保存图例").count() == 0
+              and modal.get_by_role("button", name="保存渲染").count() == 0)
+        check("默认就在图上显示图例", page.locator(".mgis-legend-box").count() >= 1,
+              str(page.locator(".mgis-legend-box").count()))
+        page.locator("#mgis-legend-title").fill("秋季影像")
+        page.locator("#mgis-legend-pos").select_option("top-left")
+        page.get_by_role("button", name="应用").click()
+        page.wait_for_timeout(1200)
+        check("图例换了角就去左上",
+              page.locator(".mgis-legend-stack--tl .mgis-legend-box").count() == 1)
+        check("图例名用配置里的",
+              "秋季影像" in page.locator(".mgis-legend-stack--tl .mgis-legend-head").inner_text())
+        rev_text = page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first.inner_text()
+        check("改图例不动 rev", "v3" in rev_text, rev_text.replace("\n", " "))
+
+        # 8d-2. 图例区是虚线框起来的左右分区，右边一块 canvas 按当前配置画预览
+        check("图例区是虚线圆角框", page.locator(".mgis-legend-block").count() == 1)
+        check("框里左右分区：选项 + 预览", page.locator(
+            ".mgis-legend-block-fields").count() == 1
+            and page.locator(".mgis-legend-preview canvas").count() == 1)
+        size = page.evaluate("""() => {
+            const c = document.querySelector('.mgis-legend-preview canvas')
+            return c ? [c.width, c.height] : [0, 0]
+        }""")
+        check("预览画布真画了（像素尺寸 > 0）", size[0] > 100 and size[1] > 50, str(size))
+        page.get_by_role("radio", name="纵向").click()
+        page.wait_for_timeout(300)
+        check("切成纵向预览跟着说纵向",
+              "纵向" in page.locator(".mgis-legend-preview-note").inner_text(),
+              page.locator(".mgis-legend-preview-note").inner_text())
+        page.get_by_role("radio", name="横向").click()
+        page.wait_for_timeout(250)
+        check("点回横向预览也回横向",
+              "横向" in page.locator(".mgis-legend-preview-note").inner_text(),
+              page.locator(".mgis-legend-preview-note").inner_text())
+
+        page.get_by_label("图例", exact=True).uncheck()
+        page.get_by_role("button", name="应用").click()
+        page.wait_for_timeout(1200)
+        check("关掉图例后它从图上消失",
+              page.locator(".mgis-legend-stack--tl .mgis-legend-box").count() == 0)
+        page.get_by_label("图例", exact=True).check()
+        page.get_by_role("button", name="应用").click()
+        page.wait_for_timeout(1200)
+        check("再勾回来又出现",
+              page.locator(".mgis-legend-stack--tl .mgis-legend-box").count() == 1)
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "legend-01-config.png"))
 
         # 9. 校验交给服务端：非法参数原文贴在表单下，rev 不动
         page.locator("#mgis-ramp").fill("viridis")
         page.locator(".mgis-render-num").first.fill("不是数字")
-        page.get_by_role("button", name="保存渲染").click()
+        page.get_by_role("button", name="应用").click()
         page.wait_for_timeout(1200)
         error_text = page.locator(".mgis-render-error").inner_text()
         check("非法参数把服务端原文贴出来", len(error_text) > 0, error_text[:60])
-        rev_text = page.locator(".mgis-panel .mgis-list .mgis-item",
-                                has_text="2019_autumn.cog").first.inner_text()
+        rev_text = page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first.inner_text()
         check("失败不动 rev", "v3" in rev_text, rev_text.replace("\n", " "))
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-04-error.png"))
         page.keyboard.press("Escape")
         modal.wait_for(state="detached")
 
+        # 8e. 矢量服务的可视化页只有图例：描边/填充是图层的事，服务这边没有渲染表单
+        page.locator(".mgis-row--svc", has_text="河南省").first \
+            .locator("[title='属性与渲染参数']").click()
+        modal.wait_for(state="visible")
+        page.get_by_role("tab", name="可视化").click()
+        page.wait_for_selector("#mgis-legend-visible")
+        check("矢量服务也有可视化页签", modal.get_by_role("tab").count() == 3)
+        check("矢量可视化里只有图例、没有渲染表单",
+              modal.locator(".mgis-render-mode").count() == 0
+              and modal.locator("#mgis-ramp").count() == 0
+              and modal.locator("#mgis-mask").count() == 0)
+        check("矢量那边也只有一个「应用」",
+              modal.get_by_role("button", name="应用").count() == 1)
+        page.keyboard.press("Escape")
+        modal.wait_for(state="detached")
+
         # 10. 删服务：确认框通过后图上那层一起下掉（放在最后，前面对它做过渲染实验）
         page.once("dialog", lambda dialog: dialog.accept())
-        page.locator(".mgis-panel .mgis-list .mgis-item", has_text="2019_autumn.cog").first \
+        page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first \
             .locator("[title='删除服务（不动真源）']").click()
         page.wait_for_timeout(1200)
-        check("删服务后服务列表少一个",
-              len(page.locator(".mgis-panel .mgis-list .mgis-item").all_inner_texts()) == 2)
+        check("删服务后服务列表少一个", len(svc_names(page)) == 2, str(svc_names(page)))
         check("引用它的图层也下掉", len(row_names(page)) == 1, str(row_names(page)))
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "svc-02-one-service.png"))
@@ -433,13 +538,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
-
-
-
-
-
-
-
-
-
-

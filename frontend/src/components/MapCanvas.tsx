@@ -49,10 +49,15 @@ export function MapCanvas({ layers, fit, base }: Props) {
 
   useEffect(() => {
     if (!hostRef.current || mapRef.current) return
-    const map = L.map(hostRef.current, { zoomControl: true, attributionControl: true })
+    const host = hostRef.current
+    const map = L.map(host, { zoomControl: true, attributionControl: true })
     map.setView([34.8, 113.9], 6)
     mapRef.current = map
+    // 侧栏收起/展开会让画布整块变宽，Leaflet 不知道容器变了会留着旧瓦片、右下角露白
+    const observer = new ResizeObserver(() => map.invalidateSize())
+    observer.observe(host)
     return () => {
+      observer.disconnect()
       map.remove()
       mapRef.current = null
       tilesRef.current.clear()

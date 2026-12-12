@@ -1,0 +1,160 @@
+/** 图标：全用内联 SVG，不引字体也不引图标库。
+ *
+ * 规矩：24×24 视框、描边走 currentColor、尺寸由 props 给。这样在浅/深两套主题下
+ * 颜色跟着字走，不用为图标单独维护一份颜色变量。
+ */
+interface IconProps {
+  size?: number
+  className?: string
+}
+
+const base = (size: number) => ({
+  width: size,
+  height: size,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.7,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+  'aria-hidden': true,
+})
+
+export const FolderIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M3 7.2c0-1 .8-1.8 1.8-1.8h3.7l2 2.2H19c1 0 1.8.8 1.8 1.8v8.6c0 1-.8 1.8-1.8 1.8H4.8c-1 0-1.8-.8-1.8-1.8z" />
+  </svg>
+)
+
+export const FolderOpenIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M3 8V6.8c0-1 .8-1.8 1.8-1.8h3.7l2 2.2H19c1 0 1.8.8 1.8 1.8V10" />
+    <path d="M3.6 10h17.1l-1.9 8.1c-.2.8-.9 1.3-1.7 1.3H5.4c-1 0-1.7-.7-1.7-1.7z" />
+  </svg>
+)
+
+/** 栅格：一块带格子的面 */
+export const RasterIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <rect x="3.6" y="3.6" width="16.8" height="16.8" rx="2.4" />
+    <path d="M3.6 9.4h16.8M3.6 14.6h16.8M9.4 3.6v16.8M14.6 3.6v16.8" />
+  </svg>
+)
+
+/** 矢量：一个带节点的手画面 */
+export const VectorIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M5.2 15.8 8.8 6.9l6.4 1.4 3.6 8-6.8 2.9z" />
+    <circle cx="8.8" cy="6.9" r="1.3" />
+    <circle cx="18.8" cy="16.3" r="1.3" />
+    <circle cx="5.2" cy="15.8" r="1.3" />
+  </svg>
+)
+
+/** 服务：一摞图层 */
+export const ServiceIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 3.6 3.8 7.7 12 11.8l8.2-4.1z" />
+    <path d="M3.8 12.2 12 16.3l8.2-4.1" />
+    <path d="M3.8 16.6 12 20.7l8.2-4.1" />
+  </svg>
+)
+
+/** 底图：地球经线 */
+export const GlobeIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="12" cy="12" r="8.4" />
+    <path d="M3.6 12h16.8" />
+    <path d="M12 3.6c2.4 2.3 3.7 5.2 3.7 8.4S14.4 18.1 12 20.4c-2.4-2.3-3.7-5.2-3.7-8.4S9.6 5.9 12 3.6z" />
+  </svg>
+)
+
+export const PlusIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 5v14M5 12h14" />
+  </svg>
+)
+
+export const ChevronIcon = ({ size = 12, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M9 5.5 15.5 12 9 18.5" />
+  </svg>
+)
+
+export const SunIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 3.2v2.2M12 18.6v2.2M3.2 12h2.2M18.6 12h2.2M5.8 5.8l1.6 1.6M16.6 16.6l1.6 1.6M18.2 5.8l-1.6 1.6M7.4 16.6l-1.6 1.6" />
+  </svg>
+)
+
+export const MoonIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M20 14.4A8.2 8.2 0 1 1 9.6 4a6.6 6.6 0 0 0 10.4 10.4z" />
+  </svg>
+)
+
+export const PanelIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <rect x="3.4" y="4.4" width="17.2" height="15.2" rx="2.4" />
+    <path d="M9.4 4.4v15.2" />
+  </svg>
+)
+
+export const PublishIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 16.4V4.8M7.6 9 12 4.6 16.4 9" />
+    <path d="M4.6 16v2.2c0 .7.6 1.2 1.2 1.2h12.4c.7 0 1.2-.6 1.2-1.2V16" />
+  </svg>
+)
+
+export const MoreIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth="2.4" />
+  </svg>
+)
+
+export const TrashIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M4.8 7.2h14.4M9.6 7.2V5.4h4.8v1.8M6.6 7.2l.9 11.2c.1.7.6 1.2 1.3 1.2h6.4c.7 0 1.2-.5 1.3-1.2l.9-11.2" />
+  </svg>
+)
+
+export const EyeIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M2.6 12S6 5.8 12 5.8 21.4 12 21.4 12 18 18.2 12 18.2 2.6 12 2.6 12z" />
+    <circle cx="12" cy="12" r="2.8" />
+  </svg>
+)
+
+export const EyeOffIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M4.2 5.4 19.8 18.6" />
+    <path d="M9.5 6.3A9.6 9.6 0 0 1 12 6c6 0 9.4 6 9.4 6a17 17 0 0 1-3.2 3.9M6.5 7.9A17.4 17.4 0 0 0 2.6 12s3.4 6 9.4 6c1.2 0 2.3-.2 3.3-.6" />
+  </svg>
+)
+
+export const LocateIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="12" cy="12" r="5.2" />
+    <path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3" />
+  </svg>
+)
+
+export const ArrowUpIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 19V5M6.4 10.6 12 5l5.6 5.6" />
+  </svg>
+)
+
+export const ArrowDownIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 5v14M6.4 13.4 12 19l5.6-5.6" />
+  </svg>
+)
+
+export const XIcon = ({ size = 12, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M6 6l12 12M18 6 6 18" />
+  </svg>
+)

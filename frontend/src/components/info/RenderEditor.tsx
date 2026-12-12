@@ -7,9 +7,15 @@
  *     拿统计预填一次，之后用户改什么就存什么；
  *  3. 校验交给服务端：前端只做"数字能不能解析"的粗筛，剩下的 422 原文贴在表单下面，
  *     不在前端复刻一份 Rule（两份判据必然分叉）。
+ *
+ * 图例（LegendFields）是这张表单的一段，不单独成块、不单独保存：它就是"这份渲染怎么
+ * 解释给人看"，和波段/色带/nodata 一起还原、一起应用。一次「应用」= 一次 PATCH。
  */
 import { useState } from 'react'
-import type { BandStatDto, ClassBucketDto, RenderMode, SpecDto } from '../../types'
+import type {
+  BandStatDto, ClassBucketDto, LegendConfigDto, LegendDto, RenderMode, SpecDto,
+} from '../../types'
+import { LegendFields } from './LegendFields'
 
 const MODE_LABEL: Record<RenderMode, string> = {
   rgb: 'RGB', continuous: '连续', unique: '唯一值', classes: '分级',
@@ -61,21 +67,84 @@ function defaultConfig(mode: RenderMode, meta: SpecDto['meta'],
   return { mode, bidx: [1], breaks, colors: DEFAULT_COLORS.slice() }
 }
 
+/** 渲染形态 → 图例形态：RGB 合成没有图例，其余四种形态各有各的画法 */
+const legendKindOf = (mode: RenderMode): 'none' | 'ramp' | 'entries' | 'blocks' =>
+  mode === 'rgb' ? 'none' : mode === 'continuous' ? 'ramp' : mode === 'unique' ? 'entries' : 'blocks'
+
+/** 预览用的图例内容：从表单上正在编辑的这份参数推，而不是从已保存的 spec 拿，
+ *  否则切了形态、改了色带，右边那块还是旧图。颜色名解析不了的地方用兜底色板。 */
+function previewOf(draft: Config, mode: RenderMode, classes: ClassBucketDto[],
+                   saved: LegendDto): LegendDto {
+  if (mode === 'rgb') return { kind: 'none' }
+
+  if (mode === 'continuous') {
+    return {
+      kind: 'ramp',
+      colormap: String(draft.colormap ?? 'gray'),
+      rescale: typeof draft.rescale === 'string' ? draft.rescale : undefined,
+      colors: saved.kind === 'ramp' ? saved.colors : undefined,
+    }
+  }
+
+  if (mode === 'classes') {
+    const breaks = (draft.breaks as number[] | undefined) ?? []
+    const colors = (draft.colors as string[] | undefined) ?? []
+    return {
+      kind: 'blocks',
+      colors,
+      labels: colors.map((_, index) =>
+        breaks[index] !== undefined && breaks[index + 1] !== undefined
+          ? `${fmt(breaks[index])}–${fmt(breaks[index + 1])}`
+          : `第 ${index + 1} 档`),
+    }
+  }
+
+  const custom = draft.colors
+  if (custom && !Array.isArray(custom) && typeof custom === 'object') {
+    return {
+      kind: 'entries',
+      entries: Object.entries(custom as Record<string, string>)
+        .map(([value, color]) => ({ value: Number(value), color })),
+    }
+  }
+  if (draft.use_file_palette && saved.kind === 'entries') return saved
+
+  return {
+    kind: 'entries',
+    entries: classes.slice(0, 24).map((item, index) => ({
+      value: item.value,
+      color: item.color ?? CATEGORICAL_COLORS[index % CATEGORICAL_COLORS.length],
+    })),
+  }
+}
+
 interface Props {
   config: Config
+  legend: LegendConfigDto
   meta: SpecDto['meta']
   stats: BandStatDto[] | null
   classes: ClassBucketDto[]
+  /** 服务端按当前渲染算出来的图例内容（颜色来源；切形态后可能落后一步，只当兜底） */
+  savedLegend: LegendDto
+  /** 图例预览在没有配置标题时用它当标题，跟图上那块真图例一致 */
+  serviceName: string
   saving: boolean
   error: string | null
-  onSave: (config: Config) => void
-  onReset: () => void
+  onSave: (config: Config, legend: LegendConfigDto) => void
 }
 
 export function RenderEditor(props: Props) {
-  const { config, meta, stats, classes, saving, error } = props
+  const { config, legend, meta, stats, classes, savedLegend, serviceName, saving, error } = props
   const [draft, setDraft] = useState<Config>(config)
+  const [legendDraft, setLegendDraft] = useState<LegendConfigDto>(legend)
   const [mode, setMode] = useState<RenderMode>((config.mode as RenderMode) ?? 'continuous')
+
+  /** 还原 = 丢掉表单上的改动，回到服务当前存着的那一份（渲染和图例一起回到） */
+  const revert = () => {
+    setDraft(config)
+    setLegendDraft(legend)
+    setMode((config.mode as RenderMode) ?? 'continuous')
+  }
 
   const bands = meta.bands
   const bidx = (draft.bidx as number[] | undefined) ?? [1]
@@ -302,25 +371,30 @@ export function RenderEditor(props: Props) {
                  title="列出的值当没数据（透明），逗号分隔；留空就不挖。文件自己声明的 nodata 照旧起作用"
                  onChange={(event) => set('mask_cond', event.target.value)} />
         </div>
+
+        <LegendFields legend={legendDraft} kind={legendKindOf(mode)}
+                      preview={previewOf(draft, mode, classes, savedLegend)}
+                      fallbackTitle={serviceName}
+                      onChange={setLegendDraft} />
       </div>
 
       <div className="mgis-render-note">
-        只做等值列表：写 <code>=0</code> 或 <code>=1,2,3</code>，逗号分隔，留空不挖。
+        nodata 只做等值列表：写 <code>=0</code> 或 <code>=1,2,3</code>，逗号分隔，留空不挖。
         文件里声明的 nodata 照旧起作用；这里补的是"值合法但其实是空"的那批（比如 0 被画成白色）。
       </div>
 
       {error && <div className="mgis-render-error">{error}</div>}
 
       <div className="mgis-render-foot">
-        <span className="mgis-note">保存后 rev + 1，瓦片地址跟着变，图上直接换成新渲染</span>
         <span className="mgis-spacer" />
-        <button className="mgis-btn mgis-btn-sm" onClick={props.onReset} disabled={saving}
-                title="丢掉现在这份参数，重新按推荐档算一遍">
-          重置为推荐
+        <button className="mgis-btn mgis-btn-sm" onClick={revert} disabled={saving}
+                title="丢掉表单上的改动，回到服务当前存着的那一份">
+          还原
         </button>
         <button className="mgis-btn mgis-btn-primary mgis-btn-sm"
-                disabled={saving} onClick={() => props.onSave(draft)}>
-          {saving ? '保存中…' : '保存渲染'}
+                disabled={saving}
+                onClick={() => props.onSave(draft, legendDraft)}>
+          {saving ? '应用中…' : '应用'}
         </button>
       </div>
     </div>

@@ -12,6 +12,9 @@
  */
 import { useState } from 'react'
 import { BASEMAPS, baseMapUrl } from '../basemap'
+import {
+  ArrowDownIcon, ArrowUpIcon, ChevronIcon, EyeIcon, EyeOffIcon, LocateIcon, MoreIcon, XIcon,
+} from '../icons'
 import type { Layer, ServiceDto } from '../types'
 
 interface Props {
@@ -37,6 +40,9 @@ const KIND_LABEL: Record<Layer['kind'], string> = { raster: '栅', vector: '矢'
 export function LayerPanel(props: Props) {
   const { layers, activeId } = props
   const [collapsed, setCollapsed] = useState(false)
+  /** 两个块各自能收：图层一多，底图那三行就是纯占地方 */
+  const [openBase, setOpenBase] = useState(true)
+  const [openLayers, setOpenLayers] = useState(true)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dropId, setDropId] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
@@ -66,10 +72,10 @@ export function LayerPanel(props: Props) {
   return (
     <section className="mgis-layer-panel" aria-label="图层管理器">
       <header className="mgis-layer-head">
-        <button className="mgis-icon-btn" title={collapsed ? '展开图层' : '收起图层'}
+        <button className="mgis-icon-btn mgis-caret" title={collapsed ? '展开' : '收起'}
                 aria-expanded={!collapsed}
                 onClick={() => setCollapsed((value) => !value)}>
-          {collapsed ? '▸' : '▾'}
+          <ChevronIcon />
         </button>
         <b>图层</b>
         <span className="mgis-layer-count">{layers.length}</span>
@@ -82,39 +88,44 @@ export function LayerPanel(props: Props) {
       {!collapsed && (
         <>
           <div className="mgis-layer-body">
-            <div className="mgis-layer-group">
+            <button className="mgis-layer-group" aria-expanded={openBase}
+                    onClick={() => setOpenBase((value) => !value)}>
+              <ChevronIcon className={`mgis-caret${openBase ? ' is-open' : ''}`} />
               <span>底图</span>
-              <em>单选 · 只读服务</em>
-            </div>
-            <div className="mgis-bm-list" role="radiogroup" aria-label="底图">
-              {BASEMAPS.map((base) => (
-                <div key={base.id} role="radio" aria-checked={props.baseId === base.id}
-                     className={`mgis-bm-item${props.baseId === base.id ? ' is-on' : ''}`}
-                     title={`${baseMapUrl(base)}\n单选：同一时刻只有一张底图`}
-                     onClick={() => props.onBase(base.id)}>
+              <em>{props.baseId ? '单选' : '无'}</em>
+            </button>
+            {openBase && (
+              <div className="mgis-bm-list" role="radiogroup" aria-label="底图">
+                {BASEMAPS.map((base) => (
+                  <div key={base.id} role="radio" aria-checked={props.baseId === base.id}
+                       className={`mgis-bm-item${props.baseId === base.id ? ' is-on' : ''}`}
+                       title={`${baseMapUrl(base)}\n单选：同一时刻只有一张底图`}
+                       onClick={() => props.onBase(base.id)}>
+                    <span className="mgis-radio" />
+                    <span className="mgis-layer-name">{base.name}</span>
+                  </div>
+                ))}
+                <div role="radio" aria-checked={props.baseId === null}
+                     className={`mgis-bm-item${props.baseId === null ? ' is-on' : ''}`}
+                     title="不挂底图，只看自己的数据"
+                     onClick={() => props.onBase(null)}>
                   <span className="mgis-radio" />
-                  <span className="mgis-layer-name">{base.name}</span>
-                  <span className="mgis-layer-tag">只读</span>
+                  <span className="mgis-layer-name">无底图</span>
                 </div>
-              ))}
-              <div role="radio" aria-checked={props.baseId === null}
-                   className={`mgis-bm-item${props.baseId === null ? ' is-on' : ''}`}
-                   title="不挂底图，只看自己的数据"
-                   onClick={() => props.onBase(null)}>
-                <span className="mgis-radio" />
-                <span className="mgis-layer-name">无底图</span>
               </div>
-            </div>
-
-            <div className="mgis-layer-group">
-              <span>叠加图层</span>
-              <em>多选 · {layers.length}</em>
-            </div>
-
-            {rows.length === 0 && (
-              <div className="mgis-layer-empty">左侧「服务」页签点一个，就能加到地图</div>
             )}
-            {rows.map((layer) => {
+
+            <button className="mgis-layer-group" aria-expanded={openLayers}
+                    onClick={() => setOpenLayers((value) => !value)}>
+              <ChevronIcon className={`mgis-caret${openLayers ? ' is-open' : ''}`} />
+              <span>叠加图层</span>
+              <em>{layers.length}</em>
+            </button>
+
+            {openLayers && rows.length === 0 && (
+              <div className="mgis-layer-empty">左侧「服务」里点一个，就能加到地图</div>
+            )}
+            {openLayers && rows.map((layer) => {
               const active = layer.id === activeId
               const classes = [
                 'mgis-layer-item',
@@ -142,8 +153,9 @@ export function LayerPanel(props: Props) {
                        onDragEnd={() => { setDragId(null); setDropId(null) }}>
                     <button className={`mgis-eye${layer.visible ? ' is-on' : ''}`}
                             title={layer.visible ? '隐藏' : '显示'}
+                            aria-pressed={layer.visible}
                             onClick={(event) => { event.stopPropagation(); props.onToggle(layer.id) }}>
-                      {layer.visible ? '◉' : '○'}
+                      {layer.visible ? <EyeIcon /> : <EyeOffIcon />}
                     </button>
                     <i className="mgis-layer-swatch" style={{ background: layer.color }} />
                     {editing === layer.id ? (
@@ -167,15 +179,25 @@ export function LayerPanel(props: Props) {
                     <span className={`mgis-layer-kind mgis-kind--${layer.kind}`}>{KIND_LABEL[layer.kind]}</span>
                     <span className="mgis-layer-ops">
                       <button className="mgis-icon-btn" title="上移一层"
-                              onClick={(event) => { event.stopPropagation(); props.onMove(layer.id, 1) }}>↑</button>
+                              onClick={(event) => { event.stopPropagation(); props.onMove(layer.id, 1) }}>
+                        <ArrowUpIcon />
+                      </button>
                       <button className="mgis-icon-btn" title="下移一层"
-                              onClick={(event) => { event.stopPropagation(); props.onMove(layer.id, -1) }}>↓</button>
+                              onClick={(event) => { event.stopPropagation(); props.onMove(layer.id, -1) }}>
+                        <ArrowDownIcon />
+                      </button>
                       <button className="mgis-icon-btn" title="缩放到这一层"
-                              onClick={(event) => { event.stopPropagation(); props.onLocate(layer.id) }}>⌖</button>
+                              onClick={(event) => { event.stopPropagation(); props.onLocate(layer.id) }}>
+                        <LocateIcon />
+                      </button>
                       <button className="mgis-icon-btn" title="服务详情与渲染参数"
-                              onClick={(event) => { event.stopPropagation(); props.onOpen(layer.service) }}>≡</button>
+                              onClick={(event) => { event.stopPropagation(); props.onOpen(layer.service) }}>
+                        <MoreIcon />
+                      </button>
                       <button className="mgis-icon-btn is-danger" title="移出地图"
-                              onClick={(event) => { event.stopPropagation(); props.onRemove(layer.id) }}>×</button>
+                              onClick={(event) => { event.stopPropagation(); props.onRemove(layer.id) }}>
+                        <XIcon />
+                      </button>
                     </span>
                   </div>
 
@@ -194,7 +216,7 @@ export function LayerPanel(props: Props) {
 
           <div className="mgis-layer-foot">
             <div className="mgis-layer-hint">
-              拖拽换叠放顺序 · × 只移出地图，服务还在「服务」页签里
+              拖拽换叠放顺序 · × 只移出地图，服务还在左侧「服务」里
             </div>
           </div>
         </>

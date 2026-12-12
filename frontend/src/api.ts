@@ -4,8 +4,8 @@
  * 注入方式：`window.__MGIS_BASE__ = 'http://127.0.0.1:端口'`，或构建期 VITE_MGIS_BASE。
  */
 import type {
-  BrowseDto, CogStateDto, ConversionDto, Counts, DeletionDto, RasterInfoDto, ServiceDto,
-  SpecDto, TableDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
+  BrowseDto, CogStateDto, ConversionDto, Counts, DeletionDto, LegendConfigDto, RasterInfoDto,
+  ServiceDto, SpecDto, TableDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
 } from './types'
 
 const BASE: string =
@@ -90,8 +90,12 @@ export const api = {
   publishUrl: (url: string, name?: string) =>
     request<ServiceDto>('/api/services', json({ url, name })),
 
-  /** 改服务：render 传了才 bump rev；remark 只改名 */
-  updateService: (id: string, patch: { render?: Record<string, unknown> | null; name?: string }) =>
+  /** 改服务：render 传了才 bump rev；legend 只动图例（不 bump rev）；name 只改名 */
+  updateService: (id: string, patch: {
+    render?: Record<string, unknown> | null
+    legend?: Partial<LegendConfigDto>
+    name?: string
+  }) =>
     request<ServiceDto>(`/api/services/${encodeURIComponent(id)}`,
       { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) }),
 

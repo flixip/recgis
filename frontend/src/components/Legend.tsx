@@ -1,10 +1,15 @@
-/** 图例：形态由 legend.kind 决定，不猜。
+/** 图例：形态由 legend.kind 决定，不猜；排版由服务的图例配置决定。
  *
  * ramp  连续色带（colormap 名字 + rescale 范围）
  * blocks 分级（颜色 + 断点）
  * entries 唯一值（值 + 颜色）；文件自带色板时服务端会把色板条目带下来
+ *
+ * 三个排版开关来自服务（见 types.ts 的 LegendConfigDto）：
+ * direction 横向/纵向、columns 列数（1–3）、numbers 要不要把数值写出来。
  */
-import type { LegendDto } from '../types'
+import type { CSSProperties } from 'react'
+import { legendColumns } from '../legendLayout'
+import type { LegendConfigDto, LegendDto } from '../types'
 
 const RAMP_FALLBACK = ['#f7fbff', '#c6dbef', '#6baed6', '#2171b5', '#08306b']
 
@@ -13,25 +18,32 @@ function cssColors(legend: LegendDto): string[] {
   return RAMP_FALLBACK
 }
 
-function formatSpan(legend: LegendDto): string {
-  return legend.rescale ? legend.rescale.replace(':', ' – ') : ''
+/** 网格：列数只对"一堆小方块"有意义，色带用不上 */
+function gridStyle(config: LegendConfigDto): CSSProperties {
+  return {
+    display: 'grid',
+    gridTemplateColumns: `repeat(${legendColumns(config)}, minmax(0, 1fr))`,
+    columnGap: 8,
+  }
 }
 
-export function Legend({ legend }: { legend: LegendDto }) {
+export function Legend({ legend, config }: { legend: LegendDto; config: LegendConfigDto }) {
   if (legend.kind === 'none') {
     return <div className="mgis-legend mgis-legend--none">暂无图例（RGB 不成图例）</div>
   }
 
   if (legend.kind === 'ramp') {
     const colors = cssColors(legend)
+    const angle = config.direction === 'vertical' ? '180deg' : '90deg'
+    const [low, high] = legend.rescale ? legend.rescale.split(':') : ['', '']
     return (
       <div className="mgis-legend">
         <div className="mgis-legend-bar"
-             style={{ background: `linear-gradient(90deg, ${colors.join(', ')})` }} />
+             style={{ background: `linear-gradient(${angle}, ${colors.join(', ')})` }} />
         <div className="mgis-legend-scale">
-          <span>{legend.rescale?.split(':')[0] ?? ''}</span>
+          {config.numbers && <span>{low}</span>}
           <span className="mgis-legend-name">{legend.colormap ?? ''}</span>
-          <span>{legend.rescale?.split(':')[1] ?? ''}</span>
+          {config.numbers && <span>{high}</span>}
         </div>
       </div>
     )
@@ -41,11 +53,11 @@ export function Legend({ legend }: { legend: LegendDto }) {
     const colors = cssColors(legend)
     const labels = legend.labels ?? []
     return (
-      <div className="mgis-legend">
+      <div className="mgis-legend" style={gridStyle(config)}>
         {colors.map((color, index) => (
           <div className="mgis-legend-row" key={`${color}-${index}`}>
             <i style={{ background: color }} />
-            <span>{String(labels[index] ?? `第 ${index + 1} 档`)}</span>
+            {config.numbers && <span>{String(labels[index] ?? `第 ${index + 1} 档`)}</span>}
           </div>
         ))}
       </div>
@@ -57,11 +69,11 @@ export function Legend({ legend }: { legend: LegendDto }) {
     return <div className="mgis-legend mgis-legend--none">图例：文件自带色板（服务端未导出条目）</div>
   }
   return (
-    <div className="mgis-legend mgis-legend-entries">
+    <div className="mgis-legend mgis-legend-entries" style={gridStyle(config)}>
       {entries.slice(0, 32).map((entry) => (
         <div className="mgis-legend-chip" key={entry.value} title={`值 ${entry.value}`}>
           <i style={{ background: entry.color }} />
-          <span>{entry.value}</span>
+          {config.numbers && <span>{entry.value}</span>}
         </div>
       ))}
     </div>
