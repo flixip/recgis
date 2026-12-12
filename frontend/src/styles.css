@@ -824,6 +824,45 @@ body {
 .mgis-render-row select { min-width: 96px; }
 /* 分级那一行塞两个下拉：第二个标签（段数）别占满 76px */
 .mgis-render-row > label.mgis-render-tight { width: auto; padding-top: 0; }
+
+/* 色带选择器：原生 option 里画不了渐变，所以自己摊一块色板 */
+.mgis-ramp { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.mgis-ramp-trigger {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  font-family: inherit; font-size: var(--mgis-fs-sm); color: var(--mgis-text);
+  background: var(--mgis-surface); border: 1px solid var(--mgis-line-soft);
+  border-radius: var(--mgis-radius-xs); padding: 3px 6px; cursor: pointer;
+}
+.mgis-ramp-trigger:hover, .mgis-ramp-trigger[aria-expanded=true] {
+  border-color: var(--mgis-accent);
+}
+.mgis-ramp-bar {
+  flex: 1; min-width: 40px; height: 12px; border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18);
+}
+.mgis-ramp-trigger .mgis-ramp-bar { flex: 0 1 150px; }
+.mgis-ramp-name { color: var(--mgis-text-mid); }
+.mgis-ramp-caret { flex: none; width: 8px; margin-left: auto; color: var(--mgis-text-faint); }
+.mgis-ramp-list {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px;
+  max-height: 340px; overflow: auto; padding: 6px;
+  border: 1px solid var(--mgis-line-soft); border-radius: var(--mgis-radius-xs);
+  background: var(--mgis-bg);
+}
+.mgis-ramp-item {
+  display: flex; flex-direction: column; gap: 4px; min-width: 0;
+  font-family: inherit; font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid);
+  text-align: left; padding: 4px 6px; cursor: pointer;
+  background: var(--mgis-surface); border: 1px solid var(--mgis-line-soft);
+  border-radius: var(--mgis-radius-xs);
+}
+.mgis-ramp-item .mgis-ramp-bar { flex: none; height: 10px; }
+.mgis-ramp-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mgis-ramp-item:hover { border-color: var(--mgis-accent); color: var(--mgis-text); }
+.mgis-ramp-item.is-on {
+  border-color: var(--mgis-accent); color: var(--mgis-text);
+  box-shadow: inset 0 0 0 1px var(--mgis-accent);
+}
 .mgis-render-triple { display: flex; gap: 4px; }
 .mgis-render-choice { display: flex; gap: 10px; flex-wrap: wrap; }
 .mgis-render-row input[type=checkbox] { accent-color: var(--mgis-accent); margin: 5px 0 0; }

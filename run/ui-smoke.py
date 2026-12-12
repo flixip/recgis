@@ -369,13 +369,35 @@ def main() -> int:
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-01-unique.png"))
 
+        ramps_api = get("/api/ramps").get("ramps", [])
+        check("服务端给了色带全表（图例/色条同一张表）", len(ramps_api) > 100,
+              str(len(ramps_api)))
+
         # 切到「连续」= 整份替换（不该留着 unique 的键）
+        def pick_ramp(name: str) -> None:
+            """色带选择器现在是自绘色板（原生 option 画不了渐变），点开再点名字。"""
+            page.locator("#mgis-ramp").click()
+            page.wait_for_selector(".mgis-ramp-item")
+            page.locator(f".mgis-ramp-item[data-name='{name}']").click()
+            page.wait_for_timeout(150)
+
         page.get_by_role("radio", name="连续").click()
         page.wait_for_timeout(200)
         check("切形态后出现色带与拉伸", page.locator("#mgis-ramp").count() == 1)
-        ramps = page.locator("#mgis-ramp option").count()
-        check("色带是真下拉且候选列全（≥20）", ramps >= 20, str(ramps))
-        page.locator("#mgis-ramp").select_option("viridis")
+        page.locator("#mgis-ramp").click()
+        page.wait_for_selector(".mgis-ramp-item")
+        ramps = page.locator(".mgis-ramp-item").count()
+        check("色带候选列全（≥20）", ramps >= 20, str(ramps))
+        bars = page.evaluate("""() => Array.from(
+            document.querySelectorAll('.mgis-ramp-item .mgis-ramp-bar'))
+            .filter((node) => node.style.background.includes('gradient')).length""")
+        check("每个色带都带渐变条", bars == ramps, f"{bars}/{ramps}")
+        page.locator(".mgis-ramp-item[data-name='viridis']").click()
+        page.wait_for_timeout(200)
+        check("选中的色带回到触发器上",
+              "viridis" in page.locator("#mgis-ramp").inner_text()
+              and page.locator(".mgis-ramp-item").count() == 0,
+              page.locator("#mgis-ramp").inner_text())
         page.get_by_role("button", name="用统计").click()
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-02-continuous.png"))
@@ -410,12 +432,18 @@ def main() -> int:
         page.wait_for_timeout(1200)
         segments = page.locator(".mgis-class-color").count()
         check("段数改成 4 段，色块跟着是 4 个", segments == 4, str(segments))
+        counts = page.locator("#mgis-class-count option").all_inner_texts()
+        check("段数档位放到 12", counts and counts[-1] == "12", str(counts))
+        page.locator("#mgis-class-count").select_option("12")
+        page.wait_for_timeout(1500)
+        segments = page.locator(".mgis-class-color").count()
+        check("12 段也画得出来", segments >= 10, f"{segments} 段")
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "render-06-classes.png"))
         # 换回连续：后面的 nodata / 报错用例仍测连续那一套
         page.get_by_role("radio", name="连续").click()
         page.wait_for_timeout(250)
-        page.locator("#mgis-ramp").select_option("viridis")
+        pick_ramp("viridis")
 
         # 8b. nodata 值：值合法但其实是空的像元（比如 0 被画成白色），写值列表让服务挖掉
         page.locator("#mgis-mask").fill("=1")
@@ -506,7 +534,7 @@ def main() -> int:
         page.screenshot(path=str(SHOTS / "legend-01-config.png"))
 
         # 9. 校验交给服务端：非法参数原文贴在表单下，rev 不动
-        page.locator("#mgis-ramp").select_option("viridis")
+        pick_ramp("viridis")
         page.locator(".mgis-render-num").first.fill("不是数字")
         page.get_by_role("button", name="应用").click()
         page.wait_for_timeout(1200)

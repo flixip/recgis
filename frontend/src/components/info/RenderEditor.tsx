@@ -11,12 +11,13 @@
  * 图例（LegendFields）是这张表单的一段，不单独成块、不单独保存：它就是"这份渲染怎么
  * 解释给人看"，和波段/色带/nodata 一起还原、一起应用。一次「应用」= 一次 PATCH。
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import type {
   BandStatDto, ClassBucketDto, LegendConfigDto, LegendDto, RenderMode, SpecDto,
 } from '../../types'
 import { LegendFields } from './LegendFields'
+import { RampPicker, type RampColors } from './RampPicker'
 
 const MODE_LABEL: Record<RenderMode, string> = {
   rgb: 'RGB', continuous: '连续', unique: '唯一值', classes: '分级',
@@ -40,7 +41,7 @@ const CLASS_METHODS: { id: 'jenks' | 'equal' | 'quantile'; label: string }[] = [
   { id: 'equal', label: '等间距' },
   { id: 'quantile', label: '分位数' },
 ]
-const CLASS_COUNTS = [3, 4, 5, 6, 7, 8, 9]
+const CLASS_COUNTS = Array.from({ length: 10 }, (_, index) => index + 3)
 
 const DEFAULT_COLORS = ['#f7fcf5', '#c7e9c0', '#74c476', '#238b45', '#00441b']
 
@@ -110,15 +111,17 @@ const legendKindOf = (mode: RenderMode): 'none' | 'ramp' | 'entries' | 'blocks' 
 /** 预览用的图例内容：从表单上正在编辑的这份参数推，而不是从已保存的 spec 拿，
  *  否则切了形态、改了色带，右边那块还是旧图。颜色名解析不了的地方用兜底色板。 */
 function previewOf(draft: Config, mode: RenderMode, classes: ClassBucketDto[],
-                   saved: LegendDto): LegendDto {
+                   saved: LegendDto, ramps: RampColors): LegendDto {
   if (mode === 'rgb') return { kind: 'none' }
 
   if (mode === 'continuous') {
+    const name = String(draft.colormap ?? 'gray')
     return {
       kind: 'ramp',
-      colormap: String(draft.colormap ?? 'gray'),
+      colormap: name,
       rescale: typeof draft.rescale === 'string' ? draft.rescale : undefined,
-      colors: saved.kind === 'ramp' ? saved.colors : undefined,
+      // 色带表拿到后按草稿上的名字解析：换了色带没应用，预览也该跟着换
+      colors: ramps[name] ?? (saved.kind === 'ramp' ? saved.colors : undefined),
     }
   }
 
@@ -183,6 +186,23 @@ export function RenderEditor(props: Props) {
   })
   const [classBusy, setClassBusy] = useState(false)
   const [classError, setClassError] = useState<string | null>(null)
+  /** 色带名 -> 色标：一次拉全表，选择器画色条、图例预览解析颜色都用它 */
+  const [ramps, setRamps] = useState<RampColors>({})
+
+  useEffect(() => {
+    let alive = true
+    api.ramps()
+      .then((data) => {
+        if (!alive) return
+        const table: RampColors = {}
+        data.ramps.forEach((item) => { table[item.name] = item.colors })
+        setRamps(table)
+      })
+      .catch(() => { /* 拉不到就只剩名字：选择器仍能用，别把表单拦下来 */ })
+    return () => { alive = false }
+  }, [])
+
+  const colorsOf = (name: string) => ramps[name] ?? []
 
   /**
    * 断点回服务端算：等间距/分位数/自然间断三种口径都落在像元上，
@@ -316,12 +336,11 @@ export function RenderEditor(props: Props) {
 
         {mode === 'continuous' && (
           <>
-            <div className="mgis-render-row">
+            <div className="mgis-render-row mgis-render-row--top">
               <label htmlFor="mgis-ramp">色带</label>
-              <select id="mgis-ramp" value={String(draft.colormap ?? 'gray')}
-                      onChange={(event) => set('colormap', event.target.value)}>
-                {RAMPS.map((item) => <option key={item} value={item}>{item}</option>)}
-              </select>
+              <RampPicker id="mgis-ramp" value={String(draft.colormap ?? 'gray')}
+                          options={RAMPS} colorsOf={colorsOf}
+                          onChange={(name) => set('colormap', name)} />
             </div>
             <div className="mgis-render-row">
               <label>拉伸</label>
@@ -380,12 +399,11 @@ export function RenderEditor(props: Props) {
             </div>
 
             {!draft.use_file_palette && Boolean(draft.colormap) && (
-              <div className="mgis-render-row">
+              <div className="mgis-render-row mgis-render-row--top">
                 <label htmlFor="mgis-cat">色带</label>
-                <select id="mgis-cat" value={String(draft.colormap ?? 'tab20')}
-                        onChange={(event) => set('colormap', event.target.value)}>
-                  {CATEGORICAL.map((item) => <option key={item} value={item}>{item}</option>)}
-                </select>
+                <RampPicker id="mgis-cat" value={String(draft.colormap ?? 'tab20')}
+                            options={CATEGORICAL} colorsOf={colorsOf}
+                            onChange={(name) => set('colormap', name)} />
               </div>
             )}
 
@@ -473,7 +491,7 @@ export function RenderEditor(props: Props) {
         </div>
 
         <LegendFields legend={legendDraft} kind={legendKindOf(mode)}
-                      preview={previewOf(draft, mode, classes, savedLegend)}
+                      preview={previewOf(draft, mode, classes, savedLegend, ramps)}
                       fallbackTitle={serviceName}
                       onChange={setLegendDraft} />
       </div>

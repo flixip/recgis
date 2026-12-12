@@ -105,6 +105,12 @@ export interface SpecDto {
 /** 渲染形态：与 minigis/core/render.py 的 MODES 一一对应，改一处必须改另一处。 */
 export type RenderMode = 'rgb' | 'continuous' | 'unique' | 'classes'
 
+/** 色带清单里的一项：名字 + 几个色标（服务端从 rio-tiler 表里解析）。 */
+export interface RampDto {
+  name: string
+  colors: string[]
+}
+
 /** 分级断点：服务端从抽样像元算出来的，k+1 个严格递增的值。 */
 export interface ClassifyDto {
   path: string

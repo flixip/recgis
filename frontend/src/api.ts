@@ -5,7 +5,8 @@
  */
 import type {
   BrowseDto, ClassifyDto, CogStateDto, ConversionDto, Counts, DeletionDto, LegendConfigDto,
-  RasterInfoDto, ServiceDto, SpecDto, TableDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
+  RampDto, RasterInfoDto, ServiceDto, SpecDto, TableDto, VectorDto, VectorInfoDto, VectorStateDto,
+  ViewDto,
 } from './types'
 
 const BASE: string =
@@ -77,6 +78,9 @@ export const api = {
   classify: (path: string, band: number, method: string, classes: number) =>
     request<ClassifyDto>(`/api/classify?path=${encodeURIComponent(path)}`
       + `&band=${band}&method=${encodeURIComponent(method)}&classes=${classes}`),
+
+  /** 色带清单：名字 + 色标，给色带选择器画渐变条（别在前端另抄一份表） */
+  ramps: () => request<{ ramps: RampDto[]; steps: number }>('/api/ramps'),
 
   /** 瓦片模板：Leaflet 自己填 {z}/{x}/{y}，服务 id + rev 决定地址 */
   tileUrl: (serviceId: string, rev: number) =>
