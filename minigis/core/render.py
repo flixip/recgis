@@ -387,24 +387,36 @@ class UniqueRender(Render):
     base: RenderBase          # 恰好 1 波段；永不带 rescale
     paint: Paint | None = None    # 有 entries 时就不该有 paint：颜色只有一个来源
     entries: tuple[UniqueEntry, ...] = ()
+    # 别名（值 -> 图例上写的名字）与上色来源无关：按色带上色也能给值起名，
+    # 不该为了加个名字把颜色冻成逐值表。这是"解释"，不是"怎么画"。
+    labels: tuple[tuple[int, str], ...] = ()
 
     def __post_init__(self) -> None:
         self.base.single()
         Rule.unique(self.base.stretch.spans, self.entries, self.paint)
 
+    def aliases(self) -> dict[int, str]:
+        """合并两份别名：逐值条目自带的优先，其次是独立的那张表。"""
+        merged = dict(self.labels)
+        for entry in self.entries:
+            if entry.label:
+                merged[entry.value] = entry.label
+        return {value: text for value, text in merged.items() if text}
+
     def to_config(self) -> dict[str, Any]:
         out = self._config_head()
         if self.entries:
             out["colors"] = {str(e.value): e.color for e in self.entries}
-            labels = {str(e.value): e.label for e in self.entries if e.label}
-            if labels:
-                out["labels"] = labels
         elif isinstance(self.paint, RampPaint):
             out["colormap"] = self.paint.name
         else:
             # FilePalette 的参数就是"一条都不传"，光靠 mode/bidx 回读会被当成
             # "没给颜色"→ 兜 tab20，文件色表就悄悄丢了。这个键只做存档，不进 query。
             out["use_file_palette"] = True
+        # labels 独立于 colors 落盘：逐值/色带/文件色板三种上色都能带别名
+        aliases = self.aliases()
+        if aliases:
+            out["labels"] = {str(value): text for value, text in aliases.items()}
         return out
 
     def to_query(self) -> dict[str, str]:
@@ -522,6 +534,25 @@ def _pos_ints(raw: Any) -> tuple[BandIndex, ...]:
     return tuple(out)
 
 
+def _aliases(raw: Any) -> dict[int, str]:
+    """唯一值别名（值 -> 图例上的名字）：一张独立于"怎么上色"的表。
+
+    空串 = 没起名，图例照旧写值；文字按图例格子的余量截到 60 字。
+    """
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[int, str] = {}
+    for key, value in raw.items():
+        text = str(value or "").strip()
+        if not text:
+            continue
+        try:
+            out[int(key)] = text[:60]
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 def _ladder(raw: dict) -> Ladder:
     """存储形状（breaks + colors + labels 三个平行数组）折成阶梯。"""
     breaks = _nums(raw.get("breaks"), MAX_CLASSES + 1, "分级断点")
@@ -599,6 +630,7 @@ def parse_render(raw: Any, *, shape: Literal["config", "query"] = "config",
 
     if mode == "unique":
         colors = data.get("colors")
+        aliases = _aliases(data.get("labels"))
         entries: tuple[UniqueEntry, ...] = ()
         paint: Paint | None = None
         if data.get("use_file_palette"):
@@ -609,7 +641,7 @@ def parse_render(raw: Any, *, shape: Literal["config", "query"] = "config",
             Rule.limit(colors, MAX_UNIQUE, "唯一值")
             entries = tuple(
                 UniqueEntry(value=int(k), color=Hex(hex_color(v)),
-                            label=str((data.get("labels") or {}).get(k, ""))[:120])
+                            label=str(aliases.get(int(k), ""))[:120])
                 for k, v in colors.items()
                 if str(k).lstrip("-").isdigit() and hex_color(v)
             )
@@ -617,7 +649,8 @@ def parse_render(raw: Any, *, shape: Literal["config", "query"] = "config",
                 paint = RampPaint(name=str(data.get("colormap") or "tab20"))
         else:
             paint = RampPaint(name=str(data.get("colormap") or "tab20"))
-        return UniqueRender(base=base, paint=paint, entries=entries)
+        return UniqueRender(base=base, paint=paint, entries=entries,
+                            labels=tuple(sorted(aliases.items())))
 
     # classes：query 形状是 palette，config 形状是 colors
     if shape == "query":
