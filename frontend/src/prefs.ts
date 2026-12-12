@@ -1,16 +1,27 @@
-/** 界面偏好：控件摆在哪、dock 是横是竖。只记"这一屏怎么用"。
+/** 界面偏好：控件摆在哪、工具条是横是竖。只记"这一屏怎么用"。
  *
  * 和主题分开存两个 key：主题是天天切的东西，这里一年改一回，混在一起谁改都得重写整串。
  * 也不进服务、不进项目文件——换个仓库打开还是这套摆放，跟数据无关。
  */
 export type Corner = 'tl' | 'tr' | 'bl' | 'br'
 
-/** 展开时的形态：横条贴底边中间 / 竖条贴右边中间。收起统一是右边一个小方块。 */
-export type DockLayout = 'bottom' | 'right'
+/** 工具条展开时的方向：横条贴上下边，竖条贴左右边 */
+export type DockAxis = 'h' | 'v'
+/** 横条时它决定收起角的左右；竖条时它决定展开贴哪边 */
+export type SideX = 'left' | 'right'
+/** 横条时它决定展开贴哪边；竖条时它决定收起角的上下 */
+export type SideY = 'top' | 'bottom'
 
 export interface Prefs {
-  dockLayout: DockLayout
+  dockAxis: DockAxis
+  dockX: SideX
+  dockY: SideY
+  /** 收起后的角：只能落在工具条所在的那条边上（见 cornerAllowed） */
+  dockCorner: Corner
+  /** 展开 / 收起（收起 = 角落里一个小方块） */
   dockClosed: boolean
+  /** 整条显不显示——关掉地图上什么都没有 */
+  dockVisible: boolean
   layers: Corner
   /** 图层管理器整体显不显示（有时候只想看地图） */
   layersVisible: boolean
@@ -19,8 +30,12 @@ export interface Prefs {
 }
 
 export const DEFAULT_PREFS: Prefs = {
-  dockLayout: 'bottom',
+  dockAxis: 'h',
+  dockX: 'left',
+  dockY: 'bottom',
+  dockCorner: 'bl',
   dockClosed: false,
+  dockVisible: true,
   layers: 'tr',
   layersVisible: true,
   zoom: 'tl',
@@ -34,23 +49,50 @@ export const CORNERS: { id: Corner; label: string }[] = [
   { id: 'br', label: '右下' },
 ]
 
-const KEY = 'minigis-prefs'
-const LAYOUTS: DockLayout[] = ['bottom', 'right']
+/**
+ * 收起后能落在哪些角：只落在工具条所在的那条边上。
+ * 横条贴上/下边 → 只有上面或下面两个角；竖条贴左/右边 → 只有左边或右边两个角。
+ * 这样收起就是"顺着条往最近的那个角滑过去"，不斜穿地图，也不会横条贴底却收到左上。
+ */
+export function cornerAllowed(
+  corner: Corner, axis: DockAxis, x: SideX, y: SideY,
+): boolean {
+  if (axis === 'h') return corner[0] === (y === 'top' ? 't' : 'b')
+  return corner[1] === (x === 'left' ? 'l' : 'r')
+}
 
-/** 存下来的东西可能是上一版的形状：只认自己认识的枚举，其余退回默认。 */
+/** 当前这一组设置里，收起角应该落在哪个角（原来那个还能用就不动它）。
+ *  不能用的时候保留"不受限制的那一维"，只把它挪到新边上去。 */
+export function resolveCorner(
+  prefs: Pick<Prefs, 'dockAxis' | 'dockX' | 'dockY' | 'dockCorner'>,
+): Corner {
+  const { dockAxis, dockX, dockY, dockCorner } = prefs
+  if (cornerAllowed(dockCorner, dockAxis, dockX, dockY)) return dockCorner
+  const row = dockAxis === 'h' ? (dockY === 'top' ? 't' : 'b') : dockCorner[0]
+  const col = dockAxis === 'h' ? dockCorner[1] : (dockX === 'left' ? 'l' : 'r')
+  return `${row}${col}` as Corner
+}
+
+const KEY = 'minigis-prefs'
+const AXES: DockAxis[] = ['h', 'v']
+
 function clean(raw: Partial<Prefs>): Prefs {
   const corner = (value: unknown, fallback: Corner): Corner =>
     CORNERS.some((item) => item.id === value) ? (value as Corner) : fallback
-  return {
-    dockLayout: LAYOUTS.includes(raw.dockLayout as DockLayout)
-      ? (raw.dockLayout as DockLayout)
-      : DEFAULT_PREFS.dockLayout,
+  const base: Prefs = {
+    dockAxis: AXES.includes(raw.dockAxis as DockAxis) ? (raw.dockAxis as DockAxis) : DEFAULT_PREFS.dockAxis,
+    dockX: raw.dockX === 'right' ? 'right' : 'left',
+    dockY: raw.dockY === 'top' ? 'top' : 'bottom',
+    dockCorner: corner(raw.dockCorner, DEFAULT_PREFS.dockCorner),
     dockClosed: raw.dockClosed === true,
+    dockVisible: raw.dockVisible !== false,
     layers: corner(raw.layers, DEFAULT_PREFS.layers),
     layersVisible: raw.layersVisible !== false,
     zoom: corner(raw.zoom, DEFAULT_PREFS.zoom),
     zoomVisible: raw.zoomVisible !== false,
   }
+  // 轴/边改过之后，以前那个角可能已经不合法了
+  return { ...base, dockCorner: resolveCorner(base) }
 }
 
 export function initialPrefs(): Prefs {

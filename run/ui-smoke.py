@@ -154,34 +154,58 @@ def main() -> int:
         page.wait_for_timeout(200)
         check("面板能收起", page.locator(".mgis-dock-panel").count() == 0)
 
-        # 界面偏好：dock 横竖 / 收起，图层管理器与缩放按钮换角
+        # 界面偏好：工具条两排（展开 / 收起），图层管理器与缩放按钮换角
         page.locator(".mgis-side-head button[title^='界面偏好']").click()
         page.wait_for_timeout(300)
         prefs_modal = page.locator(".mgis-modal")
-        check("偏好面板列出三组控件", prefs_modal.locator(".mgis-pref-row").count() == 3)
-        dock_row = prefs_modal.locator(".mgis-pref-row").nth(0)
-        dock_row.get_by_role("button", name="竖", exact=True).click()
+        block = prefs_modal.locator(".mgis-pref-block")
+        check("偏好面板三组：工具条一块 + 两行",
+              block.count() == 1 and prefs_modal.locator(".mgis-pref-row").count() == 2)
+        open_line = block.locator(".mgis-pref-line").nth(0)
+        corner_line = block.locator(".mgis-pref-line").nth(1)
+
+        open_line.get_by_role("button", name="竖", exact=True).click()
         page.wait_for_timeout(300)
-        check("dock 切到竖条贴右边", page.locator(".mgis-dock--right").count() == 1)
-        prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="收起", exact=True).click()
+        check("选竖条就贴左边", page.locator(".mgis-dock--v-left").count() == 1)
+        check("竖着时左右可点、上下变灰",
+              not open_line.get_by_role("button", name="左", exact=True).is_disabled()
+              and open_line.get_by_role("button", name="上", exact=True).is_disabled())
+        check("收起角只剩左半边两个",
+              corner_line.get_by_role("button", name="右上").is_disabled()
+              and corner_line.get_by_role("button", name="右下").is_disabled()
+              and not corner_line.get_by_role("button", name="左下").is_disabled())
+
+        open_line.get_by_role("button", name="横", exact=True).click()
         page.wait_for_timeout(300)
-        check("dock 收成右边一个小方块",
-              page.locator(".mgis-dock--hidden .mgis-dock-cube").count() == 1
+        check("选横条就贴下边", page.locator(".mgis-dock--h-bottom").count() == 1)
+        check("横着时上下可点、左右变灰",
+              not open_line.get_by_role("button", name="下", exact=True).is_disabled()
+              and open_line.get_by_role("button", name="左", exact=True).is_disabled())
+        check("横条贴下边，收起角只剩下面两个",
+              corner_line.get_by_role("button", name="左上").is_disabled()
+              and corner_line.get_by_role("button", name="右上").is_disabled()
+              and not corner_line.get_by_role("button", name="右下").is_disabled())
+
+        block.locator(".mgis-seg").get_by_role("button", name="收起", exact=True).click()
+        page.wait_for_timeout(500)
+        check("点收起就缩成左下角一个方块",
+              page.locator(".mgis-dock-cube--bl").count() == 1
               and page.locator(".mgis-dock-bar").count() == 0)
         # 遮罩盖着地图，点方块之前先关面板
         prefs_modal.locator(".mgis-modal-x").click()
         page.wait_for_timeout(300)
         page.locator(".mgis-dock-cube").click()
-        page.wait_for_timeout(300)
-        check("点方块原样展开", page.locator(".mgis-dock--right .mgis-dock-bar").count() == 1)
+        page.wait_for_timeout(500)
+        check("点方块原样展开（横条贴下边）",
+              page.locator(".mgis-dock--h-bottom .mgis-dock-bar").count() == 1)
 
         page.locator(".mgis-side-head button[title^='界面偏好']").click()
         page.wait_for_timeout(300)
         prefs_modal = page.locator(".mgis-modal")
-        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="左上").click()
+        prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="左上").click()
         page.wait_for_timeout(300)
         check("图层管理器搬到左上", page.locator(".mgis-layer-panel--tl").count() == 1)
-        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("button", name="右下").click()
+        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="右下").click()
         page.wait_for_timeout(300)
         zoom_corner = page.evaluate(
             """() => {
@@ -194,27 +218,35 @@ def main() -> int:
               zoom_corner)
 
         # 每行前面一个开关：关掉整块就不画，角位跟着变灰
-        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
+        prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("switch").click()
         page.wait_for_timeout(300)
         check("关掉图层管理器就整块不画", page.locator(".mgis-layer-panel").count() == 0)
         check("关掉后角位变灰",
-              prefs_modal.locator(".mgis-pref-row").nth(1).locator(".mgis-choice.is-off").count() == 1)
-        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("switch").click()
+              prefs_modal.locator(".mgis-pref-row").nth(0).locator(".mgis-choice.is-off").count() == 1)
+        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
         page.wait_for_timeout(300)
         check("关掉缩放按钮就没有 +/−", page.locator(".leaflet-control-zoom").count() == 0)
+        prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("switch").click()
         prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("switch").click()
-        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("switch").click()
         page.wait_for_timeout(300)
         check("再打开又回来了", page.locator(".mgis-layer-panel").count() == 1
               and page.locator(".leaflet-control-zoom").count() == 1)
 
         # 收回默认，后面的断言按右上/左上来的
-        prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="横", exact=True).click()
-        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="右上").click()
-        prefs_modal.locator(".mgis-pref-row").nth(2).get_by_role("button", name="左上").click()
+        prefs_modal.locator(".mgis-pref-row").nth(0).get_by_role("button", name="右上").click()
+        prefs_modal.locator(".mgis-pref-row").nth(1).get_by_role("button", name="左上").click()
         page.wait_for_timeout(300)
-        check("偏好改完立刻生效", page.locator(".mgis-dock--bottom").count() == 1
+        check("偏好改完立刻生效", page.locator(".mgis-dock--h-bottom").count() == 1
               and page.locator(".mgis-layer-panel--tr").count() == 1)
+
+        # 开关是"整体隐藏"：关掉地图上连方块都不留
+        head = prefs_modal.locator(".mgis-pref-block .mgis-pref-head")
+        head.get_by_role("switch").click()
+        page.wait_for_timeout(300)
+        check("关掉开关整条都不画", page.locator(".mgis-dock-layer").count() == 0)
+        head.get_by_role("switch").click()
+        page.wait_for_timeout(300)
+        check("再开回来还是展开的", page.locator(".mgis-dock--h-bottom").count() == 1)
         prefs_modal.locator(".mgis-modal-x").click()
         page.wait_for_timeout(300)
         check("关掉偏好面板", page.locator(".mgis-prefs").count() == 0)

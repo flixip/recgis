@@ -12,7 +12,7 @@ import { InfoDialog } from './components/info/InfoDialog'
 import { ServiceDialog } from './components/info/ServiceDialog'
 import { GearIcon, MoonIcon, PanelIcon, SunIcon } from './icons'
 import { applyTheme, initialTheme, type Theme } from './theme'
-import { initialPrefs, savePrefs, type Prefs } from './prefs'
+import { initialPrefs, resolveCorner, savePrefs, type Prefs } from './prefs'
 import type {
   CogStateDto, Layer, RasterInfoDto, ResourceDto, ServiceDto, TableDto, VectorInfoDto,
   ViewDto,
@@ -63,7 +63,11 @@ export function App() {
   const [prefsOpen, setPrefsOpen] = useState(false)
 
   const updatePrefs = (patch: Partial<Prefs>) => setPrefs((current) => {
-    const next = { ...current, ...patch }
+    const merged = { ...current, ...patch }
+    // 轴或贴边变了，原来挑的收起角可能已经不合法，跟着挪到同侧
+    const next: Prefs = 'dockAxis' in patch || 'dockX' in patch || 'dockY' in patch
+      ? { ...merged, dockCorner: resolveCorner(merged) }
+      : merged
     savePrefs(next)
     return next
   })
@@ -439,11 +443,16 @@ export function App() {
 
         <LegendStack layers={layers} />
 
-        <OperationDock
-          layout={prefs.dockLayout}
-          closed={prefs.dockClosed}
-          onClosed={(dockClosed) => updatePrefs({ dockClosed })}
-        />
+        {prefs.dockVisible && (
+          <OperationDock
+            axis={prefs.dockAxis}
+            x={prefs.dockX}
+            y={prefs.dockY}
+            corner={prefs.dockCorner}
+            closed={prefs.dockClosed}
+            onClosed={(dockClosed) => updatePrefs({ dockClosed })}
+          />
+        )}
       </div>
 
       {picking && (

@@ -1,13 +1,16 @@
-/** 界面偏好面板：只解决"控件显不显示、摆哪"。
+/** 界面偏好面板：只解决"控件显不显示、摆在哪"。
  *
- * 每行一个开关 + 一组角位：关掉就整块不渲染（不是藏起来占位），角位选择跟着变灰。
- * dock 那行没有开关——它的"收起"本身就是关，而且收起来还要能点开。
+ * 工具条是两排：**展开**挑方向和贴哪边，**收起**挑落哪个角。
+ * 两排是联动的——横条只允许收到上边或下边那两个角，竖条只允许左或右那两个，
+ * 这样收起动画只走一小段，不会从底边斜穿到对角。
  *
  * 不把图例放进来：图例的位置是**服务**的事（服务详情里每人一份），
  * 这里再设一个就有两份真相，谁覆盖谁说不清。
  */
 import { Modal } from './Modal'
-import { CORNERS, type Corner, type Prefs } from '../prefs'
+import {
+  CORNERS, cornerAllowed, type Corner, type Prefs, type SideX, type SideY,
+} from '../prefs'
 
 interface Props {
   prefs: Prefs
@@ -38,41 +41,80 @@ function Switch({ on, label, onToggle }: { on: boolean; label: string; onToggle:
   )
 }
 
-function CornerRow({ value, disabled, onPick }: {
+function CornerRow({ value, allowed, disabled, onPick }: {
   value: Corner
-  disabled: boolean
+  allowed: (corner: Corner) => boolean
+  disabled?: boolean
   onPick: (corner: Corner) => void
 }) {
   return (
     <div className={`mgis-choice${disabled ? ' is-off' : ''}`}>
       {CORNERS.map((item) => (
-        <Choice key={item.id} label={item.label} on={value === item.id} disabled={disabled}
-                onClick={() => onPick(item.id)} />
+        <Choice key={item.id} label={item.label} on={value === item.id}
+                disabled={disabled || !allowed(item.id)} onClick={() => onPick(item.id)} />
       ))}
     </div>
   )
 }
 
 export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
+  const showX = prefs.dockAxis === 'v'   // 竖条：左右定它贴哪边
+  const showY = prefs.dockAxis === 'h'   // 横条：上下定它贴哪边
   return (
-    <Modal title="界面偏好" subtitle="改完立刻生效，下次打开还是这套" width={460} onClose={onClose}>
+    <Modal title="界面偏好" subtitle="改完立刻生效，下次打开还是这套" width={500} onClose={onClose}>
       <div className="mgis-prefs">
-        <div className="mgis-pref-row">
-          <Switch on={!prefs.dockClosed} label="操作 dock"
-                  onToggle={() => onChange({ dockClosed: !prefs.dockClosed })} />
-          <div className="mgis-pref-main">
-            <span className="mgis-pref-label">操作 dock</span>
-            <span className="mgis-pref-note">横条贴底边中间，竖条贴右边中间；收起是右边一个小方块</span>
+        <div className="mgis-pref-block">
+          <div className="mgis-pref-head">
+            <Switch on={prefs.dockVisible} label="工具条"
+                    onToggle={() => onChange({ dockVisible: !prefs.dockVisible })} />
+            <div className="mgis-pref-main">
+              <span className="mgis-pref-label">工具条</span>
+              <span className="mgis-pref-note">
+                开关是整条显不显示；右边这对是展开还是收成角落方块
+              </span>
+            </div>
+            <div className="mgis-seg" role="group" aria-label="工具条状态">
+              <button className={`mgis-seg-btn${prefs.dockClosed ? '' : ' is-on'}`}
+                      aria-pressed={!prefs.dockClosed} disabled={!prefs.dockVisible}
+                      onClick={() => onChange({ dockClosed: false })}>展开</button>
+              <button className={`mgis-seg-btn${prefs.dockClosed ? ' is-on' : ''}`}
+                      aria-pressed={prefs.dockClosed} disabled={!prefs.dockVisible}
+                      onClick={() => onChange({ dockClosed: true })}>收起</button>
+            </div>
           </div>
-          <div className="mgis-choice">
-            <Choice label="横" disabled={prefs.dockClosed}
-                    on={!prefs.dockClosed && prefs.dockLayout === 'bottom'}
-                    onClick={() => onChange({ dockLayout: 'bottom', dockClosed: false })} />
-            <Choice label="竖" disabled={prefs.dockClosed}
-                    on={!prefs.dockClosed && prefs.dockLayout === 'right'}
-                    onClick={() => onChange({ dockLayout: 'right', dockClosed: false })} />
-            <Choice label="收起" on={prefs.dockClosed}
-                    onClick={() => onChange({ dockClosed: true })} />
+
+          <div className="mgis-pref-line">
+            <span className="mgis-pref-tag">形态</span>
+            <div className="mgis-choice">
+              <Choice label="横" disabled={!prefs.dockVisible} on={prefs.dockAxis === 'h'}
+                      onClick={() => onChange({ dockAxis: 'h' })} />
+              <Choice label="竖" disabled={!prefs.dockVisible} on={prefs.dockAxis === 'v'}
+                      onClick={() => onChange({ dockAxis: 'v' })} />
+            </div>
+            <div className={`mgis-choice${showX ? '' : ' is-off'}`}>
+              <Choice label="左" disabled={!prefs.dockVisible || !showX}
+                      on={showX && prefs.dockX === 'left'}
+                      onClick={() => onChange({ dockX: 'left' as SideX })} />
+              <Choice label="右" disabled={!prefs.dockVisible || !showX}
+                      on={showX && prefs.dockX === 'right'}
+                      onClick={() => onChange({ dockX: 'right' as SideX })} />
+            </div>
+            <div className={`mgis-choice${showY ? '' : ' is-off'}`}>
+              <Choice label="上" disabled={!prefs.dockVisible || !showY}
+                      on={showY && prefs.dockY === 'top'}
+                      onClick={() => onChange({ dockY: 'top' as SideY })} />
+              <Choice label="下" disabled={!prefs.dockVisible || !showY}
+                      on={showY && prefs.dockY === 'bottom'}
+                      onClick={() => onChange({ dockY: 'bottom' as SideY })} />
+            </div>
+          </div>
+
+          <div className="mgis-pref-line">
+            <span className="mgis-pref-tag">落角</span>
+            <CornerRow value={prefs.dockCorner}
+                       disabled={!prefs.dockVisible}
+                       allowed={(item) => cornerAllowed(item, prefs.dockAxis, prefs.dockX, prefs.dockY)}
+                       onPick={(corner) => onChange({ dockCorner: corner })} />
           </div>
         </div>
 
@@ -83,7 +125,8 @@ export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
             <span className="mgis-pref-label">图层管理器</span>
             <span className="mgis-pref-note">关掉就整块不画；开着时挑个角，躲开底图上的东西</span>
           </div>
-          <CornerRow value={prefs.layers} disabled={!prefs.layersVisible}
+          <CornerRow value={prefs.layers} allowed={() => true}
+                     disabled={!prefs.layersVisible}
                      onPick={(corner) => onChange({ layers: corner })} />
         </div>
 
@@ -94,7 +137,8 @@ export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
             <span className="mgis-pref-label">缩放按钮</span>
             <span className="mgis-pref-note">Leaflet 自带的 +/−，滚轮缩放照样能用</span>
           </div>
-          <CornerRow value={prefs.zoom} disabled={!prefs.zoomVisible}
+          <CornerRow value={prefs.zoom} allowed={() => true}
+                     disabled={!prefs.zoomVisible}
                      onPick={(corner) => onChange({ zoom: corner })} />
         </div>
 

@@ -236,33 +236,68 @@ body {
 }
 .mgis-rail-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-accent); }
 
-/* 操作 dock：三种落位——横条贴底边中间、竖条贴右边中间、收起成右边一个小方块。
-   面板永远朝地图内侧长（横排往上、竖排往左），不往边上挤。 */
-.mgis-dock { position: absolute; z-index: 1030; display: flex; gap: 8px; }
-.mgis-dock--bottom {
+/* 工具条：横条贴上/下边中间、竖条贴左/右边中间，收起成同侧一个角上的小方块。
+   外层铺满地图当坐标系：条和方块都在它里面绝对定位，收起动画才能从条的矩形
+   走到方块的矩形（跨两个不同的定位上下文就没法算这段位移）。
+   面板永远朝地图内侧长（横排往上/下翻，竖排往左/右翻），不往屏幕外挤。 */
+.mgis-dock-layer {
+  position: absolute; inset: 0; z-index: 1030; pointer-events: none;
+}
+.mgis-dock-layer > * { pointer-events: auto; }
+.mgis-dock { position: absolute; display: flex; gap: 8px; }
+.mgis-dock--h-bottom {
   bottom: 14px; left: 50%; transform: translateX(-50%);
   flex-direction: column; align-items: center;
 }
-.mgis-dock--right {
+.mgis-dock--h-top {
+  top: 14px; left: 50%; transform: translateX(-50%);
+  flex-direction: column-reverse; align-items: center;
+}
+.mgis-dock--v-right {
   right: 10px; top: 50%; transform: translateY(-50%);
   flex-direction: row; align-items: center;
 }
-.mgis-dock--hidden { right: 10px; top: 50%; transform: translateY(-50%); }
+.mgis-dock--v-left {
+  left: 10px; top: 50%; transform: translateY(-50%);
+  flex-direction: row-reverse; align-items: center;
+}
+
+/* 到站才淡进来：位移那一段由 ghost 演 */
+@keyframes mgis-dock-arrive {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
 .mgis-dock-cube {
+  position: absolute;
   display: flex; align-items: center; justify-content: center;
   width: 34px; height: 34px; padding: 0;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
   border-radius: var(--mgis-radius); box-shadow: 0 6px 18px rgba(18, 28, 40, .18);
   color: var(--mgis-text-mid); cursor: pointer;
+  animation: mgis-dock-arrive .14s .16s both;
 }
+.mgis-dock-cube--tl { top: 10px; left: 10px; }
+.mgis-dock-cube--tr { top: 10px; right: 10px; }
+.mgis-dock-cube--bl { bottom: 10px; left: 10px; }
+.mgis-dock-cube--br { bottom: 10px; right: 10px; }
 .mgis-dock-cube:hover { color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); }
+
+/* 动的那段：一条与方块形状的空壳，尺寸和位置一起变 */
+.mgis-dock-ghost {
+  position: absolute; border-radius: var(--mgis-radius);
+  background: var(--mgis-overlay);
+  border: 1px solid var(--mgis-accent-soft-line);
+  box-shadow: 0 6px 18px rgba(18, 28, 40, .18);
+  pointer-events: none;
+}
 
 .mgis-dock-bar {
   display: flex; gap: 2px; padding: 3px;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
   border-radius: var(--mgis-radius); box-shadow: 0 6px 18px rgba(18, 28, 40, .18);
+  animation: mgis-dock-arrive .14s .12s both;
 }
-.mgis-dock--right .mgis-dock-bar { flex-direction: column; }
+.mgis-dock.is-v .mgis-dock-bar { flex-direction: column; }
 .mgis-dock-btn {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   width: 52px; height: 42px; padding: 0; border: 0; border-radius: var(--mgis-radius-sm);
@@ -272,17 +307,17 @@ body {
 .mgis-dock-btn.is-on { background: var(--mgis-accent-soft); color: var(--mgis-accent); }
 .mgis-dock-btn span { font-size: 9.5px; line-height: 1; letter-spacing: .02em; }
 
-/* 横竖互换 / 收起：跟算子在同一条上，但不占一个算子的宽度 */
+/* 收起：跟算子在同一条上，但不占一个算子的宽度 */
 .mgis-dock-sep { flex: none; background: var(--mgis-line-soft); }
-.mgis-dock--bottom .mgis-dock-sep { width: 1px; margin: 5px 2px; }
-.mgis-dock--right .mgis-dock-sep { height: 1px; margin: 2px 5px; }
+.mgis-dock.is-h .mgis-dock-sep { width: 1px; margin: 5px 2px; }
+.mgis-dock.is-v .mgis-dock-sep { height: 1px; margin: 2px 5px; }
 .mgis-dock-mini {
   display: flex; align-items: center; justify-content: center; align-self: stretch;
   padding: 0; border: 0; border-radius: var(--mgis-radius-sm);
   background: none; color: var(--mgis-text-faint); cursor: pointer;
 }
-.mgis-dock--bottom .mgis-dock-mini { width: 24px; }
-.mgis-dock--right .mgis-dock-mini { height: 24px; }
+.mgis-dock.is-h .mgis-dock-mini { width: 24px; }
+.mgis-dock.is-v .mgis-dock-mini { height: 24px; }
 .mgis-dock-mini:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
 .mgis-dock-mini .is-down { transform: rotate(90deg); }
 
@@ -835,6 +870,16 @@ body {
 /* ---------------------------------------------------------- 界面偏好 */
 .mgis-prefs { padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
 .mgis-pref-row { display: flex; align-items: center; gap: 12px; }
+/* 工具条那块有两排（展开 / 收起），所以是竖着的一块，不是一行 */
+.mgis-pref-block {
+  display: flex; flex-direction: column; gap: 8px;
+  padding-bottom: 12px; border-bottom: 1px dashed var(--mgis-line-soft);
+}
+.mgis-pref-head { display: flex; align-items: flex-start; gap: 12px; }
+.mgis-pref-line { display: flex; align-items: center; gap: 8px; }
+.mgis-pref-tag {
+  flex: none; width: 26px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+}
 .mgis-pref-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .mgis-pref-label { font-size: var(--mgis-fs); color: var(--mgis-text-strong); font-weight: 550; }
 .mgis-pref-note { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); line-height: 1.45; }
@@ -851,6 +896,23 @@ body {
 .mgis-choice-btn.is-on { background: var(--mgis-accent); color: var(--mgis-on-accent); }
 .mgis-choice-btn:disabled { color: var(--mgis-text-faint); cursor: default; opacity: .55; }
 .mgis-choice.is-off { opacity: .55; }
+
+/* 分段单选：展开 / 收起。选中的那半描一道主题色边，不是整块填色 */
+.mgis-seg {
+  flex: none; display: inline-flex; overflow: hidden;
+  border: 1px solid var(--mgis-line-strong); border-radius: var(--mgis-radius-sm);
+}
+.mgis-seg-btn {
+  padding: 4px 12px; border: 0; background: none;
+  color: var(--mgis-text-mid); font-size: var(--mgis-fs-sm); cursor: pointer;
+}
+.mgis-seg-btn + .mgis-seg-btn { border-left: 1px solid var(--mgis-line-strong); }
+.mgis-seg-btn:hover:not(:disabled):not(.is-on) { color: var(--mgis-text-strong); }
+.mgis-seg-btn.is-on {
+  background: var(--mgis-accent-soft); color: var(--mgis-accent);
+  box-shadow: inset 0 0 0 1px var(--mgis-accent);
+}
+.mgis-seg-btn:disabled { opacity: .5; cursor: default; }
 
 /* 开关：17px 高的小拨片，关着是灰的、开着是主题色 */
 .mgis-switch {

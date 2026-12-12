@@ -166,10 +166,40 @@ export const XIcon = ({ size = 12, className }: IconProps) => (
   </svg>
 )
 
-/** 操作：一把扳手，用来指"对数据做一步加工" */
+/** 操作：一个工具箱。别用斜放的扳手——斜着一转，描边的白像素重心就偏到左上，
+ *  放进方块里怎么看都不居中；工具箱上下左右对称，缩到 13px 也站得住。 */
 export const ToolIcon = ({ size = 13, className }: IconProps) => (
   <svg {...base(size)} className={className}>
-    <path d="M14.4 6.4a3.6 3.6 0 0 1 4.9-4.6l-2.5 2.5.9 3 3 .9 2.5-2.5a3.6 3.6 0 0 1-4.6 4.9l-8.4 8.4a2 2 0 1 1-2.8-2.8z" />
+    <path d="M3.2 9.4h17.6v8.2c0 1-.8 1.8-1.8 1.8H5c-1 0-1.8-.8-1.8-1.8z" />
+    <path d="M8.2 9.4V6.4c0-1 .8-1.8 1.8-1.8h4c1 0 1.8.8 1.8 1.8v3" />
+    <path d="M3.2 13.2h17.6" />
+  </svg>
+)
+
+/** 镶嵌：四块拼一起，其中一块错位——"多张拼成一整片" */
+export const MosaicIcon = ({ size = 15, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <rect x="3.2" y="3.2" width="7.6" height="7.6" rx="1.4" />
+    <rect x="13.2" y="3.2" width="7.6" height="7.6" rx="1.4" />
+    <rect x="3.2" y="13.2" width="7.6" height="7.6" rx="1.4" />
+    <rect x="13.2" y="13.2" width="7.6" height="7.6" rx="1.4" />
+  </svg>
+)
+
+/** 转 COG：三层叠起来的瓦片——"重排成一摞带概览的" */
+export const StackIcon = ({ size = 15, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 3.4 21 8l-9 4.6L3 8z" />
+    <path d="m3.4 12.4 8.6 4.4 8.6-4.4" />
+    <path d="m3.4 16.8 8.6 4.4 8.6-4.4" />
+  </svg>
+)
+
+/** 表达式：一条折线——"在像元上算一步" */
+export const FormulaIcon = ({ size = 15, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M3.4 17.6c2.6 0 3.4-11.2 6-11.2s2.6 5.6 4.6 5.6 2.2-3.5 6.6-3.5" />
+    <path d="M3.4 20.4h17.2" />
   </svg>
 )
 
