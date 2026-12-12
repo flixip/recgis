@@ -525,6 +525,42 @@ def main() -> int:
         page.mouse.move(4, 4)
         page.screenshot(path=str(SHOTS / "layers-03-narrow.png"))
 
+        # 12. 图例条目装不下：先说"还有 n 项"，点开画布按内容长高
+        #     （借一份 12 条目的唯一值渲染：横向每排 2 个，5 排只放得下 10 个）
+        probe = post("/api/services", {
+            "path": str(pathlib.Path(ROOT) / "2019_autumn.cog.tif"),
+            "render": {"mode": "unique", "bidx": [1],
+                       "colors": {str(value): f"#2050a{value % 10}" for value in range(1, 13)}},
+        })
+        page.reload(wait_until="networkidle")
+        page.wait_for_selector(".mgis-row--svc")
+        page.locator(".mgis-row--svc", has_text="2019_autumn.cog").first \
+            .locator("[title='属性与渲染参数']").click()
+        modal.wait_for(state="visible")
+        page.get_by_role("tab", name="可视化").click()
+        page.wait_for_selector("#mgis-legend-visible")
+        more = page.locator(".mgis-legend-more")
+        check("条目装不下时先说还有几项", more.count() == 1 and "还有 2 项" in more.inner_text(),
+              more.inner_text() if more.count() else "")
+        height = lambda: page.evaluate(
+            "() => document.querySelector('.mgis-legend-preview canvas')"
+            ".getBoundingClientRect().height")
+        before = height()
+        more.click()
+        page.wait_for_timeout(300)
+        after = height()
+        check("点开按内容长高（12 条目 = 6 排，多出一整排）", after >= before + 16,
+              f"{before} -> {after}")
+        page.mouse.move(4, 4)
+        page.screenshot(path=str(SHOTS / "legend-02-expanded.png"))
+        page.locator(".mgis-legend-more").click()
+        page.wait_for_timeout(250)
+        check("收起回到原高", abs(height() - before) < 1, f"{height()} vs {before}")
+        page.keyboard.press("Escape")
+        modal.wait_for(state="detached")
+        request = urllib.request.Request(BASE + f"/api/services/{probe['id']}", method="DELETE")
+        urllib.request.urlopen(request, timeout=15).read()
+
         check("没有 JS 运行期错误", not page_errors, str(page_errors[:3]))
         browser.close()
 

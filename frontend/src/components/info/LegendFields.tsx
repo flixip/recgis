@@ -35,7 +35,7 @@ export function LegendFields({ legend, kind, preview, fallbackTitle, onChange }:
 
   const showColumns = kind === 'entries' || kind === 'blocks'
 
-  /** 纵向本来就等于"一列"；横向还留 1 列就跟纵向长得一模一样，点了像没反应，顺手推到 2 列 */
+  /** 纵向本来就等于"一列到底"；排还留 1 个就跟列一模一样，点了像没反应，顺手推到 2 个 */
   const setDirection = (value: LegendConfigDto['direction']) => {
     if (value === 'horizontal' && showColumns && legend.columns === 1) {
       onChange({ ...legend, direction: value, columns: 2 })
@@ -75,27 +75,34 @@ export function LegendFields({ legend, kind, preview, fallbackTitle, onChange }:
             <div className="mgis-render-row">
               <label>排布</label>
               <div className="mgis-render-choice">
-                {(['horizontal', 'vertical'] as const).map((value) => (
-                  <label className="mgis-check" key={value}>
-                    <input type="radio" name="mgis-legend-dir"
-                           checked={legend.direction === value}
-                           onChange={() => setDirection(value)} />
-                    {value === 'horizontal' ? '横向' : '纵向'}
-                  </label>
-                ))}
+                {(['horizontal', 'vertical'] as const).map((value) => {
+                  const horizontal = value === 'horizontal'
+                  // 条目谈"排/列"，色带只谈横竖：色带没有排的概念
+                  const caption = showColumns
+                    ? (horizontal ? '排' : '列')
+                    : (horizontal ? '横向' : '纵向')
+                  return (
+                    <label className="mgis-check" key={value}
+                           title={showColumns
+                             ? (horizontal ? '横着铺，一排放几个，往下换排' : '一列到底')
+                             : (horizontal ? '色带横着放' : '色带竖着放')}>
+                      <input type="radio" name="mgis-legend-dir"
+                             checked={legend.direction === value}
+                             onChange={() => setDirection(value)} />
+                      {caption}
+                    </label>
+                  )
+                })}
               </div>
             </div>
 
-            {showColumns && (
+            {showColumns && legend.direction === 'horizontal' && (
               <div className="mgis-render-row">
-                <label htmlFor="mgis-legend-cols">列数</label>
+                <label htmlFor="mgis-legend-cols">每排</label>
                 <select id="mgis-legend-cols" value={legendColumns(legend)}
-                        disabled={legend.direction === 'vertical'}
-                        title={legend.direction === 'vertical' ? '纵向排布就是一列' : '条目按几列摆'}
+                        title="一排放几个，放不下就往下换排"
                         onChange={(event) => set('columns', Number(event.target.value))}>
-                  {(legend.direction === 'vertical' ? [1] : [2, 3]).map((value) => (
-                    <option key={value} value={value}>{value} 列</option>
-                  ))}
+                  {[2, 3].map((value) => <option key={value} value={value}>{value} 个</option>)}
                 </select>
               </div>
             )}

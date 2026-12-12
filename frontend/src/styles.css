@@ -850,9 +850,17 @@ body {
   padding-left: 14px; border-left: 1px dashed var(--mgis-line-soft);
 }
 .mgis-legend-preview canvas {
-  width: 100%; height: 132px; display: block; color: var(--mgis-text-mid);
+  width: 100%; display: block; color: var(--mgis-text-mid);
+}
+.mgis-legend-preview-foot {
+  display: flex; align-items: center; gap: 8px; min-height: 18px;
 }
 .mgis-legend-preview-note { color: var(--mgis-text-faint); font-size: var(--mgis-fs-xs); }
+.mgis-legend-more {
+  margin-left: auto; padding: 0; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: var(--mgis-fs-xs); color: var(--mgis-accent);
+}
+.mgis-legend-more:hover { text-decoration: underline; }
 .mgis-render-steps { display: flex; gap: 4px; }
 .mgis-render-colors { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .mgis-class-color, .mgis-unique-item {
