@@ -72,6 +72,34 @@ export interface DeletionDto {
   services_removed?: string[]
 }
 
+/** 一份 .mosjson：不是像素，是"哪个瓦片找哪几个文件"的索引。
+ *  tiles 是索引键的个数（有文件的 quadkey），不是瓦片总数。 */
+export interface MosaicDto {
+  path: string
+  name: string
+  sources: string[]
+  count: number
+  minzoom: number
+  maxzoom: number
+  bounds: [number, number, number, number] | null
+  tiles: number
+  created: boolean
+}
+
+/** 波段表达式算出来的"渲染参数"：公式的 p2/p98 已经写进 config 的 rescale，
+ *  preview 是一张现成的整幅预览图（服务端用同一份 config 出的，不是前端再猜一遍）。 */
+export interface ExpressionDto {
+  path: string
+  formula: string
+  bands: number
+  span: ([number, number] | null)[]
+  render_helper: 'recommend' | 'none'
+  config: Record<string, unknown>
+  query: Record<string, string>
+  legend: LegendDto
+  preview: string
+}
+
 /** 服务端 /api/spec 的图例载荷：图例形态由渲染形态唯一决定。 */
 export interface LegendDto {
   kind: 'ramp' | 'blocks' | 'entries' | 'none'
@@ -145,7 +173,7 @@ export interface ServiceDto {
   id: string
   name: string
   source: 'local' | 'external'
-  kind: ResourceKind          // raster = 瓦片服务；vector = 要素服务（无渲染）
+  kind: ResourceKind | 'mosaic'   // raster = 瓦片服务；vector = 要素服务（无渲染）；mosaic = 多个 COG 拼的虚拟栅格
   path: string | null
   url: string | null
   render: Record<string, unknown> | null

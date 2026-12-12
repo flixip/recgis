@@ -384,6 +384,68 @@ body {
 .mgis-dock-type.is-out { background: var(--mgis-accent-soft); color: var(--mgis-accent); }
 .mgis-dock-note { margin-top: 9px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
 
+/* 算子面板的表单：签名一行、源一行、按钮一行、结果一块。
+   面板只有 258 宽，凡是能换行的都换行——横向撑开会把地图挤走。 */
+.mgis-dock-sign {
+  flex: none; max-width: 132px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+}
+.mgis-dock-body { display: flex; flex-direction: column; gap: 7px; }
+.mgis-dock-row { display: flex; gap: 6px; }
+.mgis-dock-input {
+  flex: 1; min-width: 0; padding: 4px 6px;
+  background: var(--mgis-surface); color: var(--mgis-text);
+  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
+  font: inherit; font-size: var(--mgis-fs-sm);
+}
+.mgis-dock-input.is-mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: var(--mgis-fs-xs); }
+.mgis-dock-input.is-narrow { flex: none; width: 88px; }
+.mgis-dock-run { display: flex; align-items: center; gap: 7px; }
+.mgis-dock-go {
+  flex: none; padding: 4px 10px; cursor: pointer;
+  background: var(--mgis-accent-soft); color: var(--mgis-accent);
+  border: 1px solid transparent; border-radius: var(--mgis-radius-sm);
+  font: inherit; font-size: var(--mgis-fs-sm);
+}
+.mgis-dock-go:disabled { opacity: .45; cursor: not-allowed; }
+.mgis-dock-hint { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); line-height: 1.45; }
+.mgis-dock-empty {
+  padding: 6px 8px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+  background: var(--mgis-surface-3); border-radius: var(--mgis-radius-sm);
+}
+.mgis-dock-list {
+  display: flex; flex-direction: column; gap: 1px;
+  max-height: 148px; overflow: auto;
+  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface);
+}
+.mgis-dock-opt {
+  display: flex; align-items: center; gap: 6px; padding: 3px 7px;
+  font-size: var(--mgis-fs-sm); cursor: pointer;
+}
+.mgis-dock-opt:hover { background: var(--mgis-surface-3); }
+.mgis-dock-opt input { flex: none; margin: 0; }
+.mgis-dock-err { font-size: var(--mgis-fs-xs); color: var(--mgis-danger); line-height: 1.45; }
+.mgis-dock-result {
+  display: flex; align-items: center; gap: 7px;
+  padding: 6px 8px; background: var(--mgis-surface-3);
+  border-radius: var(--mgis-radius-sm);
+}
+.mgis-dock-result .mgis-dock-field-name {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.mgis-dock-result.is-stack { flex-direction: column; align-items: stretch; }
+.mgis-dock-shot {
+  width: 100%; height: auto; display: block;
+  border-radius: var(--mgis-radius-sm); background: var(--mgis-surface);
+}
+.mgis-dock-meta { display: flex; align-items: center; gap: 7px; }
+.mgis-dock-link {
+  margin-left: auto; padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--mgis-accent); font: inherit; font-size: var(--mgis-fs-xs);
+}
+.mgis-dock-link:disabled { opacity: .45; cursor: not-allowed; }
+
 /* 标题条下的页签：文件夹 / 服务。点开的那个下沿一道亮线，再点收起。
    名字带 side：浮层详情里已经有一套 .mgis-tabs/.mgis-tab，别撞。 */
 .mgis-side-tabs {

@@ -282,6 +282,35 @@ class Conversion:
                 "side_by_side": self.side_by_side}
 
 
+@dataclass(frozen=True, slots=True)
+class Mosaic:
+    '''一份 .mosjson：不是像素、是索引——哪个瓦片（quadkey）由哪几个 COG 拼。
+
+    `sources` 是参与的文件（按加入顺序，后加入的在重叠区压住先加入的），
+    `tiles` 是"有文件的 quadkey 个数"，不是瓦片总数：低缩放一个索引服务一大片。
+    产物只写这一份 JSON，源文件一个字节都不动。
+    '''
+    path: Path
+    sources: tuple[Path, ...]
+    minzoom: int = 0
+    maxzoom: int = 22
+    bounds: tuple[float, float, float, float] | None = None   # WGS84
+    tiles: int = 0
+    created: bool = True
+
+    @property
+    def name(self) -> str:
+        return self.path.name
+
+    def to_dict(self) -> dict:
+        return {"path": self.path.as_posix(), "name": self.name,
+                "sources": [p.as_posix() for p in self.sources],
+                "count": len(self.sources),
+                "minzoom": self.minzoom, "maxzoom": self.maxzoom,
+                "bounds": list(self.bounds) if self.bounds else None,
+                "tiles": self.tiles, "created": self.created}
+
+
 # ---------------------------------------------------------------- 属性面板
 #
 # 与上面三层的分工：CogState 回答"能不能入图"，这里回答"这份数据到底长什么样"。

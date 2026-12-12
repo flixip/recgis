@@ -425,6 +425,10 @@ export function App() {
             closed={prefs.dockClosed}
             onClosed={(dockClosed) => updatePrefs({ dockClosed })}
             cubeRef={dockCube}
+            rasters={view?.resources.filter((item) => item.kind === 'raster') ?? []}
+            onAddService={onAddService}
+            onRefresh={refresh}
+            notify={notify}
           />
         )}
         </div>

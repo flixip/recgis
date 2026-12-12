@@ -180,7 +180,13 @@ class ServiceStore:
 
     # -------------------------------------------------------------- 写
     def create(self, *, path: str | Path | None = None, url: str | None = None,
-               render_raw: Any = _UNSET, name: str | None = None) -> Service:
+               render_raw: Any = _UNSET, name: str | None = None,
+               kind: str | None = None) -> Service:
+        """kind 只在"这份文件不在目录白名单里、但它确实是一种源"时显式传。
+
+        现在只有镶嵌（.mosjson）：它不是像素文件，目录树里不该出现，
+        但发布成服务后和一份栅格是同一种东西——所以由调用方声明它的身份。
+        """
         if (path is None) == (url is None):
             raise ServiceError("path 和 url 只能给一个：前者是本地发布，后者是外部服务")
         with self._lock:
@@ -198,8 +204,8 @@ class ServiceStore:
                                   created_at=now, updated_at=now)
             else:
                 target = Path(path).expanduser()
-                kind = Rule.kind_of(target.name)
-                if kind not in ("raster", "vector"):
+                kind = kind or Rule.kind_of(target.name)
+                if kind not in ("raster", "vector", "mosaic"):
                     raise ServiceError(f"不认识的数据类型：{target.name}")
                 config = _canonical_render(render_raw)
                 base_name = name or _default_name(target, None, (config or {}).get("mode"))

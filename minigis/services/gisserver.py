@@ -118,10 +118,17 @@ def _spec(path: str, raw: str | None) -> tuple[render.RenderSpec, str]:
     return _auto(path), "recommend"
 
 
-def _row(path: str) -> dict[str, Any]:
+@lru_cache(maxsize=64)
+def _expr_stats(path: str, expression: str) -> tuple[tuple[float, float] | None, ...]:
+    """公式每一段的 p2/p98：算一次缓存住（同一公式在一块画布里会被问上百次）。"""
+    return tuple(render.expression.spans(path, expression))
+
+
+def _row(path: str, expression: str = "") -> dict[str, Any]:
     """给 to_titiler 的兜底统计：只有"没给拉伸"的 spec 才用得上。
 
     值走 `snapshot()`（采样一次、各处共用），不在这里再读一遍像元。
+    `expr` 是公式自己的 p2/p98：表达式出图不能借某个波段的跨度（NDVI 是 -1..1）。
     """
     import numpy as np
 
@@ -138,11 +145,15 @@ def _row(path: str) -> dict[str, Any]:
         if np.issubdtype(values.dtype, np.integer) and np.unique(values).size <= 512:
             item["values"] = [int(v) for v in np.unique(values)]
         stats.append(item)
-    return {"nodata": snap.meta.nodata, "stats": stats}
+    out: dict[str, Any] = {"nodata": snap.meta.nodata, "stats": stats}
+    if expression:
+        spans = _expr_stats(path, expression)
+        out["expr"] = [{"p2": s[0], "p98": s[1]} if s else None for s in spans]
+    return out
 
 
 def _titiler_url(path: str, spec: render.RenderSpec, suffix: str) -> str:
-    row = None if spec.base.stretch.spans else _row(path)
+    row = None if spec.base.stretch.spans else _row(path, spec.base.expression)
     params = spec.to_titiler(source=path, row=row)
     return f"{TITILER}{suffix}?" + urllib.parse.urlencode(params)
 
@@ -347,6 +358,34 @@ def api_catalog_delete(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     return result.to_dict() | {"services_removed": SERVICES.delete_by_path(path)}
 
 
+@app.post("/api/mosaic")
+def api_mosaic(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """镶嵌：一组 COG -> 一份 .mosjson，并当场发布成服务（服务是入图的唯一入口）。
+
+    产物不是像素，是"哪个瓦片找哪几个文件"的索引；渲染参数从第一块继承
+    （源文件的波段数在 build 里已经校验过一致），所以发布后它就是一份栅格服务。
+    """
+    from minigis.catalog import mosaic as mosaic_index
+
+    paths = body.get("paths")
+    if not isinstance(paths, list) or not all(isinstance(p, str) and p.strip() for p in paths):
+        raise HTTPException(422, "paths 必须是文件路径数组（至少两个 COG）")
+    dest = body.get("dest")
+    if dest is not None and not isinstance(dest, str):
+        raise HTTPException(422, "dest 必须是字符串")
+    try:
+        made = mosaic_index.build(paths, dest=dest or None,
+                                  overwrite=bool(body.get("overwrite", False)))
+    except mosaic_index.MosaicError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    first = made.sources[0].as_posix()
+    service = SERVICES.create(path=made.path, kind="mosaic",
+                              render_raw=_auto(first).to_config(),
+                              name=body.get("name") or made.path.stem)
+    return {"mosaic": made.to_dict(), "service": service.to_dict()}
+
+
 # ------------------------------------------------------------------ 服务层
 #
 # 服务是入图的唯一入口：图层只认服务 id，不认文件路径。
@@ -363,25 +402,48 @@ def _need_service(sid: str):
 
 
 def _service_source(service) -> Path:
-    """本地服务指向的真源；文件没了就 404——失效是常态，不在这里做数据完整性兜底。"""
+    """本地服务指向的真源；文件没了就 404——失效是常态，不在这里做数据完整性兜底。
+
+    镶嵌服务的"真源"是那份 .mosjson（索引），像素在它列的文件里。
+    """
     if service.source != "local" or service.path is None:
         raise HTTPException(400, "外部服务没有真源，也没有渲染参数可算")
-    if service.kind != "raster":
+    if service.kind not in ("raster", "mosaic"):
         raise HTTPException(400, "矢量服务没有渲染参数；要素走 /api/vector")
     if not service.path.exists():
         raise HTTPException(404, f"服务指向的真源不在了：{service.path.as_posix()}")
     return service.path
 
 
+def _mosaic_first(path: Path) -> tuple[Path, int]:
+    """镶嵌的第一块源 + 块数：渲染是从单文件继承的，属性面板也要一个具体文件。"""
+    from minigis.catalog import mosaic as mosaic_index
+
+    try:
+        made = mosaic_index.state(path)
+    except mosaic_index.MosaicError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if not made.sources:
+        raise HTTPException(422, f"{path.name} 里一块源都没有")
+    return made.sources[0], len(made.sources)
+
+
 def _bands_ok(path: Path, raw: Any) -> None:
-    """渲染里点的波段号不能超过文件实际波段数，否则要到出瓦片时才炸。"""
+    """渲染里点的波段号不能超过文件实际波段数，否则要到出瓦片时才炸。
+
+    表达式也算引用：`(b4-b3)/(b4+b3)` 打在单波段影像上，报错要报在填公式那一刻，
+    不是等瓦片请求进来才 500（rio-tiler 那时只会说 band index out of range）。
+    """
     if not raw:
         return
     spec = render.parse_render(raw, shape="config", strict=True)
     bands = detect(path).bands_count
     over = [b for b in spec.base.bands if b > bands]
+    if spec.base.expression:
+        over += [b for b in render.expression.indexes(spec.base.expression) if b > bands]
     if over:
-        raise HTTPException(422, f"渲染用了第 {over} 波段，这份数据只有 {bands} 个波段")
+        raise HTTPException(422, f"渲染用了第 {sorted(set(over))} 波段，"
+                                f"这份数据只有 {bands} 个波段")
 
 
 def _need_publishable(path: str) -> str:
@@ -393,6 +455,14 @@ def _need_publishable(path: str) -> str:
     target = Path(path)
     if not target.exists():
         raise HTTPException(404, f"文件不存在：{path}")
+    if target.name.lower().endswith(".mosjson"):
+        from minigis.catalog import mosaic as mosaic_index
+
+        try:
+            mosaic_index.state(target)           # 坏索引在这里就报，别等前端要瓦片
+        except mosaic_index.MosaicError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return "mosaic"
     kind = CATALOG.RULE.kind_of(target.name)
     if kind == "vector":
         CATALOG.vector(path)                     # 坏文件在这里就报，别等前端要要素
@@ -433,6 +503,13 @@ def api_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
             # 否则 render=None 会让 mode/rev/图例三处都变成"看情况"，服务就不再是自洽的身份。
             if not render_raw:
                 render_raw = _auto(str(Path(path).expanduser())).to_config()
+        elif kind == "mosaic":
+            first, _count = _mosaic_first(Path(path).expanduser())
+            render_raw = body.get("render")
+            if render_raw:
+                _bands_ok(first, render_raw)
+            else:
+                render_raw = _auto(str(first)).to_config()
         elif body.get("render"):
             raise HTTPException(422, "矢量服务没有渲染参数（描边/填充是图层的事）")
         else:
@@ -442,6 +519,7 @@ def api_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     service = SERVICES.create(path=path if has_path else None,
                               url=url if has_url else None,
                               render_raw=render_raw,
+                              kind=kind if has_path else None,
                               name=(body.get("name") or None))
     return service.to_dict()
 
@@ -453,16 +531,18 @@ def api_service_update(sid: str, body: dict[str, Any] = Body(...)) -> dict[str, 
     if "render" in body and service.source == "external":
         raise HTTPException(422, "外部服务没有渲染参数可改（URL 就是它的全部事实）")
     if "render" in body and service.source == "local":
-        if service.kind != "raster":
+        if service.kind not in ("raster", "mosaic"):
             raise HTTPException(422, "矢量服务没有渲染参数")
         raw = body.get("render")
         if raw is None:
             # 传 null = 回到推荐档：也是当场算成具体值，不存"回头看"的空档
             if service.path is None:
                 raise HTTPException(422, "这个服务没有真源，算不出推荐渲染")
-            raw = _auto(str(service.path)).to_config()
-        if service.path is not None:
-            _bands_ok(service.path, raw)
+            source = _mosaic_first(service.path)[0] if service.kind == "mosaic" else service.path
+            raw = _auto(str(source)).to_config()
+        source = _mosaic_first(service.path)[0] if (service.kind == "mosaic" and service.path) else service.path
+        if source is not None:
+            _bands_ok(source, raw)
         render_raw = raw
     try:
         changed = SERVICES.update(
@@ -485,9 +565,23 @@ def api_service_delete(sid: str) -> dict[str, Any]:
 
 @app.get("/api/services/{sid}/spec")
 def api_service_spec(sid: str) -> dict[str, Any]:
-    """服务自己那份 spec：渲染参数来自服务，不是调用方；没有就退回推荐档。"""
+    """服务自己那份 spec：渲染参数来自服务，不是调用方；没有就退回推荐档。
+
+    镶嵌服务：渲染来自服务，属性/图例借第一块源（源文件的波段数在制作时已校验一致），
+    meta 里多给一个 sources 说明"这一份由几块拼的"。
+    """
     service = _need_service(sid)
     path = _service_source(service)
+    if service.kind == "mosaic":
+        first, count = _mosaic_first(path)
+        spec = (render.parse_render(service.render, strict=True) if service.render
+                else _auto(str(first)))
+        return {"service": service.to_dict(), "path": path.as_posix(),
+                "sources": count, "first": first.as_posix(),
+                "render_helper": "none" if service.render else "recommend",
+                "config": spec.to_config(), "query": spec.to_query(),
+                "legend": render.legend_payload(spec, str(first)),
+                "meta": raster_brief(str(first))}
     spec = (render.parse_render(service.render, strict=True) if service.render
             else _auto(str(path)))
     return {"service": service.to_dict(), "path": path.as_posix(),
@@ -501,6 +595,14 @@ def api_service_tile(sid: str, z: int, x: int, y: int) -> Response:
     """服务瓦片：rev 只当缓存键，永远按当前渲染出图（旧 rev 的 URL 不会再被请求）。"""
     service = _need_service(sid)
     path = _service_source(service)
+    if service.kind == "mosaic":
+        first, _count = _mosaic_first(path)
+        spec = (render.parse_render(service.render, strict=True) if service.render
+                else _auto(str(first)))
+        row = None if spec.base.stretch.spans else _row(str(first), spec.base.expression)
+        params = spec.to_titiler(source=path.as_posix(), row=row)
+        return _fetch(f"{TITILER}/mosaic/tiles/WebMercatorQuad/{z}/{x}/{y}.png?"
+                      + urllib.parse.urlencode(params))
     spec = (render.parse_render(service.render, strict=True) if service.render
             else _auto(str(path)))
     return _fetch(_titiler_url(str(path), spec, f"/tiles/WebMercatorQuad/{z}/{x}/{y}.png"))
@@ -591,6 +693,49 @@ def api_legend(path: str | None = None,
 @app.get("/api/quick")
 def api_quick(path: str | None = None) -> dict[str, Any]:
     return api_spec(path, None)
+
+
+@app.post("/api/expression")
+def api_expression(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """波段表达式：一条公式 -> 一份能直接出图的连续值渲染参数。
+
+    产出的是**渲染参数**（与工具条上的签名一致），不是新文件：读 tile 之后、
+    上色之前算一步 band math，源不动。拉伸端点按公式自己的 p2/p98 定——
+    借某个波段的跨度去拉 NDVI（-1..1）会整幅压成一片灰，这是这条端点存在的理由。
+    """
+    path = _need_path(body)
+    _need_raster(path)
+    formula = body.get("formula")
+    if not isinstance(formula, str) or not formula.strip():
+        raise HTTPException(422, "formula 必填（如 (b4-b3)/(b4+b3)）")
+    ramp = body.get("ramp") or "gray"
+    if not isinstance(ramp, str):
+        raise HTTPException(422, "ramp 必须是色带名")
+
+    # 段数就是输出波段数：一段连续值、三段 RGB。档位跟着公式走，
+    # 不让"公式是 NDVI 三段、档位是连续值"这种半对半错的组合流到出图那一步。
+    mode = "rgb" if formula.count(";") == 2 else "continuous"
+    raw: dict[str, Any] = {"mode": mode, "expression": formula}
+    if mode == "continuous":
+        raw["colormap"] = ramp
+    _bands_ok(Path(path), raw)                          # 语法 + 引用不越界
+    spec = render.parse_render(raw, strict=True)
+    spans = [item or (0.0, 1.0)
+             for item in render.expression.spans(path, spec.base.expression)]
+    if spans:
+        raw["rescale"] = ",".join(f"{low:g}:{high:g}" for low, high in spans)
+        spec = render.parse_render(raw, strict=True)
+    config = spec.to_config()
+    return {
+        "path": path, "formula": spec.base.expression,
+        "bands": detect(path).bands_count,
+        "span": [list(item) if item else None for item in spans],
+        "render_helper": "none",
+        "config": config, "query": spec.to_query(),
+        "legend": render.legend_payload(spec, path),
+        "preview": "/api/preview?path=" + urllib.parse.quote(path)
+                   + "&render=" + urllib.parse.quote(json.dumps(config, ensure_ascii=False)),
+    }
 
 
 @app.get("/api/url")

@@ -29,14 +29,16 @@ class RenderInput(TypedDict, total=False):
     ticks: list[float]
     use_file_palette: bool                      # unique 专用：颜色取自源文件色表
     mask_cond: str                              # nodata 值列表：'=0' / '=1,2,3'
+    expression: str                             # band math：读 tile 之后、上色之前算一步
 
 
 MODE_KEYS: Final[dict[Mode, frozenset[str]]] = {
-    "rgb":        frozenset({"mode", "bidx", "rescale", "mask_cond"}),
-    "continuous": frozenset({"mode", "bidx", "rescale", "colormap", "ticks", "mask_cond"}),
+    "rgb":        frozenset({"mode", "bidx", "rescale", "mask_cond", "expression"}),
+    "continuous": frozenset({"mode", "bidx", "rescale", "colormap", "ticks", "mask_cond", "expression"}),
     "unique":     frozenset({"mode", "bidx", "colors", "labels", "colormap",
                              "use_file_palette", "mask_cond"}),
-    "classes":    frozenset({"mode", "bidx", "rescale", "breaks", "colors", "labels", "mask_cond"}),
+    "classes":    frozenset({"mode", "bidx", "rescale", "breaks", "colors", "labels",
+                             "mask_cond", "expression"}),
 }
 CONFIG_KEYS: Final[frozenset[str]] = frozenset(RenderInput.__annotations__) - {"palette"}
 QUERY_KEYS: Final[frozenset[str]] = frozenset({"mode", "bidx", "rescale", "colormap", "breaks", "palette"})
@@ -151,7 +153,11 @@ def parse_render(raw: Any, *, shape: Literal["config", "query"] = "config",
         mask = nodata.parse(data.get("mask_cond"))
     except nodata.CondError as exc:            # 契约层只认 GeoError
         raise GeoError(f"nodata 值不合法：{exc}") from None
-    base = RenderBase(bands=bands, stretch=Stretch.parse(data.get("rescale")), mask=mask)
+    expression = str(data.get("expression") or "").strip()
+    if expression and not data.get("bidx"):
+        bands = ()                              # 读哪些波段由公式里的 bN 决定
+    base = RenderBase(bands=bands, stretch=Stretch.parse(data.get("rescale")),
+                      mask=mask, expression=expression)
 
     if mode == "rgb":
         return RgbRender(base=base)

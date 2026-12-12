@@ -5,7 +5,9 @@
 """
 from __future__ import annotations
 
+import ast
 import json
+import re
 from dataclasses import dataclass
 from typing import Any, ClassVar, Final, Literal, NewType
 
@@ -18,6 +20,14 @@ MODES: Final[tuple[Mode, ...]] = ("rgb", "continuous", "unique", "classes")
 MAX_CLASSES: Final = 32            # LUT 只有 256 槽，每段至少 8 槽
 MAX_TICKS: Final = 33
 MAX_UNIQUE: Final = 512            # 逐值色表最多这么多项（8KB 也装不下更多）
+MAX_EXPRESSION: Final = 300        # 一条公式的长度上限（防粘贴一整段脚本）
+
+# 表达式只认 b1..bN 引用 + 数字 + 四则 + 括号。numexpr 本身能跑更大的子集
+# （比较、where、mod…），但"引擎能跑"不等于"入口该收"——这里先把面收窄，
+# 以后要放开哪一类是显式决定，不是默认漏进来。
+EXPR_CHARS: Final = re.compile(r"^[bB0-9+\-*/().\s;]*$")
+EXPR_WORD: Final = re.compile(r"[A-Za-z_][A-Za-z_0-9]*")
+EXPR_BAND: Final = re.compile(r"^[bB](\d+)$")
 
 BandIndex = NewType("BandIndex", int)   # 1-based
 Hex = NewType("Hex", str)
@@ -70,7 +80,12 @@ class Rule:
 
     # ---- 波段
     @staticmethod
-    def bands(bands: tuple[BandIndex, ...]) -> tuple[BandIndex, ...]:
+    def bands(bands: tuple[BandIndex, ...], expression: str = "") -> tuple[BandIndex, ...]:
+        """1 或 3 个波段；带表达式时允许空（读哪些波段由公式里的 bN 决定）。"""
+        if not bands:
+            if (expression or "").strip():
+                return bands
+            raise GeoError("波段号不能为空")
         if any(not isinstance(b, int) or b < 1 for b in bands):
             raise GeoError("波段号必须是 1 起的整数")
         if len(bands) not in (1, 3):
@@ -78,10 +93,52 @@ class Rule:
         return bands
 
     @staticmethod
-    def single(bands: tuple[BandIndex, ...], want: int = 1) -> BandIndex:
+    def single(bands: tuple[BandIndex, ...], want: int = 1, expression: str = "") -> BandIndex:
+        if not bands and (expression or "").strip():
+            return BandIndex(1)       # 表达式自己决定读哪些波段，这个号只是签名占位
         if len(bands) != want:
             raise GeoError(f"这个形态需要 {want} 个波段，收到 {len(bands)} 个")
         return bands[0]
+
+    # ---- 表达式（band math：读 tile 之后、上色之前算一步）
+    @staticmethod
+    def expression(expr: str, bands: tuple[BandIndex, ...]) -> str:
+        """公式的语法与越界判据都在这里：一个字符集、一个引用表、一条段数。
+
+        段数就是输出波段数（1 段 = 单波段连续，3 段 = RGB），与渲染档位的
+        波段数校验同一条规则——两处各写一半就会出现"能填不能画"。
+        """
+        text = (expr or "").strip()
+        if not text:
+            return ""
+        if len(text) > MAX_EXPRESSION:
+            raise GeoError(f"表达式最长 {MAX_EXPRESSION} 字符")
+        if not EXPR_CHARS.match(text):
+            raise GeoError("表达式只允许波段引用 b1…、数字、+ - * / ( ) 和空格")
+        segments = [part.strip() for part in text.split(";")]
+        if any(not part for part in segments):
+            raise GeoError("表达式里有空段：三段用分号分隔，如 b4/b3;b3/b2;b2/b1")
+        if len(segments) not in (1, 3):
+            raise GeoError("表达式是 1 段（单波段）或 3 段（RGB，分号分隔）")
+        top = len(bands)
+        for part in segments:
+            try:
+                ast.parse(part, mode="eval")      # 字符集合规不等于能求值：`b1 +` 也要挡
+            except SyntaxError as exc:
+                raise GeoError(f"表达式语法不对：{exc.msg}") from None
+            words = EXPR_WORD.findall(part)
+            if not words:
+                raise GeoError("表达式里没有波段引用（b1 / b2 …）")
+            for word in words:
+                hit = EXPR_BAND.match(word)
+                if hit is None:
+                    raise GeoError(f"表达式里的 {word!r} 不是波段引用（只认 b1、b2…）")
+                index = int(hit.group(1))
+                if index < 1:
+                    raise GeoError("波段引用从 b1 起")
+                if top and index > top:
+                    raise GeoError(f"表达式引用了 b{index}，这份数据只有 {top} 个波段")
+        return text
 
     # ---- 拉伸
     @staticmethod
@@ -198,16 +255,23 @@ class RenderBase:
     `mask` 存的是**规范文本**（`=1,2,3`），不是文件声明的 nodata：
     文件里的 nodata 是数据属性（reader 自己用），这里是渲染时额外要挖掉的一批值。
     只做等值列表：区间（`<=0`）容易把"值合法只是很小"的真数据一起挖掉。
+
+    `expression` 非空时这不是"读哪几个波段"，而是"读到 tile 之后怎么合"：
+    波段由公式里的 bN 决定，所以 bands 允许为空；输出恒为 1 段或 3 段。
     """
     bands: tuple[BandIndex, ...]
     stretch: Stretch = Stretch()
     mask: str = ""
+    expression: str = ""
 
     def __post_init__(self) -> None:
-        Rule.bands(self.bands)
+        expr = Rule.expression(self.expression, self.bands)
+        Rule.bands(self.bands, expr)
+        if expr.count(";") == 2 and self.bands and len(self.bands) != 3:
+            raise GeoError("三段表达式出 RGB，bands 不能是单波段")
 
     def single(self, want: int = 1) -> BandIndex:
-        return Rule.single(self.bands, want)
+        return Rule.single(self.bands, want, self.expression)
 
 
 # ============================================================ 三种着色
@@ -277,8 +341,17 @@ class Render:
     QUERY_RESCALE: ClassVar[bool] = True   # classes 的 rescale 由断点推导，query 里不带
     base: RenderBase
 
+    def _expr(self, override: str | None = None) -> str:
+        """配方：调用方显式给的优先（草稿预览），否则用渲染自己带着的那条。"""
+        raw = self.base.expression if override is None else override
+        return (raw or "").strip()
+
     def _config_head(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"mode": self.MODE, "bidx": list(self.base.bands)}
+        out: dict[str, Any] = {"mode": self.MODE}
+        if self.base.bands:
+            out["bidx"] = list(self.base.bands)
+        if self._expr():
+            out["expression"] = self._expr()
         if self.base.stretch.spans:        # unique 禁拉伸，这里天然不命中
             out["rescale"] = self.base.stretch.text()
         if self.base.mask:
@@ -286,7 +359,11 @@ class Render:
         return out
 
     def _query_head(self) -> dict[str, str]:
-        out: dict[str, str] = {"bidx": ",".join(str(b) for b in self.base.bands)}
+        out: dict[str, str] = {}
+        if self.base.bands:
+            out["bidx"] = ",".join(str(b) for b in self.base.bands)
+        if self._expr():
+            out["expression"] = self._expr()
         if self.MODE != "rgb":             # rgb 是老接口的默认档，不带 mode 也认
             out["mode"] = self.MODE
         if self.QUERY_RESCALE and self.base.stretch.spans:
@@ -297,10 +374,11 @@ class Render:
 
     def _titiler_head(self, source: str, row: dict | None,
                       expression: str | None) -> list[tuple[str, str]]:
-        expr = (expression or "").strip()
+        expr = self._expr(expression)
         if expr and self.MODE == "unique":
             raise GeoError("表达式输出是连续浮点，唯一值从根上不可用")
         params: list[tuple[str, str]] = [("url", source)]
+        # expression 与 bidx 互斥：传了公式，读哪些波段由公式里的 bN 决定
         params += ([("expression", expr)] if expr
                    else [("bidx", str(b)) for b in self.base.bands])
         if row and row.get("nodata") is not None:      # 0 是合法 nodata，别按真值判
@@ -323,6 +401,8 @@ class RgbRender(Render):
     base: RenderBase          # 恰好 3 波段；色表一律不存在
 
     def __post_init__(self) -> None:
+        if self.base.expression and self.base.expression.count(";") != 2:
+            raise GeoError("RGB 档的表达式要三段（分号分隔），如 b4/b3;b3/b2;b2/b1")
         self.base.single(want=3)
 
     def to_config(self) -> dict[str, Any]:
@@ -334,8 +414,12 @@ class RgbRender(Render):
     def to_titiler(self, *, source: str, row: dict | None = None,
                    expression: str | None = None) -> list[tuple[str, str]]:
         params = self._titiler_head(source, row, expression)
-        for index, band in enumerate(self.base.bands):
-            params += self._rescale(self.base.stretch.span_for(index, 3) or snapshot_span(row, band))
+        expr = self._expr(expression)
+        bands = self.base.bands or (BandIndex(1), BandIndex(2), BandIndex(3))
+        for index, band in enumerate(bands):
+            span = (self.base.stretch.span_for(index, 3)
+                    or (expr_span(row, index) if expr else snapshot_span(row, band)))
+            params += self._rescale(span)
         return params
 
 
@@ -347,6 +431,8 @@ class ContinuousRender(Render):
     ticks: tuple[float, ...] = ()   # 只喂图例标注，不进 titiler
 
     def __post_init__(self) -> None:
+        if self.base.expression.count(";") == 2:
+            raise GeoError("三段表达式出 RGB：换到 RGB 档，别塞进连续值")
         self.base.single()
         Rule.increasing(self.ticks, "刻度")   # 只影响图例标注，仍按 400 口径
 
@@ -363,9 +449,10 @@ class ContinuousRender(Render):
     def to_titiler(self, *, source: str, row: dict | None = None,
                    expression: str | None = None) -> list[tuple[str, str]]:
         params = self._titiler_head(source, row, expression)
-        band = self.base.bands[0]
+        expr = self._expr(expression)
+        band = self.base.bands[0] if self.base.bands else BandIndex(1)
         span = (self.base.stretch.span_for(0, 1)
-                or (expr_span(row) if (expression or "").strip() else snapshot_span(row, band)))
+                or (expr_span(row, 0) if expr else snapshot_span(row, band)))
         params += self._rescale(span)
         params.append(("colormap_name", self.ramp))
         return params
@@ -382,6 +469,8 @@ class UniqueRender(Render):
     labels: tuple[tuple[int, str], ...] = ()
 
     def __post_init__(self) -> None:
+        if self.base.expression.strip():
+            raise GeoError("表达式输出是连续浮点，唯一值从根上不可用")
         self.base.single()
         Rule.unique(self.base.stretch.spans, self.entries, self.paint)
 

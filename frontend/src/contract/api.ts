@@ -4,9 +4,9 @@
  * 注入方式：`window.__MGIS_BASE__ = 'http://127.0.0.1:端口'`，或构建期 VITE_MGIS_BASE。
  */
 import type {
-  BrowseDto, ClassifyDto, CogStateDto, ConversionDto, Counts, DeletionDto, LegendConfigDto,
-  LegendDto, RampDto, RasterInfoDto, ServiceDto, SpecDto, TableDto, VectorDto, VectorInfoDto,
-  VectorStateDto, ViewDto,
+  BrowseDto, ClassifyDto, CogStateDto, ConversionDto, Counts, DeletionDto, ExpressionDto,
+  LegendConfigDto, LegendDto, MosaicDto, RampDto, RasterInfoDto, ServiceDto, SpecDto, TableDto,
+  VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
 } from './types'
 
 const BASE: string =
@@ -65,6 +65,18 @@ export const api = {
     request<ConversionDto>('/api/catalog/convert', json({ path, mode, overwrite })),
 
   remove: (path: string) => request<DeletionDto>('/api/catalog/delete', json({ path })),
+
+  /** 镶嵌：一组 COG -> 一份 .mosjson，并当场发布成服务（服务是入图的唯一入口） */
+  mosaic: (paths: string[], dest?: string, overwrite = false) =>
+    request<{ mosaic: MosaicDto; service: ServiceDto }>(
+      '/api/mosaic', json({ paths, dest, overwrite })),
+
+  /** 波段表达式：公式 -> 一份能直接出图的渲染参数 + 预览图（服务端算 p2/p98） */
+  expression: (path: string, formula: string, ramp = 'gray') =>
+    request<ExpressionDto>('/api/expression', json({ path, formula, ramp })),
+
+  /** 后端给的相对地址（预览图等）拼上 baseURL；已经是绝对地址就原样返回 */
+  absolute: (path: string) => (/^https?:/.test(path) ? path : BASE + path),
 
   /** 默认档：服务端按 RenderHelper 规则选，最省事 */
   spec: (path: string) => request<SpecDto>(`/api/spec?path=${encodeURIComponent(path)}`),
