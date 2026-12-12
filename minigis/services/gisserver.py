@@ -283,6 +283,15 @@ def _legend(spec: render.RenderSpec, path: str) -> dict[str, Any]:
             entries = _ramp_entries(path, cfg.get("colormap"))
         if entries:
             legend["entries"] = entries
+    if legend.get("entries"):
+        # 起了名的才带 label 这个键（DTO 向后兼容：没别名时形状和以前一模一样）。
+        # 值 -> 名字跟着渲染一起下来，前端不用再拿 labels 字典去对键。
+        aliases = cfg.get("labels") if isinstance(cfg.get("labels"), dict) else {}
+        legend["entries"] = [
+            {**entry, **({"label": str(aliases[str(entry["value"])])}
+                         if aliases.get(str(entry["value"])) else {})}
+            for entry in legend["entries"]
+        ]
     return legend
 
 

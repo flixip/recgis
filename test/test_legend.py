@@ -10,6 +10,8 @@ import pytest
 
 from minigis.catalog import legend
 from minigis.catalog.publish import ServiceError, ServiceStore
+from minigis.core import render
+from minigis.services import gisserver
 
 
 @pytest.fixture
@@ -101,3 +103,35 @@ def test_broken_legend_falls_back_to_default(store, tif):
     loaded = ServiceStore(store.path).get(service.id)
     assert loaded is not None                        # 一个坏键不该把整条服务丢掉
     assert loaded.legend == legend.default_legend()
+
+
+# ---------------------------------------------------------------- 唯一值别名
+
+def test_alias_rides_along_with_a_ramp():
+    """别名是"这份渲染怎么读"，不是"怎么上色"：按色带上色也能带 labels，
+    不必为了写个名字把颜色冻成逐值表。"""
+    spec = render.parse_render({"mode": "unique", "bidx": [1], "colormap": "tab20",
+                                "labels": {"1": "林地", "2": "   "}})
+    config = spec.to_config()
+    assert config["colormap"] == "tab20"
+    assert config["labels"] == {"1": "林地"}          # 空名字不算别名
+
+
+def test_alias_merges_into_entries():
+    spec = render.parse_render({"mode": "unique", "bidx": [1],
+                                "colors": {"1": "#112233", "2": "#445566"},
+                                "labels": {"2": "水"}})
+    config = spec.to_config()
+    assert config["colors"] == {"1": "#112233", "2": "#445566"}
+    assert config["labels"] == {"2": "水"}
+    assert [entry.label for entry in spec.entries] == ["", "水"]
+
+
+def test_legend_entries_carry_alias(discrete):
+    """图例条目自带别名：前端不用再拿 labels 字典去对键；没起名的不带这个键。"""
+    spec = render.parse_render({"mode": "unique", "bidx": [1], "colormap": "tab20",
+                                "labels": {"3": "林地"}})
+    entries = {entry["value"]: entry for entry in gisserver._legend(spec, str(discrete))["entries"]}
+    assert entries[3]["label"] == "林地"
+    assert "label" not in entries[1]                  # 没起名 = 形状和以前一样
+    assert entries[3]["color"].startswith("#")        # 颜色照旧从同一张色带来
