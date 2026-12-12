@@ -579,6 +579,44 @@ def api_service_tile(sid: str, z: int, x: int, y: int) -> Response:
     return _fetch(_titiler_url(str(path), spec, f"/tiles/WebMercatorQuad/{z}/{x}/{y}.png"))
 
 
+@app.get("/api/classify")
+def api_classify(path: str | None = None, band: int = 1,
+                 method: str = "jenks", classes: int = 5) -> dict[str, Any]:
+    """分级断点：等间距 / 分位数 / 自然间断，从抽样像元里算。
+
+    前端只有 p2/p50/p98 几个汇总值，插不出真的自然间断；断点必须回到像元上算，
+    而且和瓦片着色用的是同一份 sample()。
+    """
+    import numpy as np
+
+    from minigis.core import classify
+    from minigis.core.primitives import nodata_mask
+    from minigis.core.rasterslv import sample
+
+    target = path or str(DEMO)
+    meta = detect(target)
+    if band < 1 or band > meta.bands_count:
+        raise HTTPException(422, f"波段 {band} 不存在（这份数据只有 {meta.bands_count} 个）")
+    arr, _factor = sample(target, bidx=(band,))
+    values = arr[0][nodata_mask(arr[0], meta.nodata)]
+    try:
+        breaks = classify.breaks(values, method=method, classes=classes)
+    except classify.ClassifyError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {"path": target, "band": band, "method": method,
+            "classes": len(breaks) - 1, "breaks": breaks,
+            "sampled": int(values.size)}
+
+
+@app.get("/api/classify/methods")
+def api_classify_methods() -> dict[str, Any]:
+    from minigis.core import classify
+
+    return {"methods": [{"id": key, "label": classify.METHOD_LABEL[key]}
+                        for key in classify.METHODS],
+            "min": classify.MIN_CLASSES, "max": classify.MAX_CLASSES}
+
+
 # ------------------------------------------------------------------ 路由
 
 @app.get("/healthz")
