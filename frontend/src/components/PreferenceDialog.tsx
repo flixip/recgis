@@ -1,11 +1,14 @@
 /** 界面偏好面板：只解决"控件显不显示、摆在哪"。
  *
+ * 每一块都是同一种条子：一行控件（开关 + 名字 + 按钮组），说明文字压在这块最底下，
+ * 不挤在名字后面——说明一长就把控件推走，眼睛还得在中间列里找断行。
+ *
  * 工具条是两排：**展开**挑方向和贴哪边，**收起**挑落哪个角。
  * 两排是联动的——横条只允许收到上边或下边那两个角，竖条只允许左或右那两个，
  * 这样收起动画只走一小段，不会从底边斜穿到对角。
  *
- * 不把图例放进来：图例的位置是**服务**的事（服务详情里每人一份），
- * 这里再设一个就有两份真相，谁覆盖谁说不清。
+ * 不把图例的样式放进来：图例的位置是**控件**的事（这里挑角），
+ * 内容（叫什么、怎么排）是**服务**的事（服务详情 → 可视化），两份真相不混。
  */
 import { Modal } from './Modal'
 import {
@@ -67,12 +70,7 @@ export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
           <div className="mgis-pref-head">
             <Switch on={prefs.dockVisible} label="工具条"
                     onToggle={() => onChange({ dockVisible: !prefs.dockVisible })} />
-            <div className="mgis-pref-main">
-              <span className="mgis-pref-label">工具条</span>
-              <span className="mgis-pref-note">
-                开关是整条显不显示；右边这对是展开还是收成角落方块
-              </span>
-            </div>
+            <span className="mgis-pref-label">工具条</span>
             <div className="mgis-seg" role="group" aria-label="工具条状态">
               <button className={`mgis-seg-btn${prefs.dockClosed ? '' : ' is-on'}`}
                       aria-pressed={!prefs.dockClosed} disabled={!prefs.dockVisible}
@@ -116,61 +114,53 @@ export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
                        allowed={(item) => cornerAllowed(item, prefs.dockAxis, prefs.dockX, prefs.dockY)}
                        onPick={(corner) => onChange({ dockCorner: corner })} />
           </div>
+          <p className="mgis-pref-note">
+            开关是整条显不显示；右边这对是展开还是收成角落方块。收起的方块也进角队列，跟别的控件一起排队。
+          </p>
         </div>
 
         <div className="mgis-pref-row">
           <Switch on={prefs.layersVisible} label="图层管理器"
                   onToggle={() => onChange({ layersVisible: !prefs.layersVisible })} />
-          <div className="mgis-pref-main">
-            <span className="mgis-pref-label">图层管理器</span>
-            <span className="mgis-pref-note">关掉就整块不画；开着时挑个角，躲开底图上的东西</span>
-          </div>
+          <span className="mgis-pref-label">图层管理器</span>
           <CornerRow value={prefs.layers} allowed={() => true}
                      disabled={!prefs.layersVisible}
                      onPick={(corner) => onChange({ layers: corner })} />
+          <p className="mgis-pref-note">关掉就整块不画；开着时挑个角，躲开底图上的东西</p>
         </div>
 
         <div className="mgis-pref-row">
           <Switch on={prefs.legendsVisible} label="图例区"
                   onToggle={() => onChange({ legendsVisible: !prefs.legendsVisible })} />
-          <div className="mgis-pref-main">
-            <span className="mgis-pref-label">图例区</span>
-            <span className="mgis-pref-note">所有图例共用一个角；一份图层一份，多份竖着摞</span>
-          </div>
+          <span className="mgis-pref-label">图例区</span>
           <CornerRow value={prefs.legends} allowed={() => true}
                      disabled={!prefs.legendsVisible}
                      onPick={(corner) => onChange({ legends: corner })} />
+          <p className="mgis-pref-note">所有图例共用一个角；一份图层一份，多份竖着摞</p>
         </div>
 
         <div className="mgis-pref-row">
           <Switch on={prefs.zoomVisible} label="缩放按钮"
                   onToggle={() => onChange({ zoomVisible: !prefs.zoomVisible })} />
-          <div className="mgis-pref-main">
-            <span className="mgis-pref-label">缩放按钮</span>
-            <span className="mgis-pref-note">Leaflet 自带的 +/−，滚轮缩放照样能用</span>
-          </div>
+          <span className="mgis-pref-label">缩放按钮</span>
           <CornerRow value={prefs.zoom} allowed={() => true}
                      disabled={!prefs.zoomVisible}
                      onPick={(corner) => onChange({ zoom: corner })} />
+          <p className="mgis-pref-note">自己画的 +/−，滚轮缩放照样能用</p>
         </div>
 
         <div className="mgis-pref-block">
           <div className="mgis-pref-head">
             <Switch on={prefs.catalogVisible} label="目录"
                     onToggle={() => onChange({ catalogVisible: !prefs.catalogVisible })} />
-            <div className="mgis-pref-main">
-              <span className="mgis-pref-label">目录</span>
-              <span className="mgis-pref-note">
-                左边开关是整个控件显不显示；形态决定点开后是推出一列，还是浮在按钮旁边
-              </span>
-            </div>
+            <span className="mgis-pref-label">目录</span>
             <div className="mgis-seg" role="group" aria-label="目录形式">
               <button className={`mgis-seg-btn${prefs.catalogForm === 'sidebar' ? ' is-on' : ''}`}
                       aria-pressed={prefs.catalogForm === 'sidebar'} disabled={!prefs.catalogVisible}
-                      onClick={() => onChange({ catalogForm: 'sidebar' })}>sidebar</button>
+                      onClick={() => onChange({ catalogForm: 'sidebar' })}>侧栏</button>
               <button className={`mgis-seg-btn${prefs.catalogForm === 'dock' ? ' is-on' : ''}`}
                       aria-pressed={prefs.catalogForm === 'dock'} disabled={!prefs.catalogVisible}
-                      onClick={() => onChange({ catalogForm: 'dock' })}>dock</button>
+                      onClick={() => onChange({ catalogForm: 'dock' })}>停靠</button>
             </div>
           </div>
 
@@ -180,9 +170,10 @@ export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
                        disabled={!prefs.catalogVisible}
                        onPick={(corner) => onChange({ catalogCorner: corner })} />
           </div>
-          <div className="mgis-prefs-note">
-            角决定把手在哪；sidebar 形态还按左右角决定从哪一边推入。
-          </div>
+          <p className="mgis-pref-note">
+            角决定把手在哪：侧栏形态按左右角决定从哪一侧推入（地图跟着让位），
+            停靠形态浮在把手旁边、标题条上的短横能拖。
+          </p>
         </div>
 
         <div className="mgis-prefs-note">

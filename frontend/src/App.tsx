@@ -12,6 +12,7 @@ import { LegendBox } from './components/legend/LegendBox'
 import { OperationDock } from './components/OperationDock'
 import { Sidebar, NavBar } from './components/Sidebar'
 import { CatalogButton } from './components/CatalogButton'
+import { ToolIcon } from './icons'
 import { PreferenceDialog } from './components/PreferenceDialog'
 import { InfoDialog } from './components/info/InfoDialog'
 import { ServiceDialog } from './components/info/ServiceDialog'
@@ -54,6 +55,8 @@ export function App() {
   const [prefsOpen, setPrefsOpen] = useState(false)
   /** 自己画的缩放按钮要摸到地图实例（Leaflet 的 zoomControl 关掉了） */
   const zoomApi = useRef<{ in: () => void; out: () => void } | null>(null)
+  /** 工具条收起后的方块画在角队列里，展开时借它的矩形做起飞点 */
+  const dockCube = useRef<HTMLButtonElement>(null)
 
   const updatePrefs = (patch: Partial<Prefs>) => setPrefs((current) => {
     const merged = { ...current, ...patch }
@@ -282,7 +285,9 @@ export function App() {
       <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)} />
 
       <div className="mgis-body">
-        {prefs.catalogVisible && prefs.catalogForm === 'sidebar' && catalogOpen && (
+        {/* 侧栏常驻渲染、靠宽度开合：这样收起也有过渡（卸载就没得过渡了），
+            页签和树的展开状态也能留着 */}
+        {prefs.catalogVisible && prefs.catalogForm === 'sidebar' && (
           <Sidebar
             form="sidebar"
             side={prefs.catalogCorner.endsWith('l') ? 'left' : 'right'}
@@ -365,6 +370,17 @@ export function App() {
             corner: prefs.catalogCorner,
             node: <CatalogButton open={catalogOpen} onToggle={() => setCatalogOpen((v) => !v)} />,
           }] : []),
+          // 工具条收起后的方块同样排队：以前它自己按角绝对定位，会跟这一列里的东西叠上
+          ...(prefs.dockVisible && prefs.dockClosed ? [{
+            id: 'dock',
+            corner: prefs.dockCorner,
+            node: (
+              <button ref={dockCube} className="mgis-dock-cube" title="展开工具条"
+                      aria-label="展开工具条" onClick={() => updatePrefs({ dockClosed: false })}>
+                <ToolIcon size={16} />
+              </button>
+            ),
+          }] : []),
         ]} />
 
         {prefs.dockVisible && (
@@ -372,9 +388,9 @@ export function App() {
             axis={prefs.dockAxis}
             x={prefs.dockX}
             y={prefs.dockY}
-            corner={prefs.dockCorner}
             closed={prefs.dockClosed}
             onClosed={(dockClosed) => updatePrefs({ dockClosed })}
+            cubeRef={dockCube}
           />
         )}
         </div>

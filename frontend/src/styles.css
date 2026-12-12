@@ -192,45 +192,41 @@ body {
   border-bottom: 1px solid var(--mgis-line);
 }
 
-/* 导航栏以下：地图铺满，目录和四角控件都盖在它上面 */
-.mgis-body { flex: 1; display: flex; min-height: 0; overflow: hidden; position: relative; }
+/* 导航栏以下：地图铺满，四角控件都盖在它上面；目录占列时按 order 挤在两侧 */
+.mgis-body { flex: 1; display: flex; min-height: 0; overflow: hidden; }
 
+/* 目录本体：两种外壳共用这一份。宽度定死 316，外壳动宽度时里面不跟着重排 */
 .mgis-side {
-  width: 316px; flex: none; display: flex; flex-direction: column;
+  width: 316px; height: 100%; flex: none;
+  display: flex; flex-direction: column;
   background: var(--mgis-side-bg);
 }
-/* 侧栏形态：不占列，盖在地图上从按钮那一侧推入。
-   占列会把地图和别的控件一起挤走，动画一帧一个样；覆盖只动这一块。 */
-.mgis-side--sidebar {
-  position: absolute; top: 0; bottom: 0; z-index: 1025;
-  transition: transform .18s ease-out;
-  will-change: transform;
+/* 侧栏外壳：占一列，宽度 0↔316。地图和地图上的控件跟着让位，不是盖上去——
+   盖上去同侧的控件就看不见了，用户还得先把控件挪开才能用目录。 */
+.mgis-cat--sidebar {
+  flex: none; width: 0; overflow: hidden;
+  transition: width .18s ease-out;
 }
-.mgis-side--sidebar.mgis-side--left {
-  left: 0; border-right: 1px solid var(--mgis-line);
-  box-shadow: 10px 0 28px rgba(18, 28, 40, .14);
-  transform: translateX(-100%);
-}
-.mgis-side--sidebar.mgis-side--right {
-  right: 0; border-left: 1px solid var(--mgis-line);
-  box-shadow: -10px 0 28px rgba(18, 28, 40, .14);
-  transform: translateX(100%);
-}
-.mgis-side--sidebar.is-open { transform: none; }
+.mgis-cat--sidebar.mgis-cat--left { order: 1; }
+.mgis-cat--sidebar.mgis-cat--right { order: 3; }
+.mgis-cat--sidebar.is-open { width: 316px; }
+.mgis-cat--sidebar.mgis-cat--left .mgis-side { border-right: 1px solid var(--mgis-line); }
+.mgis-cat--sidebar.mgis-cat--right .mgis-side { border-left: 1px solid var(--mgis-line); }
 
-/* dock 形态：浮在按钮旁边，位置按角落定，靠标题条中间那条短横拖走 */
-.mgis-side--dock {
+/* 停靠外壳：浮在把手旁边，不占列，位置按角落定，靠标题条中间那条短横拖走 */
+.mgis-cat--dock {
   position: fixed; z-index: 1030;
-  width: 316px; height: auto; max-height: min(560px, 72vh);
+  width: 316px; max-height: min(560px, 72vh);
   border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius);
   box-shadow: 0 10px 30px rgba(18, 28, 40, .2);
   overflow: hidden;
+  animation: mgis-side-pop .16s ease-out both;
 }
-.mgis-side--tl { left: 10px; top: 56px; }
-.mgis-side--tr { right: 10px; top: 56px; }
-.mgis-side--bl { left: 10px; bottom: 56px; }
-.mgis-side--br { right: 10px; bottom: 56px; }
-.mgis-side--dock { animation: mgis-side-pop .16s ease-out both; }
+.mgis-cat--dock .mgis-side { width: 100%; height: auto; }
+.mgis-cat--tl { left: 10px; top: 56px; }
+.mgis-cat--tr { right: 10px; top: 56px; }
+.mgis-cat--bl { left: 10px; bottom: 56px; }
+.mgis-cat--br { right: 10px; bottom: 56px; }
 @keyframes mgis-side-pop {
   from { opacity: 0; transform: translateY(6px) scale(.98); }
 }
@@ -253,7 +249,7 @@ body {
 }
 .mgis-side-grip:hover { opacity: .9; }
 .mgis-side-grip:active { cursor: grabbing; opacity: 1; }
-.mgis-side--dock .mgis-side-head { cursor: default; }
+.mgis-cat--dock .mgis-side-head { cursor: default; }
 .mgis-brand-block { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
 .mgis-brand {
   font-size: var(--mgis-fs-lg); font-weight: 650; letter-spacing: .04em;
@@ -311,19 +307,15 @@ body {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+/* 收起后的方块：不再是自己定角的绝对定位，而是角队列里的一件，跟缩放、目录一起排 */
 .mgis-dock-cube {
-  position: absolute;
   display: flex; align-items: center; justify-content: center;
-  width: 34px; height: 34px; padding: 0;
+  width: 32px; height: 32px; padding: 0;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
   border-radius: var(--mgis-radius); box-shadow: 0 6px 18px rgba(18, 28, 40, .18);
   color: var(--mgis-text-mid); cursor: pointer;
   animation: mgis-dock-arrive .14s .16s both;
 }
-.mgis-dock-cube--tl { top: 10px; left: 10px; }
-.mgis-dock-cube--tr { top: 10px; right: 10px; }
-.mgis-dock-cube--bl { bottom: 10px; left: 10px; }
-.mgis-dock-cube--br { bottom: 10px; right: 10px; }
 .mgis-dock-cube:hover { color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); }
 
 /* 动的那段：一条与方块形状的空壳，尺寸和位置一起变 */
@@ -649,7 +641,7 @@ body {
 }
 .mgis-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.mgis-stage { flex: 1; position: relative; min-width: 0; }
+.mgis-stage { flex: 1; position: relative; min-width: 0; order: 2; }
 .mgis-map { position: absolute; inset: 0; }
 
 /* leaflet 自带的控件是白底的，暗色下像贴了三块膏药 */
@@ -947,20 +939,29 @@ body {
 
 /* ---------------------------------------------------------- 界面偏好 */
 .mgis-prefs { padding: 10px 14px 14px; display: flex; flex-direction: column; gap: 12px; }
-.mgis-pref-row { display: flex; align-items: center; gap: 12px; }
+/* 一块就是一条：开关 + 名字 + 控件排在上面一行，说明压在块底（grid 的第二行） */
+.mgis-pref-row {
+  display: grid; grid-template-columns: auto 1fr auto;
+  align-items: center; gap: 6px 12px;
+}
+.mgis-pref-row .mgis-pref-note { grid-column: 2 / -1; margin: 0; }
 /* 工具条那块有两排（展开 / 收起），所以是竖着的一块，不是一行 */
 .mgis-pref-block {
   display: flex; flex-direction: column; gap: 8px;
   padding-bottom: 12px; border-bottom: 1px dashed var(--mgis-line-soft);
 }
-.mgis-pref-head { display: flex; align-items: flex-start; gap: 12px; }
+.mgis-pref-head { display: flex; align-items: center; gap: 12px; }
 .mgis-pref-line { display: flex; align-items: center; gap: 8px; }
 .mgis-pref-tag {
   flex: none; width: 26px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
 }
-.mgis-pref-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.mgis-pref-label { font-size: var(--mgis-fs); color: var(--mgis-text-strong); font-weight: 550; }
-.mgis-pref-note { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); line-height: 1.45; }
+.mgis-pref-label {
+  flex: 1; min-width: 0;
+  font-size: var(--mgis-fs); color: var(--mgis-text-strong); font-weight: 550;
+}
+.mgis-pref-note {
+  margin: 0; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); line-height: 1.45;
+}
 .mgis-choice {
   flex: none; display: inline-flex; gap: 2px; padding: 2px;
   background: var(--mgis-surface-2); border: 1px solid var(--mgis-line);

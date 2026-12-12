@@ -12,9 +12,9 @@
  * 每个算子有固定的入参类型和出参类型（OPERATIONS），面板照签名长出来，
  * 不给每种操作各写一套判断。引擎还没接，这里先把形态和签名定死。
  */
-import { useLayoutEffect, useRef, useState, type ReactElement } from 'react'
-import { ChevronIcon, FormulaIcon, MosaicIcon, StackIcon, ToolIcon, XIcon } from '../icons'
-import type { Corner, DockAxis, SideX, SideY } from '../state/prefs'
+import { useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
+import { ChevronIcon, FormulaIcon, MosaicIcon, StackIcon, XIcon } from '../icons'
+import type { DockAxis, SideX, SideY } from '../state/prefs'
 
 /** 一个算子的签名：几样入参、一样出参。类型是有限几种，界面只照签名画。 */
 interface OpArg {
@@ -70,17 +70,16 @@ interface Props {
   axis: DockAxis
   x: SideX
   y: SideY
-  /** 收起后落哪个角（已被偏好限制成与展开同侧的两个之一） */
-  corner: Corner
   closed: boolean
   onClosed: (closed: boolean) => void
+  /** 收起后那个方块画在角队列里（App 那边），这里只借它的矩形演展开/收起那一段位移 */
+  cubeRef: RefObject<HTMLButtonElement | null>
 }
 
-export function OperationDock({ axis, x, y, corner, closed, onClosed }: Props) {
+export function OperationDock({ axis, x, y, closed, onClosed, cubeRef }: Props) {
   const [open, setOpen] = useState<string | null>(null)
   const layer = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
-  const cubeRef = useRef<HTMLButtonElement>(null)
   /** 换形态之前那一帧的矩形，换完拿它当动画起点 */
   const flight = useRef<DOMRect | null>(null)
 
@@ -126,12 +125,8 @@ export function OperationDock({ axis, x, y, corner, closed, onClosed }: Props) {
 
   return (
     <div className="mgis-dock-layer" ref={layer}>
-      {closed ? (
-        <button ref={cubeRef} className={`mgis-dock-cube mgis-dock-cube--${corner}`}
-                title="展开工具条" aria-label="展开工具条" onClick={() => toggle(false)}>
-          <ToolIcon size={17} />
-        </button>
-      ) : (
+      {/* 收起时这里空着：方块在角队列里，和缩放、目录、图层一起排队 */}
+      {!closed && (
         <div className={`mgis-dock ${place} is-${axis}`}>
           {active && (
             <div className="mgis-dock-panel" role="dialog" aria-label={active.name}>

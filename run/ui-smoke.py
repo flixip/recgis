@@ -6,12 +6,12 @@
 
 DOM 契约（顶上一整条导航栏，下面是地图；目录是地图上的一个控件，两种形态）：
     .mgis-nav          横贯全窗的导航栏：品牌 + 偏好 / 主题（不掺和目录的开合）
-    .mgis-catalog-btn  角上那个目录把手，点开 / 收起目录；和缩放、图层、图例一起排队
+    .mgis-catalog-btn 角上那个目录把手，点开 / 收起目录；和缩放、图层、图例、工具条方块一起排队
     .mgis-side         目录本体（两种形态同一份内容）
-    .mgis-side--sidebar 侧栏形态：从把手那一侧推入，.mgis-side--left/--right 定方向
-    .mgis-side--dock    dock 形态：浮在把手旁边，.mgis-side--tl/--tr/--bl/--br 定角
-    .mgis-side-grip     dock 标题条中间那条短横，按住能拖
-    .mgis-side-head    目录自己的小标题条："目录" + 收起（侧栏）/ 关闭（dock）
+    .mgis-cat--sidebar 侧栏形态：占一列、宽度 0↔316，.mgis-cat--left/--right 定从哪侧推入
+    .mgis-cat--dock    停靠形态：浮在把手旁边，.mgis-cat--tl/--tr/--bl/--br 定角
+    .mgis-side-grip    停靠形态标题条中间那条短横，按住能拖
+    .mgis-side-head    目录自己的小标题条："目录" + 收起（侧栏）/ 关闭（停靠）
     .mgis-side-tab          页签（文件夹 / 服务），点当前那个收起
     .mgis-panel        一栏的内容（动作条 + 树）
     .mgis-row--file    文件行（点开属性浮层，⤴ 发布）—— 只在文件夹栏里
@@ -192,8 +192,8 @@ def main() -> int:
               prefs_modal.locator(".mgis-pref-block").count() == 2
               and prefs_modal.locator(".mgis-pref-row").count() == 3
               and "目录" in catalog_block.inner_text()
-              and catalog_block.get_by_role("button", name="sidebar", exact=True).count() == 1
-              and catalog_block.get_by_role("button", name="dock", exact=True).count() == 1
+              and catalog_block.get_by_role("button", name="侧栏", exact=True).count() == 1
+              and catalog_block.get_by_role("button", name="停靠", exact=True).count() == 1
               and catalog_block.get_by_role("switch").count() == 1)
         open_line = block.locator(".mgis-pref-line").nth(0)
         corner_line = block.locator(".mgis-pref-line").nth(1)
@@ -222,8 +222,8 @@ def main() -> int:
 
         block.locator(".mgis-seg").get_by_role("button", name="收起", exact=True).click()
         page.wait_for_timeout(500)
-        check("点收起就缩成左下角一个方块",
-              page.locator(".mgis-dock-cube--bl").count() == 1
+        check("点收起就缩成左下角一个方块，而且进了角队列",
+              page.locator(".mgis-corner--bl .mgis-dock-cube").count() == 1
               and page.locator(".mgis-dock-bar").count() == 0)
         # 遮罩盖着地图，点方块之前先关面板
         prefs_modal.locator(".mgis-modal-x").click()
@@ -327,12 +327,13 @@ def main() -> int:
         #   sidebar -> 从把手那一侧推入一整列；dock -> 浮在把手旁边，标题条上的短横能拖
         page.locator(".mgis-side-head button[title='收起侧栏']").click()
         page.wait_for_timeout(350)
-        check("收起后只剩角上的目录把手", page.locator(".mgis-side").count() == 0
+        check("收起后侧栏让出那一列，只剩角上的目录把手",
+              page.locator(".mgis-cat--sidebar.is-open").count() == 0
               and page.locator(".mgis-catalog-btn").count() == 1)
 
         page.locator(".mgis-nav button[title^='界面偏好']").click()
         page.wait_for_selector(".mgis-prefs")
-        page.locator(".mgis-prefs").get_by_role("button", name="dock", exact=True).click()
+        page.locator(".mgis-prefs").get_by_role("button", name="停靠", exact=True).click()
         page.wait_for_timeout(250)
         page.locator(".mgis-modal-x").click()
         page.wait_for_timeout(250)
@@ -340,7 +341,7 @@ def main() -> int:
 
         page.locator(".mgis-catalog-btn").click()
         page.wait_for_timeout(350)
-        dock_side = page.locator(".mgis-side--dock")
+        dock_side = page.locator(".mgis-cat--dock")
         check("把手点开的还是同一份目录（浮层形态）",
               dock_side.count() == 1
               and dock_side.locator(".mgis-side-tab").count() == 2
@@ -368,16 +369,17 @@ def main() -> int:
         # 切回 sidebar：后面所有用例都按侧栏走
         page.locator(".mgis-nav button[title^='界面偏好']").click()
         page.wait_for_selector(".mgis-prefs")
-        page.locator(".mgis-prefs").get_by_role("button", name="sidebar", exact=True).click()
+        page.locator(".mgis-prefs").get_by_role("button", name="侧栏", exact=True).click()
         page.wait_for_timeout(250)
         page.locator(".mgis-modal-x").click()
         page.wait_for_timeout(250)
         page.locator(".mgis-catalog-btn").click()
         page.wait_for_timeout(350)
-        check("角把手把侧栏拉回来", page.locator(".mgis-side--sidebar").count() == 1
+        check("角把手把侧栏拉回来", page.locator(".mgis-cat--sidebar").count() == 1
               and page.locator(".mgis-row--file").count() >= 1)
-        check("侧栏从把手所在那一侧推入",
-              page.locator(".mgis-side--sidebar.mgis-side--left").count() == 1)
+        check("侧栏从把手所在那一侧推入，地图跟着让位",
+              page.locator(".mgis-cat--sidebar.mgis-cat--left").count() == 1
+              and page.locator(".mgis-stage").bounding_box()["x"] >= 300)
 
         check("暗色是默认（白底刺眼）",
               page.evaluate("document.documentElement.dataset.theme") == "dark")
@@ -389,11 +391,13 @@ def main() -> int:
         # 收起按钮长在目录自己的标题条上；收起后靠角上的把手拉回来
         page.locator(".mgis-side-head button[title='收起侧栏']").click()
         page.wait_for_timeout(400)
-        check("收起后目录列没了、导航栏还在", page.locator(".mgis-side").count() == 0
+        check("收起后目录列让位、导航栏还在",
+              page.locator(".mgis-cat--sidebar.is-open").count() == 0
               and page.locator(".mgis-nav").count() == 1)
         page.locator(".mgis-catalog-btn").click()
         page.wait_for_timeout(400)
-        check("角上那个把手能把侧栏拉回来", page.locator(".mgis-side").count() == 1)
+        check("角上那个把手能把侧栏拉回来",
+              page.locator(".mgis-cat--sidebar.is-open").count() == 1)
 
         # 图层管理器的两个块各自可收
         groups = page.locator(".mgis-layer-group")

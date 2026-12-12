@@ -257,14 +257,15 @@ export function Sidebar(props: Props & {
   const endDrag = () => { drag.current = null }
 
   return (
-    <aside
-      className={`mgis-side${dock
-        ? ` mgis-side--dock mgis-side--${props.corner ?? 'bl'}`
-        : ` mgis-side--sidebar mgis-side--${props.side ?? 'left'}${entered ? ' is-open' : ''}`}`}
+    <div
+      className={`mgis-cat${dock
+        ? ` mgis-cat--dock mgis-cat--${props.corner ?? 'bl'}`
+        : ` mgis-cat--sidebar mgis-cat--${props.side ?? 'left'}${entered && props.open !== false ? ' is-open' : ''}`}`}
       style={dock && (shift.x || shift.y)
         ? { transform: `translate(${shift.x}px, ${shift.y}px)` }
         : undefined}
     >
+      <aside className="mgis-side">
       <header className="mgis-side-head">
         <span className="mgis-side-title">目录</span>
         {dock && (
@@ -421,6 +422,7 @@ export function Sidebar(props: Props & {
         )}
         <div className="mgis-side-hint">{hint}</div>
       </footer>
-    </aside>
+      </aside>
+    </div>
   )
 }
