@@ -308,3 +308,16 @@ def attribute_page(path, layer: str | None = None,
     return AttributePage(layer=state.layer, columns=columns, rows=rows,
                          offset=start, limit=size, total=total)
 
+
+
+def raster_brief(path: str) -> dict[str, Any]:
+    '''栅格的一句话简介：入图前给界面看的，不做抽样也不开统计。
+
+    和 `raster_info` 的分工：那边是属性面板（结构 + 抽样统计 + 取值画像），
+    这边只回答"这是几波段、什么类型、多大、什么坐标系、带不带色表"——
+    渲染面板的抬头、图例的旁注用这一份。
+    '''
+    meta = detect(path)
+    return {"bands": meta.bands_count, "dtype": "/".join(meta.dtypes),
+            "shape": list(meta.shape), "epsg": meta.crs, "nodata": meta.nodata,
+            "palette": meta.palette, "ovrs": list(meta.ovrs), "is_cog": meta.is_cog}

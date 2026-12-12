@@ -8,7 +8,8 @@ from __future__ import annotations
 import pytest
 from fastapi import HTTPException
 
-from minigis.services.gisserver import _ramp_colors, _ramp_list, api_ramps
+from minigis.render.present import ramp_colors as _ramp_colors, ramp_list as _ramp_list
+from minigis.services.gisserver import api_ramps
 
 
 def test_resolves_named_ramp_to_five_stops():

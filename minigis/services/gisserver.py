@@ -45,8 +45,11 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 
-from minigis.catalog import Catalog, ServiceError, ServiceStore, UNSET
-from minigis.core import render
+from minigis.catalog import (
+    Catalog, ServiceError, ServiceStore, UNSET, raster_brief,
+)
+from minigis import render
+from minigis.core import primitives, rasterslv
 from minigis.core.rasterslv import detect
 
 ROOT = Path(__file__).resolve().parents[2]          # E:\github\minigis
@@ -85,7 +88,20 @@ def _bad_service(_req: Request, exc: ServiceError) -> JSONResponse:
 @lru_cache(maxsize=16)
 def _auto(path: str) -> render.RenderSpec:
     """默认档：quick_render 要读一遍最粗 ovr，同一文件在一块画布里会被问几百次，缓存住。"""
-    return render.RenderHelper.quick_render(path)
+    return render.RenderHelper.quick_render(_probe(path))
+
+
+def _probe(path: str) -> render.QuickProbe:
+    """给默认档备料：波段数 / 自带色表 / 最粗 ovr 上的逐波段有效值。
+
+    取数是 IO 的事，规则在 RenderHelper——这里只把两半接起来。
+    """
+    meta = detect(path)
+    take = min(meta.bands_count, 3)
+    arr, _factor = rasterslv.sample(path, bidx=tuple(range(1, take + 1)))
+    rows = tuple(row[primitives.nodata_mask(row, meta.nodata)] for row in arr)
+    return render.QuickProbe(bands=meta.bands_count, rows=rows,
+                             palette=bool(meta.palette))
 
 
 def _spec(path: str, raw: str | None) -> tuple[render.RenderSpec, str]:
@@ -141,158 +157,6 @@ def _fetch(url: str) -> Response:
         raise HTTPException(exc.code, f"titiler 返回 {exc.code}：{body}") from exc
     except urllib.error.URLError as exc:
         raise HTTPException(502, f"连不上 ttserver（{TITILER}）：{exc.reason}") from exc
-
-
-def _meta(path: str) -> dict[str, Any]:
-    meta = detect(path)
-    return {"bands": meta.bands_count, "dtype": "/".join(meta.dtypes),
-            "shape": list(meta.shape), "epsg": meta.crs, "nodata": meta.nodata,
-            "palette": meta.palette, "ovrs": list(meta.ovrs), "is_cog": meta.is_cog}
-
-
-def _palette_entries(path: str) -> list[dict[str, Any]]:
-    """文件自带色板 -> 图例条目：只报"图上真出现的值"，最多 32 条。
-
-    色板表本身永远是 256 项（rasterio 会补齐），直接摊开会把没用的槽位也画出来；
-    所以按抽样里实际出现的值给。抽样会漏极稀疏的类别，图例按"看到的"给，
-    不按"理论上有的"给。像元取自 `snapshot()`，和属性面板是同一份抽样。
-    """
-    from minigis.catalog.info import snapshot
-
-    meta = detect(path)
-    if not meta.palette:
-        return []
-    snap = snapshot(path)
-    table = snap.palette()             # {值: '#rrggbb'}，全透明槽位已经跳过
-    if not table:
-        return []
-    try:
-        used = {int(value) for value in snap.valid(1)}
-    except (OSError, ValueError):
-        used = set(table)
-
-    entries: list[dict[str, Any]] = []
-    for value in sorted(used):
-        color = table.get(value)
-        if color is None:
-            continue
-        entries.append({"value": value, "color": color})
-        if len(entries) >= 32:
-            break
-    return entries
-
-
-def _ramp_entries(path: str, ramp: str | None) -> list[dict[str, Any]]:
-    """唯一值 + 按色带上色 -> 图例条目，颜色从 `unique_rgb` 来。
-
-    瓦片着色走的就是这个函数（见 UniqueRender.to_titiler）：图例要是不从同一处取色，
-    就成了"图上按 tab20、图例按默认十色"两套事实。宁可这里多算一遍，
-    也不要让两边各写一份取色规则。
-    """
-    if not ramp:
-        return []
-    from minigis.catalog.info import snapshot
-    from minigis.core import render as render_mod
-
-    snap = snapshot(path)
-    values = [int(value) for value in snap.valid(1)]
-    if not values:
-        return []
-    seen = sorted(set(values))
-    if len(seen) > render_mod.MAX_UNIQUE:
-        return []                       # 值多到不能逐条列，交给连续档去画
-    try:
-        rgb = render_mod.unique_rgb(seen, ramp)
-    except render_mod.GeoError:
-        return []                       # 色带名不认识：图例空着，瓦片那边会自己报错
-    return [{"value": value, "color": f"#{rgb[value][0]:02x}{rgb[value][1]:02x}{rgb[value][2]:02x}"}
-            for value in seen[:32]]
-
-
-def _ramp_colors(name: str | None, steps: int = 5) -> list[str]:
-    """把色带名解析成几个色标：图例画的是渐变条，前端不该自己维护一份色带表。
-
-    `colormap` 只是一个名字（viridis/gray/…），颜色在 rio-tiler 的表里；这里按等距
-    抽几档带下去，前端用它画图例和预览，和瓦片真正上色的是同一张表。
-    """
-    if not name:
-        return []
-    try:
-        from rio_tiler.colormap import cmap
-    except ImportError:
-        return []
-    try:
-        table = cmap.get(name)
-    except Exception:      # 名字不认识时 rio-tiler 抛的是 InvalidColorMapName，不是 KeyError
-        return []
-    if not table:
-        return []
-    keys = sorted(table)
-    if len(keys) == 1:
-        picks = keys * steps
-    else:
-        picks = [keys[round(index * (len(keys) - 1) / (steps - 1))] for index in range(steps)]
-    return [f"#{rgba[0]:02x}{rgba[1]:02x}{rgba[2]:02x}" for rgba in (table[k] for k in picks)]
-
-
-def _ramp_list(steps: int = 8) -> list[dict[str, Any]]:
-    """全部色带 + 几个色标：前端列下拉时要画色条，不能让前端另抄一份色带表。"""
-    try:
-        from rio_tiler.colormap import cmap
-    except ImportError:
-        return []
-    ramps = []
-    for name in sorted(cmap.list()):
-        colors = _ramp_colors(name, steps)
-        if colors:
-            ramps.append({"name": name, "colors": colors})
-    return ramps
-
-
-def _legend(spec: render.RenderSpec, path: str) -> dict[str, Any]:
-    try:
-        kind = render.legend_kind(spec)
-    except render.GeoError:
-        return {"kind": "none"}
-    cfg = spec.to_config()
-    keep = ("colormap", "colors", "labels", "breaks", "palette", "rescale")
-    legend = {"kind": kind, **{k: cfg[k] for k in keep if k in cfg}}
-    if kind == "ramp" and "colors" not in cfg:
-        # 连续色带只存了名字（viridis…）：把颜色解析出来带下去，图例和预览才画得对
-        colors = _ramp_colors(cfg.get("colormap"))
-        if colors:
-            legend["colors"] = colors
-    if kind == "entries" and isinstance(cfg.get("colors"), dict):
-        # 逐值指定：config 里是 {值: 色}，图例要的是按值排好的数组——
-        # 让前端只认 entries 一种形状，别让它自己去拆 colors。
-        pairs: list[tuple[int, str]] = []
-        for key, color in (cfg["colors"] or {}).items():
-            try:
-                pairs.append((int(key), str(color)))
-            except (TypeError, ValueError):
-                continue
-        if pairs:
-            legend["entries"] = [{"value": value, "color": color}
-                                 for value, color in sorted(pairs)]
-    if kind == "entries" and "colors" not in cfg:
-        if cfg.get("use_file_palette"):
-            # 色板在文件里：图例得从元数据导出，前端不许自己去读 tif
-            entries = _palette_entries(path)
-        else:
-            # 唯一值 + 按色带上色：条目颜色和瓦片一样从 unique_rgb 来
-            entries = _ramp_entries(path, cfg.get("colormap"))
-        if entries:
-            legend["entries"] = entries
-    if legend.get("entries"):
-        # 起了名的才带 label 这个键（DTO 向后兼容：没别名时形状和以前一模一样）。
-        # 值 -> 名字跟着渲染一起下来，前端不用再拿 labels 字典去对键。
-        aliases = cfg.get("labels") if isinstance(cfg.get("labels"), dict) else {}
-        legend["entries"] = [
-            {**entry, **({"label": str(aliases[str(entry["value"])])}
-                         if aliases.get(str(entry["value"])) else {})}
-            for entry in legend["entries"]
-        ]
-    return legend
 
 
 # ------------------------------------------------------------------ catalog
@@ -629,7 +493,7 @@ def api_service_spec(sid: str) -> dict[str, Any]:
     return {"service": service.to_dict(), "path": path.as_posix(),
             "render_helper": "none" if service.render else "recommend",
             "config": spec.to_config(), "query": spec.to_query(),
-            "legend": _legend(spec, str(path)), "meta": _meta(str(path))}
+            "legend": render.legend_payload(spec, str(path)), "meta": raster_brief(str(path))}
 
 
 @app.get("/api/services/{sid}/tiles/{z}/{x}/{y}.png")
@@ -651,7 +515,7 @@ def api_classify(path: str | None = None, band: int = 1,
     像元取自 `snapshot()`：和属性面板、图例同一份抽样，换方法/段数不再重读一遍。
     """
     from minigis.catalog.info import snapshot
-    from minigis.core import classify
+    from minigis.render import classify
 
     target = path or str(DEMO)
     snap = snapshot(target)
@@ -669,7 +533,7 @@ def api_classify(path: str | None = None, band: int = 1,
 
 @app.get("/api/classify/methods")
 def api_classify_methods() -> dict[str, Any]:
-    from minigis.core import classify
+    from minigis.render import classify
 
     return {"methods": [{"id": key, "label": classify.METHOD_LABEL[key]}
                         for key in classify.METHODS],
@@ -684,11 +548,11 @@ def api_ramps(steps: int = 8, name: str | None = None) -> dict[str, Any]:
     """
     steps = max(3, min(256, steps))
     if name:
-        colors = _ramp_colors(name, steps)
+        colors = render.ramp_colors(name, steps)
         if not colors:
             raise HTTPException(422, f"色带不存在：{name}")
         return {"ramps": [{"name": name, "colors": colors}], "steps": steps}
-    return {"ramps": _ramp_list(steps), "steps": steps}
+    return {"ramps": render.ramp_list(steps), "steps": steps}
 
 
 # ------------------------------------------------------------------ 路由
@@ -706,7 +570,7 @@ def api_spec(path: str | None = None,
     spec, helper = _spec(path, render_raw)
     return {"path": path, "render_helper": helper,
             "config": spec.to_config(), "query": spec.to_query(),
-            "legend": _legend(spec, path), "meta": _meta(path)}
+            "legend": render.legend_payload(spec, path), "meta": raster_brief(path)}
 
 
 @app.get("/api/legend")
@@ -721,7 +585,7 @@ def api_legend(path: str | None = None,
     spec, helper = _spec(path, render_raw)
     _need_raster(path)
     return {"path": path, "render_helper": helper,
-            "config": spec.to_config(), "legend": _legend(spec, path)}
+            "config": spec.to_config(), "legend": render.legend_payload(spec, path)}
 
 
 @app.get("/api/quick")

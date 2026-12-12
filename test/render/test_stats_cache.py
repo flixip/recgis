@@ -11,7 +11,7 @@ import os
 import pytest
 
 import minigis.catalog.info as info
-from minigis.core import render
+from minigis import render
 from minigis.services import gisserver
 
 
@@ -49,7 +49,7 @@ def test_legend_and_classify_share_the_same_sample(discrete, sampled):
     info.raster_info(discrete)                      # 属性面板先跑一遍
     spec = render.parse_render(
         {'mode': 'unique', 'bidx': [1], 'colormap': 'tab20'}, strict=True)
-    legend = gisserver._legend(spec, str(discrete))
+    legend = render.legend_payload(spec, str(discrete))
     assert legend['kind'] == 'entries' and legend['entries']
     gisserver._row(str(discrete))
     gisserver.api_classify(path=str(discrete), band=1, method='equal', classes=4)
@@ -69,7 +69,7 @@ def test_unique_legend_colors_come_from_unique_rgb(discrete):
     '''图上按 tab20 上色，图例也必须是同一条规则算出来的同一批色。'''
     spec = render.parse_render(
         {'mode': 'unique', 'bidx': [1], 'colormap': 'tab20'}, strict=True)
-    legend = gisserver._legend(spec, str(discrete))
+    legend = render.legend_payload(spec, str(discrete))
     snap = info.snapshot(discrete)
     values = [int(value) for value in sorted(set(snap.valid(1).tolist()))]
     rgb = render.unique_rgb(values, 'tab20')
@@ -93,7 +93,7 @@ def test_explicit_colors_become_sorted_entries(discrete):
     '''逐值指定：图例只给一种形状（entries 数组），前端不用再去拆 colors 字典。'''
     colors = {str(value): f'#00000{value}' for value in (5, 1, 3)}
     spec = render.parse_render({'mode': 'unique', 'bidx': [1], 'colors': colors}, strict=True)
-    legend = gisserver._legend(spec, str(discrete))
+    legend = render.legend_payload(spec, str(discrete))
     assert [item['value'] for item in legend['entries']] == [1, 3, 5]
     assert legend['entries'][0] == {'value': 1, 'color': '#000001'}
 
@@ -102,6 +102,6 @@ def test_file_palette_entries_still_win_for_paletted(paletted):
     '''带文件色板的数据仍按文件色板出图例（色板是真源，别拿色带去覆盖它）。'''
     spec = render.parse_render(
         {'mode': 'unique', 'bidx': [1], 'use_file_palette': True}, strict=True)
-    legend = gisserver._legend(spec, str(paletted))
+    legend = render.legend_payload(spec, str(paletted))
     # 值 1 -> (40, 0, 0)：颜色只能来自文件色板
     assert {'value': 1, 'color': '#280000'} in legend['entries']

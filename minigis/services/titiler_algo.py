@@ -16,7 +16,7 @@ from titiler.core.algorithm import Algorithms
 from titiler.core.algorithm import algorithms as available_algorithms
 from titiler.core.algorithm.base import BaseAlgorithm
 
-from minigis.core import nodata
+from minigis.render import nodata
 
 
 class MaskCondition(BaseAlgorithm):

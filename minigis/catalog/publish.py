@@ -25,7 +25,7 @@ from typing import Any, Literal
 
 from minigis.catalog import legend
 from minigis.catalog.scan import Rule
-from minigis.core import render
+from minigis import render
 
 Source = Literal["local", "external"]
 

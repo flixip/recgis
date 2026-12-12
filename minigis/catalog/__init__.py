@@ -28,7 +28,9 @@
 '''
 from minigis.catalog.catalog import Catalog
 from minigis.catalog.cog import FACTORS, MODES, RESAMPLING, check, convert
-from minigis.catalog.info import TABLE_LIMIT, TABLE_MAX, attribute_page, raster_info, vector_info
+from minigis.catalog.info import (
+    TABLE_LIMIT, TABLE_MAX, attribute_page, raster_brief, raster_info, vector_info,
+)
 from minigis.catalog.model import (
     AttributePage, BandStat, ClassBucket, CogState, Conversion, ConversionMode,
     Deletion, FeaturePage, FieldSpec, GeometryCount, OverviewSource,
@@ -52,7 +54,7 @@ __all__ = [
     'Rule', 'Scanner',
     'RasterInfo', 'BandStat', 'ClassBucket', 'VectorInfo', 'FieldSpec',
     'GeometryCount', 'AttributePage',
-    'TABLE_LIMIT', 'TABLE_MAX', 'attribute_page', 'raster_info', 'vector_info',
+    'TABLE_LIMIT', 'TABLE_MAX', 'attribute_page', 'raster_brief', 'raster_info', 'vector_info',
     'VECTOR_LIMIT', 'VECTOR_MAX', 'vector_check', 'vector_features',
     'Service', 'ServiceStore', 'ServiceError', 'MODE_LABEL', 'DEFAULT_HOME', 'UNSET',
 ]

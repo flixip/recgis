@@ -10,7 +10,7 @@ import json
 import pytest
 
 from minigis.catalog.publish import ServiceError, ServiceStore
-from minigis.core.render import GeoError
+from minigis.render import GeoError
 
 
 @pytest.fixture

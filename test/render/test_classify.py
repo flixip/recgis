@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from minigis.core import classify
+from minigis.render import classify
 
 
 def ramp(n: int = 2000, low: float = 0.0, high: float = 100.0) -> np.ndarray:

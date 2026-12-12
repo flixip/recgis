@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from minigis.core import render as R
+from minigis import render as R
 
 
 # ------------------------------------------------------------------ 入口

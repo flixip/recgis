@@ -10,7 +10,7 @@ import pytest
 
 from minigis.catalog import legend
 from minigis.catalog.publish import ServiceError, ServiceStore
-from minigis.core import render
+from minigis import render
 from minigis.services import gisserver
 
 
@@ -131,7 +131,7 @@ def test_legend_entries_carry_alias(discrete):
     """图例条目自带别名：前端不用再拿 labels 字典去对键；没起名的不带这个键。"""
     spec = render.parse_render({"mode": "unique", "bidx": [1], "colormap": "tab20",
                                 "labels": {"3": "林地"}})
-    entries = {entry["value"]: entry for entry in gisserver._legend(spec, str(discrete))["entries"]}
+    entries = {entry["value"]: entry for entry in render.legend_payload(spec, str(discrete))["entries"]}
     assert entries[3]["label"] == "林地"
     assert "label" not in entries[1]                  # 没起名 = 形状和以前一样
     assert entries[3]["color"].startswith("#")        # 颜色照旧从同一张色带来

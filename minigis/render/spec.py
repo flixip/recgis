@@ -1,27 +1,17 @@
-"""渲染契约：一份定义，三种投影。
+"""渲染契约的值对象：类型别名、Rule/Stretch、四种 Render、取色三件套。
 
-    输入（宽松、可判）            规范态（严格、非法组合不存在）        下游（参数包）
-    RenderInput(10 键)   --parse-->   RenderSpec(4 态联合)   --方法-->  config / query / titiler
-
-三条硬规矩：
-  1. 按 mode 分派，不靠"色表长什么样"猜意图；
-  2. 三种形态（rgb/continuous/unique/classes）字段互斥，切换时必须整份替换；
-  3. 派生量一律不存（breaks/palette/rescale 都是 Ladder 的属性）。
+这一层不读文件、不碰 numpy——只回答"这组参数合不合法、要翻成什么参数包"。
+载荷解析在 schema.py，默认档（要取数的那个）在 default.py。
 """
-
 from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, ClassVar, Final, Literal, NewType, TypedDict
+from typing import Any, ClassVar, Final, Literal, NewType
 
-from minigis.core import nodata
-
-# ============================================================ 基础量
-
-class GeoError(Exception):
-    """占位：换成仓库里的 vgfs.errors / vrms.packages.errors。"""
-
+from minigis.render import nodata
+from minigis.render.errors import GeoError
+from minigis.render.stats import expr_span, snapshot_span, unique_values
 Mode = Literal["rgb", "continuous", "unique", "classes"]
 MODES: Final[tuple[Mode, ...]] = ("rgb", "continuous", "unique", "classes")
 
@@ -481,181 +471,7 @@ type RenderSpec = RgbRender | ContinuousRender | UniqueRender | ClassesRender
 # ============================================================ 入口（10 键闭集）
 # legend 不在闭集里：图例是渲染的投影（见 legend_kind），它不会反过来改渲染参数。
 
-class RenderInput(TypedDict, total=False):
-    """`render` 载荷的全部合法键。多一个都不认。"""
-    mode: str
-    bidx: list[int]
-    rescale: str
-    colormap: str                               # 色带名 或 {值:[r,g,b]} JSON
-    colors: dict[str, str] | list[str]          # unique: 对象 / classes: 数组
-    labels: dict[str, str] | list[str]
-    breaks: list[float]
-    palette: list[str]                          # 仅 query 形状（类比的 colors）
-    ticks: list[float]
-    use_file_palette: bool                      # unique 专用：颜色取自源文件色表
-    mask_cond: str                              # nodata 值列表：'=0' / '=1,2,3'
 
-
-MODE_KEYS: Final[dict[Mode, frozenset[str]]] = {
-    "rgb":        frozenset({"mode", "bidx", "rescale", "mask_cond"}),
-    "continuous": frozenset({"mode", "bidx", "rescale", "colormap", "ticks", "mask_cond"}),
-    "unique":     frozenset({"mode", "bidx", "colors", "labels", "colormap",
-                             "use_file_palette", "mask_cond"}),
-    "classes":    frozenset({"mode", "bidx", "rescale", "breaks", "colors", "labels", "mask_cond"}),
-}
-CONFIG_KEYS: Final[frozenset[str]] = frozenset(RenderInput.__annotations__) - {"palette"}
-QUERY_KEYS: Final[frozenset[str]] = frozenset({"mode", "bidx", "rescale", "colormap", "breaks", "palette"})
-
-
-def _nums(raw: Any, cap: int, what: str) -> list[float]:
-    """数值数组：超上限就报，不截断（截断=E 少了几段还照样出图）。"""
-    if not isinstance(raw, list) or not raw:
-        return []
-    Rule.limit(raw, cap, what)
-    try:
-        return [float(v) for v in raw]
-    except (TypeError, ValueError):
-        raise GeoError(f"{what}里有转不成数字的项") from None
-
-
-def _pos_ints(raw: Any) -> tuple[BandIndex, ...]:
-    items = raw if isinstance(raw, list) else str(raw or "").split(",")
-    out: list[BandIndex] = []
-    for item in items:
-        if str(item).strip() == "":
-            continue
-        try:
-            value = int(str(item).strip())
-        except ValueError:
-            raise GeoError("bidx 需要逗号分隔的波段号") from None
-        if value < 1:
-            raise GeoError("bidx 必须 1 起")
-        out.append(BandIndex(value))
-    return tuple(out)
-
-
-def _aliases(raw: Any) -> dict[int, str]:
-    """唯一值别名（值 -> 图例上的名字）：一张独立于"怎么上色"的表。
-
-    空串 = 没起名，图例照旧写值；文字按图例格子的余量截到 60 字。
-    """
-    if not isinstance(raw, dict):
-        return {}
-    out: dict[int, str] = {}
-    for key, value in raw.items():
-        text = str(value or "").strip()
-        if not text:
-            continue
-        try:
-            out[int(key)] = text[:60]
-        except (TypeError, ValueError):
-            continue
-    return out
-
-
-def _ladder(raw: dict) -> Ladder:
-    """存储形状（breaks + colors + labels 三个平行数组）折成阶梯。"""
-    breaks = _nums(raw.get("breaks"), MAX_CLASSES + 1, "分级断点")
-    colors = raw.get("colors")
-    if not isinstance(colors, list):
-        raise GeoError("分级颜色必须是数组")
-    Rule.breaks(breaks, colors)
-    palette = [hex_color(c) for c in colors]
-    if not all(palette):
-        raise GeoError("分级颜色需要 #rrggbb")
-    labels = raw.get("labels") if isinstance(raw.get("labels"), list) else []
-    texts = [str(v or "")[:60] for v in labels[: len(palette)]]
-    texts += [""] * (len(palette) - len(texts))
-    return Ladder(
-        start=breaks[0],
-        steps=tuple(LadderStep(below=e, color=Hex(c), label=t)
-                    for e, c, t in zip(breaks[1:], palette, texts)),
-    )
-
-
-def parse_render(raw: Any, *, shape: Literal["config", "query"] = "config",
-                 strict: bool | None = None) -> RenderSpec:
-    """入口唯一分派。
-
-    strict=None -> config 宽容（丢弃越界键）、query 严格（400）。
-    "丢弃"和"400"的区别不是风格，是调用方是不是我们自己的代码。
-    """
-    if not isinstance(raw, dict) or not raw:
-        raise GeoError("render 必须是一个 JSON 对象")
-    strict = (shape == "query") if strict is None else strict
-    allowed = CONFIG_KEYS if shape == "config" else QUERY_KEYS
-
-    unknown = set(raw) - allowed
-    if unknown:
-        if strict:
-            raise GeoError(f"不认识的渲染字段：{sorted(unknown)}")
-    else:
-        unknown = set()
-    data = {k: v for k, v in raw.items() if k in allowed}
-
-    mode = str(data.get("mode") or "")
-    if mode not in MODES:
-        # legacy：老配置没有 mode，按"有什么字段"一次性归一，之后不再有"空形态"
-        if "breaks" in data:
-            mode = "classes"
-        elif isinstance(data.get("colors"), dict):
-            mode = "unique"
-        elif len(_pos_ints(data.get("bidx") or [])) == 3:
-            mode = "rgb"
-        else:
-            mode = "continuous"
-
-    extra = (set(data) - {"mode"}) - MODE_KEYS[mode]
-    if extra and strict:
-        raise GeoError(f"{mode} 不接受这些字段：{sorted(extra)}")
-    for key in extra:
-        data.pop(key, None)
-
-    bands = _pos_ints(data.get("bidx") or []) or (BandIndex(1),)
-    try:
-        mask = nodata.parse(data.get("mask_cond"))
-    except nodata.CondError as exc:            # 契约层只认 GeoError
-        raise GeoError(f"nodata 值不合法：{exc}") from None
-    base = RenderBase(bands=bands, stretch=Stretch.parse(data.get("rescale")), mask=mask)
-
-    if mode == "rgb":
-        return RgbRender(base=base)
-
-    if mode == "continuous":
-        return ContinuousRender(
-            base=base,
-            ramp=str(data.get("colormap") or "gray"),
-            ticks=tuple(_nums(data.get("ticks"), MAX_TICKS, "刻度")),
-        )
-
-    if mode == "unique":
-        colors = data.get("colors")
-        aliases = _aliases(data.get("labels"))
-        entries: tuple[UniqueEntry, ...] = ()
-        paint: Paint | None = None
-        if data.get("use_file_palette"):
-            if colors or data.get("colormap"):
-                raise GeoError("use_file_palette 与 colors/colormap 只能二选一")
-            paint = FilePalette()
-        elif isinstance(colors, dict):
-            Rule.limit(colors, MAX_UNIQUE, "唯一值")
-            entries = tuple(
-                UniqueEntry(value=int(k), color=Hex(hex_color(v)),
-                            label=str(aliases.get(int(k), ""))[:120])
-                for k, v in colors.items()
-                if str(k).lstrip("-").isdigit() and hex_color(v)
-            )
-            if not entries:                 # 键或色全无效：退回色带，别把"全丢"当成功
-                paint = RampPaint(name=str(data.get("colormap") or "tab20"))
-        else:
-            paint = RampPaint(name=str(data.get("colormap") or "tab20"))
-        return UniqueRender(base=base, paint=paint, entries=entries,
-                            labels=tuple(sorted(aliases.items())))
-
-    # classes：query 形状是 palette，config 形状是 colors
-    if shape == "query":
-        data = {**data, "colors": data.get("palette") or []}
-    return ClassesRender(base=base, ladder=_ladder(data))
 
 
 # ============================================================ 取色三件套
@@ -716,147 +532,37 @@ def classes_lut(ladder: Ladder) -> tuple[str, str]:
     return f"{low:g},{high:g}", json.dumps(table, separators=(",", ":"))
 
 
-# ============================================================ 记录侧取数（薄）
-
-def snapshot_span(row: dict | None, band: int) -> Span | None:
-    for item in (row or {}).get("stats") or []:
-        if int(item.get("band") or 0) == band and {"p2", "p98"} <= set(item):
-            return (float(item["p2"]), float(item["p98"]))
-    return None
-
-
-def expr_span(row: dict | None) -> Span | None:
-    stats = (row or {}).get("stats") or []
-    if stats and {"p2", "p98"} <= set(stats[0]):
-        return (float(stats[0]["p2"]), float(stats[0]["p98"]))
-    return None
-
-
-def unique_values(row: dict | None, band: int) -> list[int]:
-    for item in (row or {}).get("stats") or []:
-        if int(item.get("band") or 0) == band:
-            return [int(v) for v in (item.get("values") or [])]
-    return []
-
-
-# ============================================================ 能力与图例形态
-
-@dataclass(frozen=True, slots=True)
-class RenderCapability:
-    """这一层能选哪几档、默认哪一档——同一条规则不再前后端各写一半。"""
-    bands: int
-    has_file_palette: bool
-    discrete: tuple[int, ...] | None      # None = 浮点/基数超限，唯一值不可用
-
-    @property
-    def modes(self) -> tuple[Mode, ...]:
-        if self.bands >= 3:
-            base: tuple[Mode, ...] = ("rgb", "continuous", "classes")
-            return base + (("unique",) if self.discrete else ())
-        return tuple(m for m in ("unique", "continuous", "classes")
-                     if m != "unique" or self.discrete)
-
-    @property
-    def default(self) -> Mode:
-        if self.bands < 3 and (self.has_file_palette or (self.discrete and len(self.discrete) > 1)):
-            return "unique"
-        return "rgb" if self.bands >= 3 else "continuous"
-
-
-# ============================================================ 快速渲染（用户什么都不填）
-
-class RenderHelper:
-    '''默认档：用户什么都不填时走这条。阈值与配色全挂在类属性上，改默认档只改这里。
-
-    职责就两段，彼此不依赖：
-      recommend()    纯决策：波段数 / 离散程度 / 有没有自带色表 -> 一份 RenderSpec
-      quick_render() 取数：最粗 ovr 上的 p2/p98 与离散值个数——本模块唯一的 I/O
-
-    和 RenderCapability 的分工：Capability 说"这份数据能选哪几档"，
-    RenderHelper 说"没人选的时候默认给哪一档"。
-    '''
-
-    MAX_UNIQUE: ClassVar[int] = 32                          # 离散值 <= 它就推唯一值
-    RGB_BANDS: ClassVar[tuple[BandIndex, ...]] = (1, 2, 3)  # BGR 顺序 / 4 波段得调用方覆盖
-    RAMP: ClassVar[RampName] = 'gray'
-    CATEGORICAL: ClassVar[RampName] = 'tab20'
-    PCT: ClassVar[tuple[float, float]] = (2, 98)
-
-    @classmethod
-    def recommend(cls, *, bands: int, discrete: int | None = None,
-                  spans: tuple[Span, ...] = (),
-                  has_file_palette: bool = False) -> RenderSpec:
-        '''把"几波段 / 离散值几个 / p2p98 拉伸 / 有没有自带色表"折成默认可用的
-        RenderSpec。不读文件、不碰 numpy——规则全在这里。
-
-        · 3 波段及以上 -> RGB 合成（取 RGB_BANDS）
-        · 单波段 + 文件自带色表 -> 唯一值（一条色表参数都不传）
-        · 单波段 + 离散值 <= MAX_UNIQUE -> 唯一值（按 CATEGORICAL 分色）
-        · 其余 -> 连续值（RAMP + p2p98）
-        · **不推分级**：断点怎么选涉及业务口径，属高级操作，留给用户显式选。
-        '''
-        if bands >= 3:
-            stretch = Stretch(spans) if len(spans) in (0, 1, 3) else Stretch()
-            return RgbRender(base=RenderBase(bands=cls.RGB_BANDS, stretch=stretch))
-
-        single = RenderBase(bands=(BandIndex(1),))
-        if has_file_palette:
-            return UniqueRender(base=single, paint=FilePalette())
-        if discrete is not None and discrete <= cls.MAX_UNIQUE:
-            return UniqueRender(base=single, paint=RampPaint(name=cls.CATEGORICAL))
-        return ContinuousRender(base=RenderBase(bands=(BandIndex(1),),
-                                                stretch=Stretch(spans[:1])),
-                                ramp=cls.RAMP)
-
-    @classmethod
-    def quick_render(cls, path=None, src=None,
-                     *, pct: tuple[float, float] | None = None) -> RenderSpec:
-        '''给一个文件，直接给出一份能立刻出图的 RenderSpec。
-
-        只取两件事——拉伸范围、离散程度——且都从**最粗的概览层**上算
-        （`rasterslv.sample` 的 decimated read），规则交给 recommend。
-        实测（159M 像元、ovr 到 32）：只读 ~40 万像元，端到端 0.1s 量级；
-        同一个文件让 GDAL 现算全图直方图要 0.71s 且吃满整幅。
-
-        没有概览层的文件仍能跑，只是 GDAL 得扫基态才能降采样——那时它就不是
-        "快速"档了，先 gdaladdo 更划算。
-
-        两波段图按 1 号波段给单波段默认（渲染档位只有 1 或 3，凑不出合成立）。'''
-        import numpy as np                        # 局部导入：契约层不背 numpy 依赖
-        from minigis.core.primitives import nodata_mask
-        from minigis.core.rasterslv import detect, sample
-
-        low_pct, high_pct = cls.PCT if pct is None else pct
-        meta = detect(path, src)
-        take = min(meta.bands_count, 3)
-        arr, _factor = sample(path, src, bidx=tuple(range(1, take + 1)))
-
-        spans: list[Span] = []
-        discrete: int | None = None
-        for index, row in enumerate(arr):
-            values = row[nodata_mask(row, meta.nodata)]
-            if not values.size:
-                continue
-            low, high = (float(v) for v in np.percentile(values, (low_pct, high_pct)))
-            spans.append((low, high))
-            if index == 0 and np.issubdtype(values.dtype, np.integer):
-                discrete = int(np.unique(values).size)
-        if any(low >= high for low, high in spans):
-            spans = []                        # 任一常量波段：整份拉伸都不给，走快照
-
-        return cls.recommend(bands=meta.bands_count, discrete=discrete,
-                             spans=tuple(spans), has_file_palette=meta.palette)
-
-
-def legend_kind(spec: RenderSpec) -> Literal["ramp", "blocks", "entries"]:
-    """图例形态由渲染形态唯一决定（"图例即契约"的可执行版本）。"""
-    match spec:
-        case ContinuousRender():
-            return "ramp"
-        case ClassesRender():
-            return "blocks"
-        case UniqueRender():
-            return "entries"
-        case RgbRender():
-            raise GeoError("RGB 合成不出分类图例")
-
+__all__ = [
+    'Mode',
+    'MODES',
+    'MAX_CLASSES',
+    'MAX_TICKS',
+    'MAX_UNIQUE',
+    'BandIndex',
+    'Hex',
+    'Span',
+    'RampName',
+    'MASK_ALGORITHM',
+    'CATEGORICAL_RAMPS',
+    'rgba',
+    'hex_color',
+    'Rule',
+    'Stretch',
+    'RenderBase',
+    'FilePalette',
+    'RampPaint',
+    'Paint',
+    'UniqueEntry',
+    'LadderStep',
+    'Ladder',
+    'Render',
+    'RgbRender',
+    'ContinuousRender',
+    'UniqueRender',
+    'ClassesRender',
+    'RenderSpec',
+    'colors_table',
+    'unique_rgb',
+    'unique_colormap',
+    'classes_lut',
+]
