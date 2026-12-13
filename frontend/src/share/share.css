@@ -49,37 +49,42 @@
 }
 
 /* 左右两条带：从屏幕边缘压暗，向中间渐隐到全透明。
-   色阶和模糊走 styles.css 里的 --mgis-shade-*，工作台展示区用的是同一套。
-   但有一处必须分道：工作台的带压在影像上，28% 才开始衰减也看不出问题；
-   分享页的文档可能根本没设底图，底下是纯白——同一条 mask 落上去，带就变成
-   "左边一条黑雾、右边透亮"，一张卡左黑右白，卡片到底有没有底根本看不出来。
-   所以这里换成"整条均匀压深、只在最外 40px 收边"，卡片落哪儿都是同一个暗度，
-   卡自己保持全透明（底板交给带，跟工作台一个说法）。
+   参数（色阶、模糊、mask）全走 styles.css 里那套 --mgis-shade-*，
+   和工作台展示区的 .mgis-showcase::before 是同一份配方——这是全站侧栏的形态，
+   不是分享页的特例。曾经这里自己做过一条"整条均匀压深"的带，理由是文档没设
+   底图时白底压不暗；结果两列变成一条从顶到底一样深的灰柱，看着就是"侧栏带黑底"，
+   跟工作台完全不是一回事。底图的锅还给底图（.mgis-map 的底色已经跟页面同色了），
+   暗带只负责"贴边最深、往里散开"。
    mask 是关键——不 mask 的话 backdrop-filter 会在整个矩形上生硬地糊一块。
    z 序：地图 < 带(1010) < 列(1024) < 版权条(1030)。 */
 .mgis-share-stage::before,
 .mgis-share-stage::after {
   content: ''; position: absolute; top: 0; bottom: 0;
-  /* 带比列宽宽出 1/4：卡片右缘正好落在均匀段末尾（83%），再往外 100 多像素
-     慢慢化掉。收边给短了，白底上就是一根笔直的灰柱子立在图旁边 */
-  width: calc(var(--mgis-share-w) * 1.25);
+  /* 带比列宽多 8：工作台那边栏宽含 8px padding，带铺满整栏，卡片右缘也在
+     栏宽减 8 的位置——同一个倍数关系，两页的带和卡片是同一种对齐 */
+  width: calc(var(--mgis-share-w) + 8px);
   pointer-events: none; z-index: 1010;
   backdrop-filter: var(--mgis-shade-blur);
   -webkit-backdrop-filter: var(--mgis-shade-blur);
-  background: rgba(6, 11, 19, .5);
-  mask-image: linear-gradient(90deg, #000 0%, #000 83%, transparent 100%);
-  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 83%, transparent 100%);
+  mask-image: linear-gradient(90deg, var(--mgis-shade-stops));
+  -webkit-mask-image: linear-gradient(90deg, var(--mgis-shade-stops));
 }
 .mgis-share-stage::before {
   left: 0;
+  background: linear-gradient(90deg,
+    var(--mgis-shade-strong) 0%, var(--mgis-shade-mid) 32%,
+    var(--mgis-shade-weak) 64%, transparent 100%);
 }
 /* 右带不能用 scaleX(-1) 复用左带：::after 是 right:0 定位，
    镜像之后渐变方向和盒子基准对不上，会出现"靠中间深、贴边全透明"。
    这里直接写 270deg（起点在右），最外沿最深、往中间渐隐，和左带对称。 */
 .mgis-share-stage::after {
   right: 0;
-  mask-image: linear-gradient(270deg, #000 0%, #000 83%, transparent 100%);
-  -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 83%, transparent 100%);
+  background: linear-gradient(270deg,
+    var(--mgis-shade-strong) 0%, var(--mgis-shade-mid) 32%,
+    var(--mgis-shade-weak) 64%, transparent 100%);
+  mask-image: linear-gradient(270deg, var(--mgis-shade-stops));
+  -webkit-mask-image: linear-gradient(270deg, var(--mgis-shade-stops));
 }
 /* 版权条被压在带底下会看不清，抬到带上面 */
 .mgis-share-stage .leaflet-bottom { z-index: 1030; }
@@ -138,10 +143,14 @@
   background: none; border: 0; box-shadow: none; padding: 0;
 }
 
-/* 图：宽度跟着列走，别一张卡一个宽度；卡不要底板，底板是身后那条带 */
+/* 图：宽度跟着列走，别一张卡一个宽度；卡不要底板，底板是身后那条带。
+   这一条必须和 styles.css 里 .mgis-showcase/.mgis-chart-dock 的那条逐字对齐——
+   多留一个 overflow:hidden 或漏掉 backdrop-filter:none，卡在影像上就有了自己的
+   "玻璃面"，而工作台没有，同一张图挪个地方看着就变了。 */
 .mgis-share-side .mgis-chart-card { width: 100%; flex: none; }
 .mgis-share .mgis-chart-card {
   background: none; border: 0; border-radius: 0; box-shadow: none;
+  overflow: visible; backdrop-filter: none;
 }
 
 /* 标题条：整条深蓝、向右淡出。这一条就是"一块图"的全部边界，
@@ -151,6 +160,7 @@
 .mgis-share .mgis-chart-card-head {
   position: relative;
   padding: 5px 10px 5px 9px;
+  border: 0;
   border-left: 2px solid rgba(95, 155, 250, .92);
   background:
     linear-gradient(90deg, rgba(0, 0, 0, 0) 46%, rgba(150, 202, 255, .18) 82%,
