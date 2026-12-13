@@ -1,4 +1,4 @@
-"""工具面板的剧本：校验 -> 转 COG -> 发布 -> 镶嵌入图 -> 表达式出图 -> 发布。
+"""工具面板的剧本：校验 -> 转 COG -> 发布 -> 镶嵌入图 -> 表达式发布 -> 服务列表。
 
 为什么是一条：后一步吃前一步的产物（镶嵌要 COG、入图要镶嵌服务、表达式发布要
 一份真栅格）。拆开就得各自造数据，还测不到"产物真能用"。
@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -138,7 +139,7 @@ def test_tools_chain(page, api: Api, ops_dir: Path, page_errors: list[str]) -> N
         result = page.locator(".mgis-tool-result").inner_text()
         assert "2 块" in result and "索引" in result
 
-        page.get_by_role("button", name="加入地图").click()
+        page.get_by_role("button", name="发布并加入地图").click()
         page.wait_for_selector(f".mgis-layer-row:has-text('{ops_dir.name}')", timeout=30_000)
         mosaic = api.service_named(ops_dir.name)
         assert mosaic is not None and mosaic["kind"] == "mosaic"
@@ -147,20 +148,20 @@ def test_tools_chain(page, api: Api, ops_dir: Path, page_errors: list[str]) -> N
         status, kind = api.tile_status(mosaic["id"], **_tile_of(ops_dir / "part1_cog.tif"))
         assert status == 200 and kind == "image/png"
 
-        # ---- 3 表达式：越界先红、除零给黄，出图即发布并加入地图
+        # ---- 3 表达式：越界先红、除零给黄，发布即进服务列表并上图
         page.locator(".mgis-dock-btn", has_text="表达式").click()
         page.get_by_label("表达式数据", exact=True).fill(str(ops_dir / "part0_cog.tif"))
         formula = page.locator(".mgis-tool-input.is-mono")
         formula.fill("(b4-b3)/(b4+b3)")
         page.wait_for_selector(".mgis-tool-line.is-error", timeout=15_000)
         assert "只有 3 个波段" in page.locator(".mgis-tool-line.is-error").first.inner_text()
-        assert page.get_by_role("button", name="出图").is_disabled()
+        assert page.get_by_role("button", name="发布", exact=True).is_disabled()
 
         formula.fill("(b2-b1)/(b2+b1)")
         page.wait_for_selector(".mgis-tool-line.is-warning", timeout=15_000)
         assert "分母为 0" in page.locator(".mgis-tool-line.is-warning").first.inner_text()
 
-        page.get_by_role("button", name="出图").click()
+        page.get_by_role("button", name="发布", exact=True).click()
         page.wait_for_selector(".mgis-layer-row:has-text('表达式')", timeout=120_000)
         result = page.locator(".mgis-tool-result").inner_text()
         assert "p2/p98" in result and "已加入地图" in result
@@ -168,8 +169,12 @@ def test_tools_chain(page, api: Api, ops_dir: Path, page_errors: list[str]) -> N
 
         published = next((item for item in api.services()
                           if (item.get("render") or {}).get("expression") == "(b2-b1)/(b2+b1)"), None)
-        assert published is not None, "出图后服务清单里要有这条公式"
+        assert published is not None, "发布后服务清单里要有这条公式"
         assert "表达式" in published["name"]
+
+        # 发布完就该躺在侧栏「服务」里，不用刷新页面
+        page.get_by_role("tab", name=re.compile("服务")).click()
+        page.wait_for_selector(f".mgis-row--svc:has-text('{published['name']}')", timeout=15_000)
 
         assert page_errors == []
     finally:
