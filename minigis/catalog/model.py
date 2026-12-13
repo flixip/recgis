@@ -606,7 +606,7 @@ class TablePage:
 # {表服务, 维度, 度量, 聚合, 图型, 格位}。这样同一张表可以既画柱状又画饼图，
 # 也不用给 TableState 塞一份"当前画法"。
 
-ChartKind = Literal["bar", "hbar", "line", "pie"]
+ChartKind = Literal["bar", "hbar", "line", "pie", "doughnut"]
 ChartAgg = Literal["sum", "mean", "count", "min", "max"]
 
 

@@ -274,7 +274,7 @@ export interface ShareViewDto {
  * measure 可空，但只在 agg=count 时合法（数行不用度量）。
  * series_by 是第二分组（堆叠/多线），名字带 _by 是为了给"系列数据"让路。
  */
-export type ChartKindDto = 'bar' | 'hbar' | 'line' | 'pie'
+export type ChartKindDto = 'bar' | 'hbar' | 'line' | 'pie' | 'doughnut'
 export type ChartAggDto = 'sum' | 'mean' | 'count' | 'min' | 'max'
 /** 图摆在哪儿：左右两条展示区，或者像图例那样浮在地图角上。
  *  位置只记"挂在哪一侧"，像素由前端算——文档不该知道屏幕多宽 */

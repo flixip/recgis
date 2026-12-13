@@ -18,7 +18,7 @@ import type {
 import { ChartView } from '../chart/ChartView'
 
 const KIND_LABEL: Record<ChartKindDto, string> = {
-  bar: '竖柱', hbar: '横条', line: '折线', pie: '饼图',
+  bar: '竖柱', hbar: '横条', line: '折线', pie: '饼图', doughnut: '环形',
 }
 const AGG_LABEL: Record<ChartSpecDto['agg'], string> = {
   sum: '合计', mean: '均值', count: '计数', min: '最小', max: '最大',

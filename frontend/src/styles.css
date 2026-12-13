@@ -1670,23 +1670,29 @@ body {
   cursor: pointer;
 }
 .mgis-chart-dot:hover { transform: scale(1.9); filter: brightness(1.2); }
-/* 饼块：块与块之间是"一道缝"，不是一圈黑边——深色玻璃上黑描边看着像毛边。
-   悬停沿自己的角平分线往外挪 4px（位移值由组件按角度算好，塞进变量），
-   这才是"选中了这一块"，原地放大会和隔壁挤在一起。 */
+/* 饼块：**不描边**。以前给整块 path 描边，块之间的缝是有了，但外弧也被描了一圈，
+   整张饼就套着一个环形的黑框——这才是真正丑的东西。现在块与块靠颜色本身分开，
+   只有指到的那一块才描一道白边（那是"选中"的意思，不是"边框"）。 */
 .mgis-chart-slice {
-  stroke: rgba(8, 16, 26, .55); stroke-width: 1.2; stroke-linejoin: round;
+  stroke: none;
   transition: transform .16s cubic-bezier(.4, 0, .2, 1), filter .16s;
 }
 .mgis-chart-slice:hover {
   transform: translate(var(--mgis-dx, 0), var(--mgis-dy, 0));
   filter: brightness(1.12) saturate(1.05);
-  stroke: rgba(255, 255, 255, .22);
+  stroke: rgba(255, 255, 255, .55); stroke-width: 1.4; stroke-linejoin: round;
 }
 /* 块上的百分比：压在彩色上，得描一圈暗边才立得住 */
 .mgis-chart-pct {
   fill: #fff; stroke: rgba(6, 14, 24, .5); stroke-width: 2.2; paint-order: stroke;
   font-variant-numeric: tabular-nums;
 }
+/* 环心合计：数比字大一号，一眼读到总数 */
+.mgis-chart-total {
+  fill: #f2f7ff; font-weight: 650; font-variant-numeric: tabular-nums;
+  stroke: rgba(6, 14, 24, .45); stroke-width: 2.4; paint-order: stroke;
+}
+.mgis-chart-total-cap { fill: rgba(226, 238, 252, .72); letter-spacing: .1em; }
 
 /* 「可视化」页：左边一条配置、右边实时预览。改一个控件就重算，预览跟着走。
    字段是"标签在上、控件在下"的两列——一行一个标签再往右拉控件，

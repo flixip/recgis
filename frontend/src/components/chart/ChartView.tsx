@@ -220,18 +220,18 @@ function HorizontalBars({ data, w, h }: BodyProps) {
   )
 }
 
-/** 饼：只用第一条系列。
+/** 饼 / 环形：只用第一条系列。
  *
  * 观感照 Chart.js 那一套，不是随手画个圆：
- *   - 每块之间留一道**细的底色缝**，不是黑描边。黑边压在深色玻璃上像铅笔框的毛边，
- *     一整张饼看着发脏。
- *   - 悬停时这块**沿自己的角平分线往外挪**（不是原地放大）。挪出去的那块才叫"被选中"，
- *     放大只会和隔壁挤在一起。
- *   - 图例把块**全部列出来**（放不下就把尾巴合成"+N 项"）。图例和饼对不上是最伤的——
- *     看了半天不知道那块黄的是谁。
+ *   - **不描边**。一块饼的外圈如果被 stroke 描一圈，那就是一个环形的黑框——
+ *     块与块之间的缝是需要的，环绕整张饼的一圈边框是难看的。分开靠颜色本身，
+ *     选中才描一道白边。
+ *   - 悬停时这块**沿自己的角平分线往外挪**（不是原地放大）。
+ *   - 图例把块**全部列出来**（放不下就把尾巴合成"+N 项"）。
  *   - 占比够大的块，直接把百分比写在块上：小屏没有悬停的机会。
+ *   - donut 的时候中间空出来放合计——一张"份额"图，总数是读者第一个想知道的数。
  */
-function Pie({ data, w, h }: BodyProps) {
+function Pie({ data, w, h, donut }: BodyProps & { donut?: boolean }) {
   const values = data.series[0]?.values ?? []
   const sum = values.reduce((total, value) => total + value, 0)
   if (sum <= 0) {
@@ -247,6 +247,7 @@ function Pie({ data, w, h }: BodyProps) {
   const r = box / 2
   const cx = r + 2
   const cy = h / 2
+  const r0 = donut ? r * 0.58 : 0
 
   let angle = -Math.PI / 2
   const slices = values.map((value, index) => {
@@ -255,13 +256,23 @@ function Pie({ data, w, h }: BodyProps) {
     angle += part
     const end = angle
     const large = part > Math.PI ? 1 : 0
-    const x1 = cx + r * Math.cos(start)
-    const y1 = cy + r * Math.sin(start)
-    const x2 = cx + r * Math.cos(end)
-    const y2 = cy + r * Math.sin(end)
-    const d = values.length === 1
-      ? `M${cx - r},${cy} a${r},${r} 0 1,1 ${r * 2},0 a${r},${r} 0 1,1 ${-r * 2},0`
-      : `M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} A${r},${r} 0 ${large},1 ${x2.toFixed(1)},${y2.toFixed(1)} Z`
+    const at = (radius: number, a: number) =>
+      `${(cx + radius * Math.cos(a)).toFixed(1)},${(cy + radius * Math.sin(a)).toFixed(1)}`
+
+    let d: string
+    if (values.length === 1) {
+      // 一整圈：弧不能首尾同点（大弧判定会退化），用两段半弧拼
+      d = donut
+        ? `M${cx - r},${cy} a${r},${r} 0 1,1 ${r * 2},0 a${r},${r} 0 1,1 ${-r * 2},0 `
+          + `M${cx - r0},${cy} a${r0},${r0} 0 1,0 ${r0 * 2},0 a${r0},${r0} 0 1,0 ${-r0 * 2},0`
+        : `M${cx - r},${cy} a${r},${r} 0 1,1 ${r * 2},0 a${r},${r} 0 1,1 ${-r * 2},0`
+    } else if (donut) {
+      d = `M${at(r, start)} A${r},${r} 0 ${large},1 ${at(r, end)} `
+        + `L${at(r0, end)} A${r0},${r0} 0 ${large},0 ${at(r0, start)} Z`
+    } else {
+      d = `M${cx},${cy} L${at(r, start)} A${r},${r} 0 ${large},1 ${at(r, end)} Z`
+    }
+
     // 悬停往哪挪：沿角平分线，四个像素——挪出边界才看得出来是哪一块
     const mid = (start + end) / 2
     const out = 4
@@ -269,6 +280,10 @@ function Pie({ data, w, h }: BodyProps) {
       d, value, share: value / sum,
       mid, color: colorAt(index),
       dx: Math.cos(mid) * out, dy: Math.sin(mid) * out,
+      // 百分比写在哪：环形的字要贴中间那条"带子"上，不能还按实心饼的位置放
+      labelR: donut ? (r + r0) / 2 : r * 0.62,
+      // 环形的块窄，字容易压到内外边：带子够厚才写
+      room: donut ? (r - r0) > 16 : r > 34,
     }
   })
 
@@ -283,6 +298,9 @@ function Pie({ data, w, h }: BodyProps) {
   const nameChars = Math.max(2, Math.floor((legendW - 11) / 10.5))
   const hidden = data.categories.length - listed
 
+  const total = Math.round(sum).toLocaleString('zh-CN')
+  const totalFs = Math.max(9, Math.min(15, r0 * 0.42))
+
   return (
     <>
       {slices.map((slice, index) => (
@@ -296,14 +314,23 @@ function Pie({ data, w, h }: BodyProps) {
         </path>
       ))}
       {/* 块上的百分比：只给放得下字的块，太小的地方写了也是糊 */}
-      {slices.map((slice, index) => (slice.share >= 0.08 ? (
+      {slices.map((slice, index) => ((slice.share >= (donut ? 0.09 : 0.08) && slice.room) ? (
         <text key={`pct${index}`} className="mgis-chart-pct" pointerEvents="none"
-              x={cx + Math.cos(slice.mid) * r * 0.62}
-              y={cy + Math.sin(slice.mid) * r * 0.62 + 3.2}
+              x={cx + Math.cos(slice.mid) * slice.labelR}
+              y={cy + Math.sin(slice.mid) * slice.labelR + 3.2}
               textAnchor="middle" fontSize={9.5}>
           {Math.round(slice.share * 100)}%
         </text>
       ) : null))}
+      {/* 环心：合计。这是"份额图"里读者第一个想知道的数 */}
+      {donut && r0 > 22 && (
+        <g pointerEvents="none">
+          <text className="mgis-chart-total" x={cx} y={cy + totalFs * 0.34}
+                textAnchor="middle" fontSize={totalFs}>{total}</text>
+          <text className="mgis-chart-total-cap" x={cx} y={cy + totalFs * 0.34 + 12}
+                textAnchor="middle" fontSize={9}>合计</text>
+        </g>
+      )}
       {data.categories.slice(0, listed).map((name, index) => (
         <g key={name}>
           <rect x={legendAt} y={2 + index * gap} width={7} height={7} rx={1.5}
@@ -344,7 +371,9 @@ export function ChartView({ data, aspect, maxHeight, className }: {
 
   const body = data.kind === 'pie'
     ? <Pie data={data} w={w} h={h} />
-    : data.kind === 'hbar'
+    : data.kind === 'doughnut'
+      ? <Pie data={data} w={w} h={h} donut />
+      : data.kind === 'hbar'
       ? <HorizontalBars data={data} w={w} h={h} />
       : <Cartesian data={data} w={w} h={h} />
 

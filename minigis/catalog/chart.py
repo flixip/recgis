@@ -30,7 +30,7 @@ from minigis.catalog.model import (
 from minigis.core import tableslv
 
 AGG = ("sum", "mean", "count", "min", "max")
-KINDS = ("bar", "hbar", "line", "pie")
+KINDS = ("bar", "hbar", "line", "pie", "doughnut")
 
 DEFAULT_LIMIT = 12
 MAX_LIMIT = 60

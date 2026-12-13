@@ -133,6 +133,15 @@ def test_parse_spec_rejects_nonsense():
         chart.parse_spec({"by": "城市", "agg": "sum"})
 
 
+def test_parse_spec_accepts_doughnut():
+    # 环形就是饼换了内半径，走的仍是同一套聚合；图型名录里必须有它，
+    # 否则前端下拉能选、后端一存就报"不认识的图型"
+    assert "doughnut" in chart.KINDS
+    made = chart.parse_spec({"by": "城市", "measure": "销量", "kind": "doughnut"})
+    assert made.kind == "doughnut"
+    assert made.to_dict()["kind"] == "doughnut"
+
+
 def test_parse_spec_clamps_limit_and_keeps_title():
     made = chart.parse_spec({"by": "城市", "measure": "销量", "limit": 999, "title": "各市销量"})
     assert made.limit == chart.MAX_LIMIT
