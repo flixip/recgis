@@ -65,7 +65,8 @@ class TestView:
         view = C.Catalog(data).view()
         names = {r.name for r in view.resources}
         assert names == {"a.tif", "b.tif", "nested.tif", "roads.shp", "vector.geojson"}
-        assert view.counts == {"raster": 3, "vector": 2, "resources": 5, "skipped": 6}
+        assert view.counts == {"raster": 3, "vector": 2, "mosaic": 0,
+                              "resources": 5, "skipped": 6}
 
     def test_skip_reasons_are_explicit(self, data):
         view = C.Catalog(data).view()
@@ -301,7 +302,8 @@ class TestDto:
             "path", "name", "kind", "folder", "size", "mtime", "sidecars",
             "has_external_overview"}
         assert set(dto["skipped"][0]) == {"path", "name", "reason"}
-        assert dto["counts"] == {"raster": 3, "vector": 2, "resources": 5, "skipped": 6}
+        assert dto["counts"] == {"raster": 3, "vector": 2, "mosaic": 0,
+                                 "resources": 5, "skipped": 6}
         json.dumps(dto)                                  # 必须能进 JSON
         assert "\\" not in dto["resources"][0]["path"]     # 一律 POSIX 形状
 

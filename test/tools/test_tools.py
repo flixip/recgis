@@ -15,6 +15,8 @@ import numpy as np
 
 from minigis import tools
 from minigis.catalog import cog as cog_io
+from minigis.catalog import mosaic as mosaic_index
+from minigis.catalog.scan import Rule
 from minigis.tools import CogParams, ExpressionParams, MosaicParams
 from minigis.tools.base import Job, Jobs, Params, Tool
 
@@ -152,6 +154,30 @@ class TestMosaicParams:
         assert result["count"] == 2
         assert result["path"].endswith(".mosjson")
         assert result["tiles"] >= 1
+
+    def test_index_is_a_resource(self, make_tif):
+        """产物落地就是 catalog 里的一种资源：扫描认它，inspect/info 借首源说结构。
+
+        索引没有自己的像元，但"能不能入图"和"长什么样"这两个问题都得答得出来，
+        否则生成完只能靠再发布一次服务才用得上它。
+        """
+        from pathlib import Path
+
+        one = _cog(make_tif, "one.tif")
+        other = _cog(make_tif, "two.tif")
+        params = MosaicParams.from_form({"paths": [str(one), str(other)]})
+        made = Path(tools.get("mosaic").run(params, lambda step, pct: None)["path"])
+
+        assert Rule.kind_of(made.name) == "mosaic"
+        state = mosaic_index.inspect(made)
+        assert state.is_cog and state.ready
+        assert state.bands == 1                        # 小图单波段
+        assert state.driver == "MosaicJSON"
+
+        info = mosaic_index.info(made)
+        assert info.driver == "MosaicJSON"
+        assert info.size == made.stat().st_size        # 说索引自己的体积，不是源的
+        assert info.bounds_wgs84 is not None           # 并集范围能拿去定位
 
 
 class TestExpressionParams:

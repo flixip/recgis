@@ -29,7 +29,8 @@ def test_mount_and_view(root):
     assert str(root.resolve()).replace("\\", "/") in mounted["roots"]
 
     view = client.get("/api/catalog/view").json()
-    assert view["counts"] == {"raster": 3, "vector": 0, "resources": 3, "skipped": 1}
+    assert view["counts"] == {"raster": 3, "vector": 0, "mosaic": 0,
+                              "resources": 3, "skipped": 1}
     assert {r["name"] for r in view["resources"]} == {"a.tif", "b.tif", "big.tif"}
     assert view["skipped"][0]["reason"] == "unrecognized"
 
