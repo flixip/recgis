@@ -191,9 +191,11 @@ export function App() {
     }
 
     const spec = await api.serviceSpec(service.id)
+    // 数据范围顺手拿一份：tileLayer 的 bounds 靠它挡掉视野里没数据的那几格
+    const box = await api.bounds(service.path).then((r) => r.bounds).catch(() => null)
     addLayer({
-      id: service.id, service, kind: 'raster', visible: true, opacity: 1,
-      spec, feature: null, tiles: tilesOf(service), color: LAYER_COLORS[0],
+      id: service.id, service, kind: service.kind, visible: true, opacity: 1,
+      spec, feature: null, tiles: tilesOf(service), color: LAYER_COLORS[0], bounds: box,
     })
     setFit({ id: service.id, key: Date.now() })
     notify({

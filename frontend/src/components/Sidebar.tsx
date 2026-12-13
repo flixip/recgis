@@ -220,6 +220,7 @@ export function Sidebar(props: Props & {
           {resource.kind === 'vector' ? <VectorIcon /> : <RasterIcon />}
         </span>
         <span className="mgis-row-name">{resource.name}</span>
+        {resource.kind === 'mosaic' && <span className="mgis-tag">镶嵌</span>}
         {'has_external_overview' in resource && resource.has_external_overview && (
           <span className="mgis-tag">.ovr</span>
         )}

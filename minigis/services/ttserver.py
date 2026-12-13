@@ -1,4 +1,4 @@
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import Response
 from rio_tiler.colormap import cmap as default_cmap
 from starlette.middleware.cors import CORSMiddleware
@@ -54,9 +54,16 @@ def mosaic_tile(
     post_process=Depends(ALGORITHMS.dependency),
 ):
     """从镶嵌描述里拼一块瓦片：只读相交的源，重叠区后来的压住先来的。"""
+    from rio_tiler.errors import TileOutsideBounds
+
     doc = mosaic_source.load(url)
-    image = mosaic_source.read(doc, x=x, y=y, z=z, tilesize=256,
-                               **layer_params.as_dict(), **dataset_params.as_dict())
+    try:
+        image = mosaic_source.read(doc, x=x, y=y, z=z, tilesize=256,
+                                   **layer_params.as_dict(), **dataset_params.as_dict())
+    except TileOutsideBounds:
+        # 这一格没有源覆盖不是错误：地图会把边界外的空瓦片当"没东西"跳过。
+        # 不给它翻成 404 的话 FastAPI 只能回 500，前端日志里全是假故障。
+        raise HTTPException(status_code=404, detail="这格没有源覆盖") from None
     if post_process:
         image = post_process(image)
     content, media_type = render_image(

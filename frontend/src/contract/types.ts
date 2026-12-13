@@ -1,7 +1,7 @@
 /** 这些类型是 gisserver 的 DTO 形状（见 minigis/catalog/model.py 的 to_dict）。
  *  字段名就是契约：改这里必须同时改 Python 侧和测试。 */
 
-export type ResourceKind = 'raster' | 'vector'
+export type ResourceKind = 'raster' | 'vector' | 'mosaic'
 
 export interface SidecarDto {
   path: string
@@ -199,6 +199,9 @@ export interface Layer {
   spec: SpecDto | null         // 栅格：渲染三元组
   feature: FeatureCollection | null  // 矢量：WGS84 GeoJSON
   tiles: string                // Leaflet 用的瓦片模板（含 {z}/{x}/{y}）
+  /** 数据自己的经纬度范围：交给 tileLayer 的 bounds，视野外那几格不发请求
+      （一屏 40 格里常常只有 9 格有数据，剩下的 404 也是要往返一次的） */
+  bounds?: [[number, number], [number, number]] | null
 }
 
 /** GeoJSON 的最小形状：前端只用 Leaflet 关心的那点结构。 */
@@ -250,7 +253,7 @@ export interface BrowseEntry {
   type: 'dir' | 'file'
   /** 目录：这个目录已经在 catalog 里了；文件：白名单判出来的种类 */
   mounted?: boolean
-  kind?: 'raster' | 'vector'
+  kind?: ResourceKind
   size?: number
 }
 

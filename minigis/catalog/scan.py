@@ -21,6 +21,9 @@ class Rule:
         {".tif", ".tiff", ".img", ".vrt", ".jp2", ".asc", ".nc"})
     VECTOR: ClassVar[frozenset[str]] = frozenset(
         {".shp", ".geojson", ".gpkg", ".kml", ".gml", ".fgb", ".mif"})
+    # 镶嵌描述：不是像素，是"哪个瓦片找哪几个文件"的索引（见 catalog.mosaic）。
+    # 它和栅格一样能入图，但属性、发布门槛、删除都走各自的分支，所以单列一个 kind。
+    MOSAIC: ClassVar[frozenset[str]] = frozenset({".mosjson"})
 
     # shapefile 是一个家族：.shp 是本体，其余是旁车（.prj 单独给 projection）
     SHAPEFILE: ClassVar[dict[str, SidecarRole]] = {
@@ -51,6 +54,8 @@ class Rule:
             return "raster"
         if suffix in cls.VECTOR:
             return "vector"
+        if suffix in cls.MOSAIC:
+            return "mosaic"
         return None
 
     @classmethod

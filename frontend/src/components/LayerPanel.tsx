@@ -39,7 +39,7 @@ interface Props {
   onClear: () => void
 }
 
-const KIND_LABEL: Record<Layer['kind'], string> = { raster: '栅', vector: '矢' }
+const KIND_LABEL: Record<Layer['kind'], string> = { raster: '栅', vector: '矢', mosaic: '镶' }
 
 export function LayerPanel(props: Props) {
   const { layers, activeId } = props

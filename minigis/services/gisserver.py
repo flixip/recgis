@@ -37,8 +37,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from functools import lru_cache
+from collections import OrderedDict
 from pathlib import Path
-from typing import Any
+import threading
+from typing import Any, Final
 
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -48,6 +50,7 @@ from starlette.requests import Request
 from minigis.catalog import (
     Catalog, ServiceError, ServiceStore, UNSET, raster_brief,
 )
+from minigis.catalog.scan import Rule
 from minigis import render, tools
 from minigis.core import primitives, rasterslv
 from minigis.core.rasterslv import detect
@@ -158,11 +161,80 @@ def _titiler_url(path: str, spec: render.RenderSpec, suffix: str) -> str:
     return f"{TITILER}{suffix}?" + urllib.parse.urlencode(params)
 
 
-def _fetch(url: str) -> Response:
+# 本地服务的瓦片缓存：一块瓦片是 (sid, rev, z, x, y) 的纯函数。
+# 浏览器缓存管不到的场合（换 rev 前同 rev 的另一张画布、被丢弃后重发的请求）
+# 由这一层兜住——镶嵌一块瓦片要打开几个 GB 的源，重算一次是几百毫秒到几秒。
+TILE_TTL: Final = 300                        # 秒；rev 变了 URL 就变，这个值只是兜底
+TILE_CACHE_BYTES: Final = 128 * 1024 * 1024
+
+
+class _TileCache:
+    '''按字节预算的 LRU，只装瓦片字节串；线程安全（uvicorn 的线程池会并发进来）。'''
+
+    def __init__(self, limit: int = TILE_CACHE_BYTES) -> None:
+        self._limit = limit
+        self._bytes = 0
+        self._items: OrderedDict[tuple, tuple[bytes, str]] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key: tuple) -> tuple[bytes, str] | None:
+        with self._lock:
+            hit = self._items.pop(key, None)
+            if hit is None:
+                return None
+            self._items[key] = hit                       # 命中的挪到队尾
+            return hit
+
+    def put(self, key: tuple, body: bytes, media_type: str) -> None:
+        if len(body) > self._limit // 8:                 # 一张巨图不配挤掉整柜缓存
+            return
+        with self._lock:
+            old = self._items.pop(key, None)
+            if old is not None:
+                self._bytes -= len(old[0])
+            self._items[key] = (body, media_type)
+            self._bytes += len(body)
+            while self._bytes > self._limit and self._items:
+                _, (gone, _kind) = self._items.popitem(last=False)
+                self._bytes -= len(gone)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+            self._bytes = 0
+
+
+TILES = _TileCache()
+
+
+def _tile_response(key: tuple, url: str) -> Response:
+    '''先问缓存，没有就去 titiler 要一张，拿到就存（只存成功的响应）。'''
+    hit = TILES.get(key)
+    if hit is not None:
+        body, media = hit
+        return Response(content=body, media_type=media,
+                        headers={"Cache-Control": f"public, max-age={TILE_TTL}, immutable",
+                                 "X-Minigis-Cache": "hit"})
+    response = _fetch(url, cache=TILE_TTL)
+    TILES.put(key, response.body, response.media_type)
+    return response
+
+
+def _fetch(url: str, *, cache: float | None = None) -> Response:
+    """要一张 titiler 的图，原样转给前端。
+
+    `cache` 给秒数时带 Cache-Control：瓦片是 (URL 全参数 + rev) 的纯函数，
+    rev 一变 URL 就变，所以同一个 URL 可以放心让浏览器长期复用——
+    拖走再拖回来不该重新打开几个 GB 的源。
+    """
     try:
         with urllib.request.urlopen(url, timeout=60) as resp:
+            headers = {}
+            if cache:
+                headers["Cache-Control"] = f"public, max-age={int(cache)}, immutable"
             return Response(content=resp.read(),
-                            media_type=resp.headers.get_content_type())
+                            media_type=resp.headers.get_content_type(),
+                            headers=headers)
     except urllib.error.HTTPError as exc:
         body = exc.read()[:400].decode("utf-8", "replace")
         raise HTTPException(exc.code, f"titiler 返回 {exc.code}：{body}") from exc
@@ -228,6 +300,31 @@ def _need_raster(path: str) -> None:
         raise HTTPException(404, f"文件不存在：{path}")
     if CATALOG.RULE.kind_of(Path(path).name) != "raster":
         raise HTTPException(400, f"不是栅格文件：{Path(path).name}（矢量走 /api/vector/info）")
+
+
+def _need_raster_like(path: str) -> None:
+    """图例/属性这一类"读像元"的端点：栅格与镶嵌都吃（镶嵌借首源）。"""
+    _need_raster_or_mosaic(path, "/api/vector/info")
+
+
+def _need_raster_or_mosaic(path: str, hint: str) -> None:
+    if not Path(path).exists():
+        raise HTTPException(404, f"文件不存在：{path}")
+    kind = CATALOG.RULE.kind_of(Path(path).name)
+    if kind not in ("raster", "mosaic"):
+        raise HTTPException(400, f"不是栅格文件：{Path(path).name}（{hint}）")
+
+
+def _raster_source(path: str) -> str:
+    """要读像元的端点（spec / 图例 / 预览 / 统计）对镶嵌该打开哪个文件。
+
+    索引本身没有像元，但 build 保证了源同波段、全是 COG——第一块源就是整份
+    镶嵌的像元口径。返回的是"读哪里"，不是"这是谁"：路径对外仍是那份 .mosjson。
+    """
+    if Path(path).suffix.lower() in Rule.MOSAIC:
+        first, _count = _mosaic_first(Path(path))
+        return str(first)
+    return path
 
 
 @app.get("/api/catalog")
@@ -609,11 +706,15 @@ def api_service_tile(sid: str, z: int, x: int, y: int) -> Response:
                 else _auto(str(first)))
         row = None if spec.base.stretch.spans else _row(str(first), spec.base.expression)
         params = spec.to_titiler(source=path.as_posix(), row=row)
-        return _fetch(f"{TITILER}/mosaic/tiles/WebMercatorQuad/{z}/{x}/{y}.png?"
-                      + urllib.parse.urlencode(params))
+        return _tile_response(
+            ("mosaic", sid, service.rev, z, x, y),
+            f"{TITILER}/mosaic/tiles/WebMercatorQuad/{z}/{x}/{y}.png?"
+            + urllib.parse.urlencode(params))
     spec = (render.parse_render(service.render, strict=True) if service.render
             else _auto(str(path)))
-    return _fetch(_titiler_url(str(path), spec, f"/tiles/WebMercatorQuad/{z}/{x}/{y}.png"))
+    return _tile_response(
+        ("raster", sid, service.rev, z, x, y),
+        _titiler_url(str(path), spec, f"/tiles/WebMercatorQuad/{z}/{x}/{y}.png"))
 
 
 @app.get("/api/classify")
@@ -677,10 +778,11 @@ def healthz() -> dict[str, Any]:
 def api_spec(path: str | None = None,
              render_raw: str | None = Query(None, alias="render")) -> dict[str, Any]:
     path = path or str(DEMO)
-    spec, helper = _spec(path, render_raw)
+    source = _raster_source(path)
+    spec, helper = _spec(source, render_raw)
     return {"path": path, "render_helper": helper,
             "config": spec.to_config(), "query": spec.to_query(),
-            "legend": render.legend_payload(spec, path), "meta": raster_brief(path)}
+            "legend": render.legend_payload(spec, source), "meta": raster_brief(source)}
 
 
 @app.get("/api/legend")
@@ -692,10 +794,11 @@ def api_legend(path: str | None = None,
     像元走 snapshot，问多少次都不重读文件。
     """
     path = path or str(DEMO)
-    spec, helper = _spec(path, render_raw)
-    _need_raster(path)
+    _need_raster_like(path)
+    source = _raster_source(path)
+    spec, helper = _spec(source, render_raw)
     return {"path": path, "render_helper": helper,
-            "config": spec.to_config(), "legend": render.legend_payload(spec, path)}
+            "config": spec.to_config(), "legend": render.legend_payload(spec, source)}
 
 
 @app.get("/api/quick")
@@ -800,11 +903,25 @@ def api_url(path: str | None = None,
 
 @app.get("/api/bounds")
 def api_bounds(path: str | None = None) -> dict[str, Any]:
+    """数据在 WGS84 下的范围，前端用它把视野摆到数据上。
+
+    镶嵌（.mosjson）不是像素文件、rasterio 打不开，但索引里就写着 bounds；
+    没有这一支前端 fit 会失败、停在很低层级，那一屏瓦片全落在扇出最大的一档。
+    """
     import rasterio
     from rasterio.crs import CRS
     from rasterio.warp import transform_bounds
 
     path = path or str(DEMO)
+    if Path(path).suffix.lower() in Rule.MOSAIC:
+        from minigis.catalog import mosaic as mosaic_index
+
+        made = mosaic_index.state(path)
+        if not made.bounds:
+            raise HTTPException(422, f"{Path(path).name} 里没有 bounds，定位不了")
+        west, south, east, north = made.bounds
+        return {"bounds": [[south, west], [north, east]]}
+
     with rasterio.open(path) as src:
         west, south, east, north = transform_bounds(
             src.crs, CRS.from_epsg(4326), *src.bounds, densify_pts=21)
@@ -815,8 +932,9 @@ def api_bounds(path: str | None = None) -> dict[str, Any]:
 def api_preview(path: str | None = None,
                 render_raw: str | None = Query(None, alias="render")) -> Response:
     path = path or str(DEMO)
-    spec, _helper = _spec(path, render_raw)
-    return _fetch(_titiler_url(path, spec, "/preview"))
+    source = _raster_source(path)
+    spec, _helper = _spec(source, render_raw)
+    return _fetch(_titiler_url(source, spec, "/preview"))
 
 
 @app.get("/api/tiles/{z}/{x}/{y}.png")
@@ -868,7 +986,7 @@ def api_raster_info(path: str | None = None) -> dict[str, Any]:
     sample_pixels；别把它当全量真值用。
     """
     target = path or str(DEMO)
-    _need_raster(target)
+    _need_raster_like(target)
     try:
         return CATALOG.raster_info(target).to_dict()
     except Exception as exc:                       # noqa: BLE001

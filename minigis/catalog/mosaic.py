@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Final
 
 from minigis.catalog.cog import check
-from minigis.catalog.model import Mosaic
+from minigis.catalog.model import CogState, Mosaic, RasterInfo
 from minigis.core.rasterslv import detect
 from minigis.render.mosaic import MosaicError, load
 
@@ -143,4 +143,44 @@ def state(path) -> Mosaic:
                   tiles=len(raw["tiles"]), created=False)
 
 
-__all__ = ['MosaicError', 'build', 'load', 'state']
+def inspect(path) -> CogState:
+    """一份 .mosjson 的"能不能入图"：结构（波段/概览/形状）借第一块源。
+
+    索引本身没有像素，但 build 已经校验过源文件波段一致、全是 COG，
+    所以首源的结构就是整份镶嵌的结构；缺源是坏索引，直接报 MosaicError。
+    """
+    target = Path(path).expanduser()
+    made = state(target)
+    if not made.sources:
+        raise MosaicError(f"{target.name} 里一块源都没有")
+    first = check(made.sources[0])
+    return CogState(path=target, is_cog=True, overviews=first.overviews,
+                    source=first.source, shape=first.shape, bands=first.bands,
+                    driver="MosaicJSON")
+
+
+def info(path) -> RasterInfo:
+    """一份 .mosjson 的属性：网格与统计借第一块源，路径/体积/驱动换成索引自己的。
+
+    属性面板要回答"这份数据长什么样"：对镶嵌来说形状、波段、统计都来自源
+    （build 保证同波段），而"它本身是个多大的文件、什么驱动"得说索引的实话。
+    """
+    from dataclasses import replace
+
+    from minigis.catalog.info import raster_info
+
+    target = Path(path).expanduser()
+    made = state(target)
+    if not made.sources:
+        raise MosaicError(f"{target.name} 里一块源都没有")
+    base = raster_info(made.sources[0])
+    stat = target.stat()
+    # 索引自己的 bounds 是全部源的并集（build 时算的），比首源的窄框更该拿去定位
+    return replace(base, path=target, size=stat.st_size, mtime=stat.st_mtime,
+                   driver="MosaicJSON", compression=None, layout="MosaicJSON",
+                   is_cog=True,
+                   bounds=made.bounds or base.bounds,
+                   bounds_wgs84=made.bounds or base.bounds_wgs84)
+
+
+__all__ = ['MosaicError', 'build', 'info', 'inspect', 'load', 'state']

@@ -15,6 +15,8 @@ from minigis.catalog.model import (
     AttributePage, CogState, Conversion, ConversionMode, Deletion, FeaturePage,
     RasterInfo, Resource, VectorInfo, VectorState, View,
 )
+from minigis.catalog.mosaic import info as mosaic_info
+from minigis.catalog.mosaic import inspect as mosaic_inspect
 from minigis.catalog.scan import Rule, Scanner
 from minigis.catalog.vector import VECTOR_LIMIT
 from minigis.catalog.vector import check as vector_check
@@ -93,11 +95,16 @@ class Catalog:
 
     def inspect(self, path) -> CogState:
         '''能不能入图：有概览就给过，没有就给出下一步（见 CogState.advice）。'''
+        if Path(path).suffix.lower() in Rule.MOSAIC:
+            return mosaic_inspect(path)
         return check(path)
 
     def raster_info(self, path) -> RasterInfo:
         '''栅格属性：网格/结构 + 每波段抽样统计 + 取值画像。
-        统计是抽样（最粗概览/降采样），sample_factor 与 sample_pixels 说明口径。'''
+        统计是抽样（最粗概览/降采样），sample_factor 与 sample_pixels 说明口径。
+        镶嵌（.mosjson）没有自己的像元，借第一块源的结构与统计。'''
+        if Path(path).suffix.lower() in Rule.MOSAIC:
+            return mosaic_info(path)
         return raster_info(path)
 
     def vector_info(self, path, layer: str | None = None) -> VectorInfo:

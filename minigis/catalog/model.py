@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, Literal
 
-ResourceKind = Literal["raster", "vector"]
+ResourceKind = Literal["raster", "vector", "mosaic"]
 SidecarRole = Literal["aux", "overview", "world", "projection", "style", "metadata", "part"]
 OverviewSource = Literal["internal", "external", "none"]
 SkipReason = Literal["hidden", "junk", "sidecar", "unrecognized", "directory"]
@@ -100,8 +100,13 @@ class View:
         return tuple(r for r in self.resources if r.kind == "vector")
 
     @property
+    def mosaic(self) -> tuple[Resource, ...]:
+        return tuple(r for r in self.resources if r.kind == "mosaic")
+
+    @property
     def counts(self) -> dict[str, int]:
         return {"raster": len(self.raster), "vector": len(self.vector),
+                "mosaic": len(self.mosaic),
                 "resources": len(self.resources), "skipped": len(self.skipped)}
 
     def find(self, relative: str | Path) -> Resource | None:

@@ -105,6 +105,8 @@ export function MapCanvas({ layers, fit, base, onMap }: Props) {
     if (!tile) {
       tile = L.tileLayer(layer.tiles, {
         pane,
+        // 数据自己的范围：视野内没有数据的那几格不发请求（镶嵌边界瓦片不必往返问一次 404）
+        bounds: layer.bounds ? L.latLngBounds(layer.bounds) : undefined,
         maxZoom: 22,
         maxNativeZoom: 22,
         opacity: layer.opacity,

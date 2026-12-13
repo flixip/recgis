@@ -477,6 +477,9 @@ body {
 }
 .mgis-tool-row { display: flex; gap: 6px; align-items: center; }
 .mgis-tool-row .mgis-tool-input { flex: 1; }
+/* 行里放的是整套 PathPicker（输入框 + 选择）时，撑满的是这一整块，
+   不是里面那根 input——input 靠 .mgis-path-input 自己 flex:1 填满剩余宽度 */
+.mgis-tool-row > .mgis-path { flex: 1 1 auto; }
 
 /* ---- 路径选择器（PathPicker）：输入框 + 「选择」，弹层自己画一棵文件树
    不用原生 datalist：它的弹层宽度按最长选项撑，一条绝对路径能把弹层拉出面板。 */
@@ -484,7 +487,7 @@ body {
 .mgis-path-input { flex: 1; min-width: 0; }
 .mgis-path-btn {
   flex: none; display: flex; align-items: center; justify-content: center;
-  width: 26px; padding: 0; cursor: pointer;
+  width: 30px; padding: 0; cursor: pointer;
   background: var(--mgis-surface); color: var(--mgis-text-mid);
   border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
 }
