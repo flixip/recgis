@@ -55,9 +55,15 @@
   background: linear-gradient(90deg,
     var(--mgis-tray) 0%, rgba(4, 9, 16, .76) 32%, rgba(4, 9, 16, .34) 64%, rgba(4, 9, 16, 0) 100%);
 }
+/* 右带不能用 scaleX(-1) 复用左带：::after 是 right:0 定位，
+   镜像之后渐变方向和盒子基准对不上，会出现"靠中间深、贴边全透明"。
+   这里直接写 270deg（起点在右），最外沿最深、往中间渐隐，和左带对称。 */
 .mgis-share-stage::after {
   right: 0;
-  transform: scaleX(-1);    /* 右带就是左带翻过来，颜色和 mask 都不用写第二遍 */
+  background: linear-gradient(270deg,
+    var(--mgis-tray) 0%, rgba(4, 9, 16, .76) 32%, rgba(4, 9, 16, .34) 64%, rgba(4, 9, 16, 0) 100%);
+  mask-image: linear-gradient(270deg, #000 0%, #000 28%, rgba(0, 0, 0, .5) 64%, transparent 100%);
+  -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 28%, rgba(0, 0, 0, .5) 64%, transparent 100%);
 }
 /* 版权条被压在带底下会看不清，抬到带上面 */
 .mgis-share-stage .leaflet-bottom { z-index: 1030; }
