@@ -20,8 +20,12 @@ import type { Layer, ServiceDto } from '../contract/types'
 import type { Corner } from '../state/prefs'
 
 interface Props {
-  /** 浮在哪个角：面板开着时贴在按钮旁边（差 56px 让开那个方块） */
-  corner: Corner
+  /** 浮在哪个角：面板开着时贴在按钮旁边（差 56px 让开那个方块）。
+   *  board 形态跟着展示区走，没有角，可以不传 */
+  corner?: Corner
+  /** float = 贴角浮层（带自己的标题条与底栏提示）；
+   *  board = 塞进展示区的一块，标题由外面那层块头承担，自己只留列表 */
+  variant?: 'float' | 'board'
   layers: Layer[]                       // 底 → 顶
   activeId: string | null
   /** 当前底图的 id，null = 不要底图 */
@@ -76,7 +80,8 @@ export function LayerPanel(props: Props) {
   }
 
   return (
-    <section className={`mgis-layer-panel mgis-layer-panel--${props.corner}`}
+    <section className={`mgis-layer-panel${props.variant === 'board'
+      ? ' mgis-layer-panel--board' : ` mgis-layer-panel--${props.corner}`}`}
              aria-label="图层管理器">
       <header className="mgis-layer-head">
         <b>图层</b>

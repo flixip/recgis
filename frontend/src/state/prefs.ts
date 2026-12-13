@@ -13,9 +13,15 @@ export type SideX = 'left' | 'right'
 export type SideY = 'top' | 'bottom'
 
 /** 目录控件（catalog）的开法：
- *  sidebar = 贴着屏幕左/右边整列推出来；dock = 在角落那个小按钮旁边浮一块，凭手柄拖走。
- *  两种都是"点按钮才出现"，按钮在哪个角由 `catalogCorner` 决定。 */
-export type CatalogForm = 'sidebar' | 'dock'
+ *  sidebar = 贴着屏幕左/右边整列推出来；dock = 在角落那个小按钮旁边浮一块，凭手柄拖走；
+ *  showcase = 整个交给展示区：劈成"文件夹""服务"两块，跟着图一起排，角上那个小按钮就不画了。
+ *  前两种都是"点按钮才出现"，按钮在哪个角由 `catalogCorner` 决定。 */
+export type CatalogForm = 'sidebar' | 'dock' | 'showcase'
+
+/** 图层管理器的开法：
+ *  float = 角上按钮 + 贴角浮层（原来那套，按钮常驻）；
+ *  showcase = 交给右侧展示区，图层块和图一起排，角上按钮收掉。 */
+export type LayerForm = 'float' | 'showcase'
 
 /** 角队列里的槽位：图例区一份（多份图例共用一条线） */
 export type QueueSlot = 'zoom' | 'layers' | 'legends' | 'catalog' | 'dock'
@@ -39,6 +45,8 @@ export interface Prefs {
   layersVisible: boolean
   /** 收成角落里一个小方块：286 宽的长条太占地方，看图时收起来 */
   layersClosed: boolean
+  /** 图层管理器是浮层还是进展示区 */
+  layersForm: LayerForm
   /** 图例区：所有图例共用这一个角落，同一角里多份图例竖着摞（加载两个图层就有两个） */
   legends: Corner
   legendsVisible: boolean
@@ -64,6 +72,7 @@ export const DEFAULT_PREFS: Prefs = {
   layers: 'tr',
   layersVisible: true,
   layersClosed: false,
+  layersForm: 'float',
   legends: 'bl',
   legendsVisible: true,
   zoom: 'tl',
@@ -124,11 +133,13 @@ function clean(raw: Partial<Prefs>): Prefs {
     layers: corner(raw.layers, DEFAULT_PREFS.layers),
     layersVisible: raw.layersVisible !== false,
     layersClosed: raw.layersClosed === true,
+    layersForm: raw.layersForm === 'showcase' ? 'showcase' : 'float',
     legends: corner(raw.legends, DEFAULT_PREFS.legends),
     legendsVisible: raw.legendsVisible !== false,
     zoom: corner(raw.zoom, DEFAULT_PREFS.zoom),
     zoomVisible: raw.zoomVisible !== false,
-    catalogForm: raw.catalogForm === 'dock' ? 'dock' : 'sidebar',
+    catalogForm: raw.catalogForm === 'dock' ? 'dock'
+      : raw.catalogForm === 'showcase' ? 'showcase' : 'sidebar',
     catalogVisible: raw.catalogVisible !== false,
     catalogCorner: corner(raw.catalogCorner, DEFAULT_PREFS.catalogCorner),
     queue: {

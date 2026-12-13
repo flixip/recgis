@@ -11,8 +11,9 @@ import { LayerPanel } from './components/LayerPanel'
 import { LegendBox } from './components/legend/LegendBox'
 import { OperationDock } from './components/OperationDock'
 import { Sidebar, NavBar } from './components/Sidebar'
+import { catalogCounts, FilesPanel, ServicesPanel, type CatalogProps } from './components/CatalogPanels'
 import { CatalogButton } from './components/CatalogButton'
-import { Showcase, ChartOnBoard } from './components/Showcase'
+import { Showcase, ChartOnBoard, ShowcaseBlock } from './components/Showcase'
 import { ToolIcon, StackIcon } from './icons'
 import { PreferenceDialog } from './components/PreferenceDialog'
 import { InfoDialog } from './components/info/InfoDialog'
@@ -363,6 +364,66 @@ export function App() {
   /** 落点是 dock 的图：像图例那样浮在地图右下，不占展示区的宽度 */
   const dockCharts = board.filter((chart) => chart.slot === 'dock')
 
+  /* 目录与图层都有一个"交给展示区"的形态：交给展示区之后，角上那两个小按钮就不画了
+     （栏一收，块跟着收，再想叫回来就在界面偏好里切形态——所以这条路必须留得回去） */
+  const catalogOnBoard = prefs.catalogVisible && prefs.catalogForm === 'showcase'
+  const layersOnBoard = prefs.layersVisible && prefs.layersForm === 'showcase'
+
+  /** 目录这一整份内容：侧栏两种形态和展示区的两块收的是同一份 */
+  const catalog: CatalogProps = {
+    view, roots, services, selected,
+    inspecting: busy === 'inspect',
+    busy,
+    baseId,
+    onBrowse: () => setPicking(true),
+    onUnmount,
+    onSelect,
+    onPublish,
+    onDelete,
+    onAddService,
+    onOpenService: (service) => setServiceOpen(service),
+    onDeleteService,
+    onPublishUrl,
+    onBase: setBaseId,
+  }
+  const counts = catalogCounts(roots, view)
+
+  /** 左栏顶上那两块：文件夹一块、服务一块。一块 = 一张表的高，两块并下去刚好两张 */
+  const catalogBlocks = catalogOnBoard ? (
+    <>
+      <ShowcaseBlock title="文件夹" count={counts.mounts}>
+        <FilesPanel {...catalog} />
+      </ShowcaseBlock>
+      <ShowcaseBlock title="服务" count={services.length}>
+        <ServicesPanel {...catalog} />
+      </ShowcaseBlock>
+    </>
+  ) : null
+
+  /** 右栏顶上那一块：图层管理器。它自带的标题条与清空按钮归到块头上 */
+  const layerBlock = layersOnBoard ? (
+    <ShowcaseBlock title="图层" count={layers.length}
+                   action={layers.length > 0
+                     ? <button className="mgis-link mgis-showcase-block-act" onClick={clearLayers}>清空</button>
+                     : null}>
+      <LayerPanel variant="board"
+                  layers={layers}
+                  activeId={activeId}
+                  baseId={baseId}
+                  onBase={setBaseId}
+                  onActive={setActiveId}
+                  onToggle={toggle}
+                  onOpacity={setOpacity}
+                  onMove={move}
+                  onReorder={reorder}
+                  onRename={onRename}
+                  onLocate={onLocate}
+                  onOpen={setServiceOpen}
+                  onRemove={removeLayer}
+                  onClear={clearLayers} />
+    </ShowcaseBlock>
+  ) : null
+
   return (
     <div className="mgis-app">
       <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)}
@@ -379,23 +440,7 @@ export function App() {
             side={prefs.catalogCorner.endsWith('l') ? 'left' : 'right'}
             open={catalogOpen}
             onClose={() => setCatalogOpen(false)}
-            view={view}
-            roots={roots}
-            services={services}
-            selected={selected}
-            inspecting={busy === 'inspect'}
-            busy={busy}
-            baseId={baseId}
-            onBrowse={() => setPicking(true)}
-            onUnmount={onUnmount}
-            onSelect={onSelect}
-            onPublish={onPublish}
-            onDelete={onDelete}
-            onAddService={onAddService}
-            onOpenService={setServiceOpen}
-            onDeleteService={onDeleteService}
-            onPublishUrl={onPublishUrl}
-            onBase={setBaseId}
+            {...catalog}
           />
         )}
 
@@ -424,11 +469,11 @@ export function App() {
         {/* 两条展示区：放的是"作品"（图），不是资源。表服务发布完默认落左边。
             开关只在顶栏和界面偏好里，栏自己不画任何按钮 */}
         <Showcase side="left" charts={board} services={services}
-                  open={leftOpen}
+                  open={leftOpen} blocks={catalogBlocks}
                   onRemove={(id) => { void ws.detach(id) }}
                   onMove={(id, slot) => { void ws.move(id, slot) }} />
         <Showcase side="right" charts={board} services={services}
-                  open={rightOpen}
+                  open={rightOpen} blocks={layerBlock}
                   onRemove={(id) => { void ws.detach(id) }}
                   onMove={(id, slot) => { void ws.move(id, slot) }} />
 
@@ -454,8 +499,9 @@ export function App() {
               else zoomApi.current?.out()
             }} />,
           }] : []),
-          // 图层也是"按钮 + 面板"：按钮常驻在角上，亮了就是面板开着，再点一下收起
-          ...(prefs.layersVisible ? [{
+          // 图层也是"按钮 + 面板"：按钮常驻在角上，亮了就是面板开着，再点一下收起。
+          // 交给展示区时不画这个按钮——那边已经有一块了，再留个方块就是两个入口
+          ...(prefs.layersVisible && !layersOnBoard ? [{
             id: 'layers',
             corner: prefs.layers,
             axis: prefs.queue.layers,
@@ -477,8 +523,9 @@ export function App() {
               axis: prefs.queue.legends,
               node: <LegendBox layer={layer} />,
             })) : []),
-          // 目录把手：也是角队列里的一件。它开出来的东西——侧栏还是浮层——由偏好定
-          ...(prefs.catalogVisible ? [{
+          // 目录把手：也是角队列里的一件。它开出来的东西——侧栏还是浮层——由偏好定；
+          // 交给展示区时这一件不进队列，入口就在那两块里
+          ...(prefs.catalogVisible && !catalogOnBoard ? [{
             id: 'catalog',
             corner: prefs.catalogCorner,
             axis: prefs.queue.catalog,
@@ -498,7 +545,7 @@ export function App() {
           }] : []),
         ]} />
 
-        {prefs.layersVisible && !prefs.layersClosed && (
+        {prefs.layersVisible && !layersOnBoard && !prefs.layersClosed && (
           <LayerPanel
             corner={prefs.layers}
             layers={layers}
@@ -540,23 +587,7 @@ export function App() {
           form="dock"
           corner={prefs.catalogCorner}
           onClose={() => setCatalogOpen(false)}
-          view={view}
-          roots={roots}
-          services={services}
-          selected={selected}
-          inspecting={busy === 'inspect'}
-          busy={busy}
-          baseId={baseId}
-          onBrowse={() => setPicking(true)}
-          onUnmount={onUnmount}
-          onSelect={onSelect}
-          onPublish={onPublish}
-          onDelete={onDelete}
-          onAddService={onAddService}
-          onOpenService={setServiceOpen}
-          onDeleteService={onDeleteService}
-          onPublishUrl={onPublishUrl}
-          onBase={setBaseId}
+          {...catalog}
         />
       )}
 

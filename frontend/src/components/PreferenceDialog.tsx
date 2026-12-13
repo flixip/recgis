@@ -154,15 +154,31 @@ export function PreferenceDialog({
           </p>
         </div>
 
-        <div className="mgis-pref-row">
-          <Switch on={prefs.layersVisible} label="图层管理器"
-                  onToggle={() => onChange({ layersVisible: !prefs.layersVisible })} />
-          <span className="mgis-pref-label">图层管理器</span>
-          <CornerRow value={prefs.layers} allowed={() => true}
-                     disabled={!prefs.layersVisible}
-                     onPick={(corner) => onChange({ layers: corner })} />
+        <div className="mgis-pref-block">
+          <div className="mgis-pref-head">
+            <Switch on={prefs.layersVisible} label="图层管理器"
+                    onToggle={() => onChange({ layersVisible: !prefs.layersVisible })} />
+            <span className="mgis-pref-label">图层管理器</span>
+            <div className="mgis-seg" role="group" aria-label="图层管理器形式">
+              <button className={`mgis-seg-btn${prefs.layersForm === 'float' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.layersForm === 'float'} disabled={!prefs.layersVisible}
+                      onClick={() => onChange({ layersForm: 'float' })}>浮层</button>
+              <button className={`mgis-seg-btn${prefs.layersForm === 'showcase' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.layersForm === 'showcase'} disabled={!prefs.layersVisible}
+                      onClick={() => onChange({ layersForm: 'showcase' })}>展示区</button>
+            </div>
+          </div>
+          {prefs.layersForm === 'float' && (
+            <div className="mgis-pref-line">
+              <span className="mgis-pref-tag">落角</span>
+              <CornerRow value={prefs.layers} allowed={() => true}
+                         disabled={!prefs.layersVisible}
+                         onPick={(corner) => onChange({ layers: corner })} />
+            </div>
+          )}
           <p className="mgis-pref-note">
-            角上那个按钮常驻：亮着就是面板开着，再点一下收起。关掉这个开关连按钮都不画。
+            浮层：角上那个按钮常驻，亮着就是面板开着，再点一下收起。
+            展示区：图层作为一块排进右侧展示区，角上按钮收掉——栏一收就跟块一起不见，切回浮层就回来。
           </p>
         </div>
 
@@ -198,18 +214,25 @@ export function PreferenceDialog({
               <button className={`mgis-seg-btn${prefs.catalogForm === 'dock' ? ' is-on' : ''}`}
                       aria-pressed={prefs.catalogForm === 'dock'} disabled={!prefs.catalogVisible}
                       onClick={() => onChange({ catalogForm: 'dock' })}>停靠</button>
+              <button className={`mgis-seg-btn${prefs.catalogForm === 'showcase' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.catalogForm === 'showcase'} disabled={!prefs.catalogVisible}
+                      onClick={() => onChange({ catalogForm: 'showcase' })}>展示区</button>
             </div>
           </div>
 
-          <div className="mgis-pref-line">
-            <span className="mgis-pref-tag">落角</span>
-            <CornerRow value={prefs.catalogCorner} allowed={() => true}
-                       disabled={!prefs.catalogVisible}
-                       onPick={(corner) => onChange({ catalogCorner: corner })} />
-          </div>
+          {prefs.catalogForm !== 'showcase' && (
+            <div className="mgis-pref-line">
+              <span className="mgis-pref-tag">落角</span>
+              <CornerRow value={prefs.catalogCorner} allowed={() => true}
+                         disabled={!prefs.catalogVisible}
+                         onPick={(corner) => onChange({ catalogCorner: corner })} />
+            </div>
+          )}
           <p className="mgis-pref-note">
             角决定把手在哪：侧栏形态按左右角决定从哪一侧推入（地图跟着让位），
             停靠形态浮在把手旁边、标题条上的短横能拖。
+            展示区形态把目录劈成"文件夹""服务"两块排进左侧展示区，各占一张表的高，
+            角上那个把手收掉——栏一收两块就跟着收，切回前两种就回来。
           </p>
         </div>
 

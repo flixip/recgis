@@ -1914,3 +1914,91 @@ body {
 .mgis-chart-dock::-webkit-scrollbar { width: 0; }
 
 
+
+/* ── 展示区里的"块" ────────────────────────────────────────────────
+   目录的文件夹/服务、图层管理器都能排进展示区。一块 = 一张表的高：
+   高度由行内的 aspect-ratio 换出来（同一个 SIDE_MIN_ASPECT），两块并下去
+   刚好两张图，所以"一屏三张"这个容量是按格数算的，不是按内容算的。
+   底板照旧全透明，边界只靠那条标题条——它和图卡共用同一个类。 */
+.mgis-showcase-body > * { flex: none; }
+
+.mgis-showcase-block {
+  display: flex; flex-direction: column;
+  min-height: 0; overflow: hidden;
+  /* 块里的字一律走浅色一套，不跟主题走：这块压在影像上，底不是面板颜色 */
+  --mgis-text: rgba(236, 245, 255, .9);
+  --mgis-text-strong: #f2f7ff;
+  --mgis-text-title: #eef5ff;
+  --mgis-text-mid: rgba(226, 238, 252, .74);
+  --mgis-text-weak: rgba(214, 228, 246, .64);
+  --mgis-text-faint: rgba(206, 222, 242, .52);
+  --mgis-surface-hover: rgba(120, 176, 240, .18);
+  --mgis-surface-chip: rgba(120, 176, 240, .16);
+  --mgis-line: rgba(150, 190, 235, .24);
+  --mgis-line-soft: rgba(150, 190, 235, .18);
+  --mgis-line-strong: rgba(160, 200, 245, .34);
+  --mgis-accent: #6ba7ff;
+  --mgis-accent-soft: rgba(107, 167, 255, .16);
+  --mgis-accent-soft-line: rgba(120, 176, 240, .5);
+  --mgis-selected: rgba(107, 167, 255, .22);
+}
+.mgis-showcase-block-head { display: flex; align-items: center; gap: 6px; flex: none; }
+/* 块头没有那两个小按钮要躲，标题不用留出 46px */
+.mgis-showcase-block-head b { padding-right: 6px; }
+.mgis-showcase-block-count {
+  font-variant-numeric: tabular-nums; font-size: var(--mgis-fs-xs);
+  color: rgba(236, 245, 255, .58);
+}
+.mgis-showcase-block-act { margin-left: auto; font-size: var(--mgis-fs-xs); }
+
+.mgis-showcase-block-body {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  /* 四周留一点气，别让列表贴到图卡上 */
+  padding: 2px 2px 4px;
+}
+/* 面板撑满整块、列表自己滚：块的高度是死的，多出来的内容不该把卡片顶开 */
+.mgis-showcase-block-body > .mgis-panel,
+.mgis-showcase-block-body > .mgis-layer-panel { flex: 1; min-height: 0; }
+.mgis-showcase-block-body .mgis-tree { min-height: 0; padding: 4px 2px; }
+.mgis-showcase-block-body .mgis-side-actions { padding: 4px 2px 0; }
+.mgis-showcase-block-body .mgis-empty { padding: 14px 8px; }
+.mgis-showcase-block-body .mgis-row { padding-right: 2px; }
+.mgis-showcase-block-body .mgis-row--dir,
+.mgis-showcase-block-body .mgis-row--file,
+.mgis-showcase-block-body .mgis-row--svc { padding-left: 4px; }
+.mgis-showcase-block-body .mgis-row:hover { background: var(--mgis-surface-hover); }
+.mgis-showcase-block-body .mgis-row.is-active { background: var(--mgis-selected); }
+/* 行尾那两个按钮别挤着名字：块比侧栏窄一点，名字先让位 */
+.mgis-showcase-block-body .mgis-row-size { flex: none; }
+.mgis-showcase-block-body .mgis-subhead { padding: 6px 4px 2px; }
+
+/* 图层块：浮层那套外壳全脱掉，只留列表 */
+.mgis-layer-panel--board {
+  position: static; width: auto; max-height: none;
+  background: none; border: 0; border-radius: 0; box-shadow: none;
+  animation: none; display: flex; flex-direction: column;
+}
+.mgis-layer-panel--board .mgis-layer-head,
+.mgis-layer-panel--board .mgis-layer-foot { display: none; }
+.mgis-layer-panel--board .mgis-layer-body { max-height: none; }
+
+/* 块里的字压在影像上：给一层柔和暗影托着。浅字落在亮色河流、城市名上会散掉，
+   而这块底是全透明的——不像图卡有画布兜着 */
+.mgis-showcase-block-head,
+.mgis-showcase-block-body { text-shadow: 0 1px 4px rgba(4, 10, 20, .8); }
+/* 按钮与输入框自己有声，不要再叠字影（会糊成重影） */
+.mgis-showcase-block-body .mgis-btn,
+.mgis-showcase-block-body .mgis-input,
+.mgis-showcase-block-body .mgis-tag,
+.mgis-showcase-block-body .mgis-icon-btn { text-shadow: none; }
+/* 列表行的行高：块比侧栏矮，行与行之间给一点呼吸，不然名字和值贴成一片 */
+.mgis-showcase-block-body .mgis-row { min-height: 23px; }
+/* 分组抬头（底图 / 数据服务）：一条虚线压在上面，比纯字更像分节 */
+.mgis-showcase-block-body .mgis-subhead {
+  margin-top: 4px; border-top: 1px dashed var(--mgis-line-soft);
+}
+.mgis-showcase-block-body .mgis-subhead:first-child { border-top: 0; margin-top: 0; }
+/* 块头没有那两个小按钮要躲：46px 是图卡给按钮留的，这里收回到正常间距。
+   （要压过 .mgis-showcase .mgis-chart-card-head b 那条，特异性得给够） */
+.mgis-showcase .mgis-chart-card-head.mgis-showcase-block-head b { padding-right: 4px; }
+.mgis-showcase-block-head { gap: 8px; }
