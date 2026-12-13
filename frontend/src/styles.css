@@ -322,12 +322,14 @@ body {
   top: 14px; left: 50%; transform: translateX(-50%);
   flex-direction: column-reverse; align-items: center;
 }
+/* 竖着贴边的时候跟着展示区让位：栏一开，工具条往地图内侧挪，
+   否则它正好被那条暗带压住——"侧边的工具条也会被推出来"就是这一步 */
 .mgis-dock--v-right {
-  right: 10px; top: 50%; transform: translateY(-50%);
+  right: calc(10px + var(--mgis-tray-r, 0px)); top: 50%; transform: translateY(-50%);
   flex-direction: row; align-items: center;
 }
 .mgis-dock--v-left {
-  left: 10px; top: 50%; transform: translateY(-50%);
+  left: calc(10px + var(--mgis-tray-l, 0px)); top: 50%; transform: translateY(-50%);
   flex-direction: row-reverse; align-items: center;
 }
 

@@ -58,7 +58,13 @@ export function ChartOnBoard({ chart, services, onRemove, onMove }: {
     <div className="mgis-showcase-card">
       <ChartCard title={chart.spec.title || serviceName} data={data} />
       <div className="mgis-showcase-tools">
-        {chart.slot !== 'dock' && (
+        {chart.slot === 'dock' ? (
+          /* 浮在地图上的图也得有退路：不给它方向按钮，它就只能被删掉 */
+          <button className="mgis-icon-btn" title="放回左侧展示区" aria-label="放回左侧展示区"
+                  onClick={() => onMove(chart.id, 'left')}>
+            <ChevronLeftIcon size={12} />
+          </button>
+        ) : (
           <button className="mgis-icon-btn"
                   title={other === 'left' ? '挪到左侧' : '挪到右侧'}
                   aria-label={other === 'left' ? '挪到左侧' : '挪到右侧'}
