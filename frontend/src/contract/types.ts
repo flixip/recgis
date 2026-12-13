@@ -165,7 +165,6 @@ export interface LegendConfigDto {
 }
 
 /** 服务来源：local = 目录真源发布出来的；external = 粘进来的 XYZ 模板（只读）。
- *
  * 服务是入图的唯一入口——图层不持有文件路径，只持有 serviceId。
  * rev 只随渲染变（改名不动），瓦片 URL 带 rev 只为破浏览器缓存。
  */
@@ -359,4 +358,45 @@ export interface TableDto {
   limit: number
   total: number
   truncated: boolean
+}
+
+/* ---------------------------------------------------------------- 工具层 */
+/* 形状与 minigis/tools/base.py 的 Issue / Check / Job 对位。
+   field 是入参字段名（source / paths / formula…），不是中文标题：
+   前端按 slug 把字贴到控件下面，文案本地化留在这边。 */
+
+export type ToolIssueLevel = 'error' | 'warning'
+
+export interface ToolIssueDto {
+  field: string
+  message: string
+  level: ToolIssueLevel
+}
+
+export interface ToolCheckDto {
+  ok: boolean
+  errors: ToolIssueDto[]
+  warnings: ToolIssueDto[]
+  /** 面板补信息用的：波段清单、目标路径、块数…形状随工具，读的时候自己收窄 */
+  detail: Record<string, unknown>
+}
+
+export type ToolState = 'queued' | 'running' | 'done' | 'error'
+
+/** 一次执行：percent 来自 GDAL 的进度流，不是前端按时间估的 */
+export interface ToolJobDto {
+  id: string
+  tool: string
+  state: ToolState
+  step: string
+  percent: number
+  result: Record<string, unknown> | null
+  error: string
+  elapsed: number
+}
+
+export interface ToolInfoDto {
+  id: string
+  title: string
+  brief: string
 }

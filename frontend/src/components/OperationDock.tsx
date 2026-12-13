@@ -1,4 +1,4 @@
-/** 工具条：浮在地图上的工具条，点哪个算子就展开它的小面板。
+/** 工具条：浮在地图上的工具条，点哪个算子就展开它的表单。
  *
  * 三种样子（prefs）：横条贴上/下边中间、竖条贴左/右边中间、收起成角落一个小方块。
  * 整条显不显示由 App 决定（prefs.dockVisible），这里只管"展开还是收着"。
@@ -6,16 +6,21 @@
  * 收起/展开有个真的位移：一个空壳（ghost）从旧矩形的尺寸和位置，缩/长到新矩形，
  * 到站之后真按钮才淡进来。只换 DOM 不做这个过渡，看起来就是"啪一下没了"。
  *
- * 为什么不放侧栏：算子只会越加越多，塞进侧栏要么滚一长条、要么挤成图标墙；
- * 而且算子是"就地试一下"的轻动作，贴着地图更顺手。
- *
- * 每个算子有固定的入参类型和出参类型（OPERATIONS），面板照签名长出来。
- * 面板里的表单就是签名的落地：选源、填公式、按执行；结果区照 out 的类型显示
- * ——镶嵌/表达式能直接「加入地图」，转 COG 的产物在目录里（刷新后可见）。
+ * 表单的规矩（与后端 minigis.tools 一份契约）：
+ *   · 每改一个值就 POST 一次 check（260ms 去抖），issues 按字段贴在控件下面：
+ *     error 红字、warning 黄字；errors 非空时执行按钮是灰的——"一个不满足就跑不了"。
+ *   · 执行不阻塞：提交成作业后按 id 轮询，进度来自 GDAL 的真实百分比流。
+ *   · 产物能直接发布成服务（COG 完成后问一句"要不要发布"，镶嵌/表达式给"加入地图"）。
+ *     发布只认路径，和"这个文件夹有没有挂到目录里"无关。
  */
-import { useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
+import {
+  useEffect, useLayoutEffect, useRef, useState,
+  type ReactElement, type ReactNode, type RefObject,
+} from 'react'
 import { api } from '../contract/api'
-import type { ConversionDto, ExpressionDto, MosaicDto, ResourceDto, ServiceDto } from '../contract/types'
+import type {
+  ResourceDto, ServiceDto, ToolCheckDto, ToolIssueDto, ToolJobDto,
+} from '../contract/types'
 import { ChevronIcon, FormulaIcon, MosaicIcon, StackIcon, XIcon } from '../icons'
 import type { DockAxis, SideX, SideY } from '../state/prefs'
 
@@ -26,7 +31,7 @@ interface OpArg {
 }
 
 interface Operation {
-  id: string
+  id: 'cog' | 'mosaic' | 'expression'
   name: string
   label: string
   brief: string
@@ -38,40 +43,47 @@ interface Operation {
 
 const OPERATIONS: Operation[] = [
   {
-    id: 'mosaic',
-    name: '镶嵌',
-    label: '镶嵌',
-    brief: '多个 COG 拼成一张虚拟栅格，出 .mosjson；取瓦片时按 quadkey 只读相交的那几块，不落像素。',
-    Icon: MosaicIcon,
-    args: [{ name: '源栅格', type: '栅格 ×n' }],
-    out: { name: '镶嵌描述', type: '.mosjson' },
-  },
-  {
     id: 'cog',
     name: '转 COG',
     label: '转 COG',
-    brief: '镶嵌只吃 COG：重排成云优化布局并补上概览，产出新文件，不动源。',
+    brief: '重排成云优化布局（平铺 + 压缩 + 内嵌概览）；产物另写一份，不动源。',
     Icon: StackIcon,
-    args: [{ name: '源栅格', type: '栅格' }],
+    args: [{ name: '源文件', type: '栅格' }, { name: '参数', type: '压缩/块/概览' }],
     out: { name: '云优化栅格', type: '栅格' },
+  },
+  {
+    id: 'mosaic',
+    name: '镶嵌',
+    label: '镶嵌',
+    brief: '多块 COG 拼一张虚拟栅格，出 .mosjson；取瓦片时只读相交的那几块，不落像素。',
+    Icon: MosaicIcon,
+    args: [{ name: '源', type: '栅格 ×n' }],
+    out: { name: '镶嵌描述', type: '.mosjson' },
   },
   {
     id: 'expression',
     name: '波段表达式',
     label: '表达式',
-    brief: '读 tile 之后、上色之前算一步 band math（如 NDVI），出单波段连续值，源不动。',
+    brief: '读瓦片之后、上色之前算一步 band math（如 NDVI），出单波段连续值，源不动。',
     Icon: FormulaIcon,
-    args: [{ name: '数据', type: '栅格 | 服务' }, { name: '公式', type: '表达式' }],
+    args: [{ name: '数据', type: '栅格' }, { name: '公式', type: '表达式' }],
     out: { name: '渲染参数', type: '渲染' },
   },
 ]
 
 /** 走这一趟要多久：太快像闪一下，太慢挡操作 */
 const FLY_MS = 280
-/** 面板里能列几行：再多就滚，不为了"全列出来"把面板撑成一张表 */
-const LIST_LIMIT = 40
+/** 校验去抖：边打字边发请求太吵，260ms 刚好是"停下来看一眼"的节奏 */
+const CHECK_MS = 260
+/** 作业轮询间隔：进度是 GDAL 的百分比流，450ms 够细也不至于打满 */
+const POLL_MS = 450
 
 const shortName = (path: string) => path.split(/[\\/]/).pop() || path
+const folderOf = (path: string) => {
+  const cut = Math.max(path.lastIndexOf('\\'), path.lastIndexOf('/'))
+  return cut > 0 ? path.slice(0, cut) : ''
+}
+const stemOf = (name: string) => name.replace(/\.[^.\\/]+$/, '')
 
 interface Props {
   axis: DockAxis
@@ -182,11 +194,608 @@ export function OperationDock(props: Props) {
   )
 }
 
-/* ------------------------------------------------------------ 三个算子的表单
+/* ------------------------------------------------------------ 校验与作业
  *
- * 每个表单自己管"选了哪几个源、跑出来什么"，报错压在按钮下面一行。
- * 结果留在组件里：切到别的算子再切回来，产物还在（重跑才换）。
+ * 这两个 hook 是所有表单共用的脚手架：一个管"值一变就问一次"，一个管"提交后
+ * 追着问进度"。表单本身只声明字段与拼参数，不碰请求时序。
  */
+
+interface CheckState {
+  check: ToolCheckDto | null
+  checking: boolean
+}
+
+function useCheck(toolId: string, form: Record<string, unknown>): CheckState {
+  const [check, setCheck] = useState<ToolCheckDto | null>(null)
+  const [checking, setChecking] = useState(false)
+  const key = JSON.stringify(form)
+
+  useEffect(() => {
+    let alive = true
+    setChecking(true)
+    const timer = window.setTimeout(() => {
+      api.toolCheck(toolId, form)
+        .then((result) => { if (alive) setCheck(result) })
+        .catch((cause: Error) => {
+          if (!alive) return
+          // 校验本身失败（服务挂了）也要让人看见，不要静默把按钮变回可点
+          setCheck({
+            ok: false,
+            errors: [{ field: '', message: cause.message, level: 'error' }],
+            warnings: [], detail: {},
+          })
+        })
+        .finally(() => { if (alive) setChecking(false) })
+    }, CHECK_MS)
+    return () => { alive = false; window.clearTimeout(timer) }
+    // form 是每渲染新造的对象，靠 key 判断"内容变了没有"
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toolId, key])
+
+  return { check, checking }
+}
+
+interface RunState {
+  job: ToolJobDto | null
+  error: string
+  busy: boolean
+  run: (form: Record<string, unknown>) => Promise<void>
+  reset: () => void
+}
+
+function useJob(toolId: string): RunState {
+  const [job, setJob] = useState<ToolJobDto | null>(null)
+  const [error, setError] = useState('')
+  const timer = useRef<number | null>(null)
+
+  const stop = () => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+  }
+
+  const poll = (id: string) => {
+    timer.current = window.setTimeout(() => {
+      api.toolJob(id)
+        .then(({ job: next }) => {
+          setJob(next)
+          if (next.state === 'queued' || next.state === 'running') poll(id)
+        })
+        .catch((cause: Error) => setError(cause.message))
+    }, POLL_MS)
+  }
+
+  useEffect(() => stop, [])
+
+  const run = async (form: Record<string, unknown>) => {
+    stop()
+    setError('')
+    setJob(null)
+    try {
+      const created = await api.toolRun(toolId, form)
+      setJob(created.job)
+      poll(created.job.id)
+    } catch (cause) {
+      setError((cause as Error).message)
+    }
+  }
+
+  const reset = () => { stop(); setJob(null); setError('') }
+  return {
+    job, error, run, reset,
+    busy: job?.state === 'queued' || job?.state === 'running',
+  }
+}
+
+function issuesOf(check: ToolCheckDto | null, field: string): ToolIssueDto[] {
+  if (!check) return []
+  return [...check.errors, ...check.warnings].filter((item) => item.field === field)
+}
+
+function issuesLoose(check: ToolCheckDto | null): ToolIssueDto[] {
+  if (!check) return []
+  return [
+    ...check.errors.filter((item) => !item.field),
+    ...check.warnings.filter((item) => !item.field),
+  ]
+}
+
+/** 一个字段：标题、控件、这个字段自己的红/黄字。 */
+function Field({ label, issues, children, wide }: {
+  label: string
+  issues: ToolIssueDto[]
+  children: ReactNode
+  wide?: boolean
+}) {
+  return (
+    <div className={`mgis-tool-field${wide ? ' is-wide' : ''}`}>
+      <span className="mgis-tool-label">{label}</span>
+      {children}
+      {issues.map((item, index) => (
+        <span key={index} className={`mgis-tool-line is-${item.level}`}>{item.message}</span>
+      ))}
+    </div>
+  )
+}
+
+function Loose({ issues }: { issues: ToolIssueDto[] }) {
+  if (!issues.length) return null
+  return (
+    <>
+      {issues.map((item, index) => (
+        <span key={index} className={`mgis-tool-line is-${item.level}`}>{item.message}</span>
+      ))}
+    </>
+  )
+}
+
+/** 路径输入：能直接写，也能从目录清单里挑（下拉只是快捷方式，不要求先挂载）。 */
+function PathInput({ value, onChange, rasters, listId, placeholder, ariaLabel }: {
+  value: string
+  onChange: (value: string) => void
+  rasters: ResourceDto[]
+  listId: string
+  placeholder?: string
+  ariaLabel?: string
+}) {
+  return (
+    <>
+      <input className="mgis-tool-input" value={value} list={listId}
+             spellCheck={false} placeholder={placeholder} aria-label={ariaLabel}
+             onChange={(event) => onChange(event.target.value)} />
+      <datalist id={listId}>
+        {rasters.map((item) => <option key={item.path} value={item.path}>{item.name}</option>)}
+      </datalist>
+    </>
+  )
+}
+
+function Progress({ job }: { job: ToolJobDto }) {
+  const done = job.state === 'done'
+  return (
+    <div className={`mgis-tool-progress${done ? ' is-done' : ''}`}>
+      <div className="mgis-tool-track">
+        <div className="mgis-tool-fill" style={{ width: `${job.percent}%` }} />
+      </div>
+      <div className="mgis-tool-stage">
+        <span>{job.state === 'error' ? '失败' : job.step}</span>
+        <span className="mgis-tool-pct">{job.percent}%</span>
+      </div>
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ 转 COG
+ *
+ * 三段：输入（一个路径）→ 中间参数（驱动那几条）→ 输出（目录 + 文件名）。
+ * 目录与文件名留空就走默认（源所在目录 / <stem>_cog.tif），placeholder 把
+ * 默认值写出来——用户不填也能看到会落在哪。
+ */
+
+const COMPRESSIONS = ['DEFLATE', 'ZSTD', 'LZW', 'NONE', 'JPEG', 'WEBP', 'LERC']
+const PREDICTORS = ['NO', 'YES', 'STANDARD', 'FLOATING_POINT']
+const RESAMPLINGS = ['AVERAGE', 'NEAREST', 'MODE', 'BILINEAR', 'CUBIC', 'LANCZOS']
+const BLOCKSIZES = [256, 512, 1024, 2048]
+const OVERVIEW_COUNTS = [0, 3, 4, 5, 6, 7, 8]
+
+interface CogResult {
+  source: string
+  target: string
+  dir: string
+  name: string
+  created: boolean
+  was_cog: boolean
+  size: number
+  shape: number[]
+  bands: number
+  overviews: number[]
+  is_cog: boolean
+  compress: string
+  blocksize: number
+}
+
+function CogForm({ rasters, onAddService, onRefresh, notify }: FormProps) {
+  const [source, setSource] = useState(rasters[0]?.path ?? '')
+  const [destDir, setDestDir] = useState('')
+  const [filename, setFilename] = useState('')
+  const [compress, setCompress] = useState('DEFLATE')
+  const [blocksize, setBlocksize] = useState(512)
+  const [predictor, setPredictor] = useState('NO')
+  const [level, setLevel] = useState(0)
+  const [resampling, setResampling] = useState('AVERAGE')
+  const [overviews, setOverviews] = useState(0)
+  const [overwrite, setOverwrite] = useState(false)
+  const [published, setPublished] = useState<ServiceDto | null>(null)
+  const [publishing, setPublishing] = useState(false)
+
+  const form = {
+    source, dest_dir: destDir, filename, compress, blocksize, predictor, level,
+    overview_resampling: resampling, overview_count: overviews,
+    num_threads: 'ALL_CPUS', overwrite,
+  }
+  const { check, checking } = useCheck('cog', form)
+  const { job, error, busy, run, reset } = useJob('cog')
+  const done = job?.state === 'done' ? (job.result as unknown as CogResult) : null
+  const blocked = (check?.errors.length ?? 1) > 0
+
+  const exec = () => { setPublished(null); void run(form) }
+
+  const publish = async () => {
+    if (!done) return
+    setPublishing(true)
+    try {
+      const service = await api.publish(done.target, null, done.name)
+      setPublished(service)
+      onAddService(service)
+      notify({ kind: 'ok', text: `已发布服务：${service.name}` })
+    } catch (cause) {
+      notify({ kind: 'error', text: (cause as Error).message })
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  const sourceDir = source ? folderOf(source) : ''
+  const defaultName = source ? `${stemOf(shortName(source))}_cog.tif` : ''
+
+  return (
+    <div className="mgis-tool-form">
+      <Field label="源文件" issues={issuesOf(check, 'source')} wide>
+        <PathInput value={source} onChange={(value) => { setSource(value); reset(); setPublished(null) }}
+                   rasters={rasters} listId="mgis-cog-src" ariaLabel="源栅格"
+                   placeholder="写一个栅格路径，或从下拉里挑" />
+      </Field>
+
+      <div className="mgis-tool-grid">
+        <Field label="压缩" issues={issuesOf(check, 'compress')}>
+          <select className="mgis-tool-input" value={compress} aria-label="压缩"
+                  onChange={(event) => setCompress(event.target.value)}>
+            {COMPRESSIONS.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </Field>
+        <Field label="块大小" issues={issuesOf(check, 'blocksize')}>
+          <select className="mgis-tool-input" value={blocksize} aria-label="块大小"
+                  onChange={(event) => setBlocksize(Number(event.target.value))}>
+            {BLOCKSIZES.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </Field>
+        <Field label="概览重采样" issues={issuesOf(check, 'overview_resampling')}>
+          <select className="mgis-tool-input" value={resampling} aria-label="概览重采样"
+                  onChange={(event) => setResampling(event.target.value)}>
+            {RESAMPLINGS.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </Field>
+        <Field label="概览层数" issues={issuesOf(check, 'overview_count')}>
+          <select className="mgis-tool-input" value={overviews} aria-label="概览层数"
+                  onChange={(event) => setOverviews(Number(event.target.value))}>
+            {OVERVIEW_COUNTS.map((item) => (
+              <option key={item} value={item}>{item || '自动'}</option>
+            ))}
+          </select>
+        </Field>
+        <Field label="预测器" issues={issuesOf(check, 'predictor')}>
+          <select className="mgis-tool-input" value={predictor} aria-label="预测器"
+                  onChange={(event) => setPredictor(event.target.value)}>
+            {PREDICTORS.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </Field>
+        <Field label="压缩级别" issues={issuesOf(check, 'level')}>
+          <input className="mgis-tool-input" type="number" min={0} max={22} value={level}
+                 aria-label="压缩级别"
+                 onChange={(event) => setLevel(Number(event.target.value) || 0)} />
+        </Field>
+      </div>
+
+      <Field label="输出目录" issues={issuesOf(check, 'dest_dir')} wide>
+        <input className="mgis-tool-input" value={destDir} spellCheck={false} aria-label="输出目录"
+               placeholder={sourceDir ? `默认：${sourceDir}` : '默认：源文件所在目录'}
+               onChange={(event) => setDestDir(event.target.value)} />
+      </Field>
+      <Field label="文件名" issues={issuesOf(check, 'filename')} wide>
+        <input className="mgis-tool-input" value={filename} spellCheck={false} aria-label="文件名"
+               placeholder={defaultName ? `默认：${defaultName}` : '默认：<原名>_cog.tif'}
+               onChange={(event) => setFilename(event.target.value)} />
+      </Field>
+      <label className="mgis-tool-check">
+        <input type="checkbox" checked={overwrite}
+               onChange={(event) => setOverwrite(event.target.checked)} />
+        <span>覆盖已存在的目标</span>
+        {issuesOf(check, 'overwrite').map((item, index) => (
+          <em key={index} className={`mgis-tool-line is-${item.level}`}>{item.message}</em>
+        ))}
+      </label>
+
+      <div className="mgis-tool-actions">
+        <button className="mgis-tool-go" disabled={blocked || busy || checking} onClick={exec}>
+          {busy ? '正在重排…' : '转成 COG'}
+        </button>
+        <span className="mgis-tool-hint">产物另写一份，不覆盖源</span>
+      </div>
+
+      {error && <span className="mgis-tool-line is-error">{error}</span>}
+      {job && <Progress job={job} />}
+      {job?.state === 'error' && <span className="mgis-tool-line is-error">{job.error}</span>}
+
+      {done && (
+        <div className="mgis-tool-result">
+          <div className="mgis-tool-result-head">
+            <span className="mgis-tool-name">{done.name}</span>
+            <span className="mgis-tool-chip">{done.created ? '已生成' : '已存在'}</span>
+            <span className="mgis-tool-meta">
+              {(done.size / 1048576).toFixed(2)} MB · {done.bands} 波段
+              {done.overviews.length ? ` · 概览 ${done.overviews.join('/')}` : ''}
+            </span>
+          </div>
+          <div className="mgis-tool-actions">
+            <span className="mgis-tool-hint">要发布成服务吗？</span>
+            <button className="mgis-tool-link" disabled={publishing || !!published} onClick={publish}>
+              {published ? '已发布' : publishing ? '正在发布…' : '发布为服务'}
+            </button>
+            <button className="mgis-tool-link" onClick={() => { void onRefresh() }}>刷新目录</button>
+          </div>
+          {published && (
+            <span className="mgis-tool-meta">已加入地图：{published.name}</span>
+          )}
+        </div>
+      )}
+      <Loose issues={issuesLoose(check)} />
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ 镶嵌
+ *
+ * 源是"下拉加一块、清单里出现一块"：清单就是真参数，加进来立刻校一遍
+ * （不是 COG、跨目录、波段不一致都会当场变红，不用等按执行）。
+ */
+
+interface MosaicResult {
+  path: string
+  name: string
+  count: number
+  tiles: number
+  minzoom: number
+  maxzoom: number
+}
+
+function MosaicForm({ rasters, onAddService, notify }: FormProps) {
+  const [picked, setPicked] = useState<string[]>([])
+  const [choose, setChoose] = useState(rasters[0]?.path ?? '')
+  const [dest, setDest] = useState('')
+  const [name, setName] = useState('')
+  const [overwrite, setOverwrite] = useState(false)
+  const [joined, setJoined] = useState(false)
+  const [working, setWorking] = useState(false)
+
+  const form = { paths: picked, dest, name, maxzoom: 22, overwrite }
+  const { check, checking } = useCheck('mosaic', form)
+  const { job, error, busy, run, reset } = useJob('mosaic')
+  const done = job?.state === 'done' ? (job.result as unknown as MosaicResult) : null
+  const blocked = (check?.errors.length ?? 1) > 0
+
+  const add = () => {
+    if (!choose || picked.includes(choose)) return
+    setPicked((current) => [...current, choose])
+    setJoined(false)
+  }
+  const drop = (path: string) => {
+    setPicked((current) => current.filter((item) => item !== path))
+    setJoined(false)
+    reset()
+  }
+
+  // 结果的默认名：<源所在目录名>.mosjson
+  const defaultName = picked.length
+    ? `${folderOf(picked[0]).split(/[\\/]/).filter(Boolean).pop() || 'mosaic'}.mosjson`
+    : ''
+
+  const join = async () => {
+    if (!done) return
+    setWorking(true)
+    try {
+      const service = await api.publish(done.path, null, done.name)
+      onAddService(service)
+      setJoined(true)
+    } catch (cause) {
+      notify({ kind: 'error', text: (cause as Error).message })
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  return (
+    <div className="mgis-tool-form">
+      <Field label="加入源" issues={issuesOf(check, 'paths')} wide>
+        <div className="mgis-tool-row">
+          <input className="mgis-tool-input" value={choose} list="mgis-mosaic-src"
+                 spellCheck={false} aria-label="候选源"
+                 placeholder="从目录里挑，或直接写路径"
+                 onChange={(event) => setChoose(event.target.value)} />
+          <datalist id="mgis-mosaic-src">
+            {rasters.map((item) => <option key={item.path} value={item.path}>{item.name}</option>)}
+          </datalist>
+          <button className="mgis-tool-go is-small" disabled={!choose} onClick={add}>加入</button>
+        </div>
+      </Field>
+
+      {picked.length ? (
+        <ul className="mgis-tool-list" aria-label="已加入的源">
+          {picked.map((path) => (
+            <li key={path} className="mgis-tool-item">
+              <span className="mgis-tool-name" title={path}>{shortName(path)}</span>
+              <button className="mgis-tool-x" title="移出清单" aria-label={`移出 ${shortName(path)}`}
+                      onClick={() => drop(path)}><XIcon size={11} /></button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="mgis-tool-empty">清单还空着：至少加入两块 COG</div>
+      )}
+
+      <Field label="输出名" issues={issuesOf(check, 'dest')} wide>
+        <input className="mgis-tool-input" value={dest} spellCheck={false} aria-label="输出索引"
+               placeholder={defaultName ? `默认：${defaultName}` : '默认：<目录名>.mosjson'}
+               onChange={(event) => setDest(event.target.value)} />
+      </Field>
+      <label className="mgis-tool-check">
+        <input type="checkbox" checked={overwrite}
+               onChange={(event) => setOverwrite(event.target.checked)} />
+        <span>覆盖已存在的索引</span>
+        {issuesOf(check, 'overwrite').map((item, index) => (
+          <em key={index} className={`mgis-tool-line is-${item.level}`}>{item.message}</em>
+        ))}
+      </label>
+
+      <div className="mgis-tool-actions">
+        <button className="mgis-tool-go" disabled={blocked || busy || checking} onClick={() => void run(form)}>
+          {busy ? '正在建索引…' : `拼成虚拟栅格（${picked.length}）`}
+        </button>
+        <span className="mgis-tool-hint">源要在同一个文件夹里</span>
+      </div>
+
+      {error && <span className="mgis-tool-line is-error">{error}</span>}
+      {job && <Progress job={job} />}
+      {job?.state === 'error' && <span className="mgis-tool-line is-error">{job.error}</span>}
+
+      {done && (
+        <div className="mgis-tool-result">
+          <div className="mgis-tool-result-head">
+            <span className="mgis-tool-name">{done.name}</span>
+            <span className="mgis-tool-chip">{done.count} 块</span>
+            <span className="mgis-tool-meta">{done.tiles} 个索引 · z{done.minzoom}–{done.maxzoom}</span>
+          </div>
+          <div className="mgis-tool-actions">
+            <button className="mgis-tool-link" disabled={working || joined} onClick={join}>
+              {joined ? '已加入' : working ? '正在发布…' : '加入地图'}
+            </button>
+            <span className="mgis-tool-hint">加入地图时会发布成服务</span>
+          </div>
+        </div>
+      )}
+      <Loose issues={issuesLoose(check)} />
+    </div>
+  )
+}
+
+/* -------------------------------------------------------------- 波段表达式
+ *
+ * 源 + 公式 + 色带。波段清单从校验的 detail 里来（序号与描述），点一下插进
+ * 公式——不用记 Sentinel 的 b4 是红还是近红外。试算 = 一次作业，出预览图与
+ * 公式自己的 p2/p98；发布把这份渲染参数挂到服务上。
+ */
+
+const RAMPS = ['rdylgn', 'spectral', 'viridis', 'magma', 'terrain', 'gray']
+
+interface ExpressionResult {
+  path: string
+  formula: string
+  bands: number
+  indexes: number[]
+  span: ([number, number] | null)[]
+  config: Record<string, unknown>
+  legend: { kind: string }
+  preview: string
+}
+
+function ExpressionForm({ rasters, onAddService, notify }: FormProps) {
+  const [path, setPath] = useState(rasters[0]?.path ?? '')
+  const [formula, setFormula] = useState('(b4-b3)/(b4+b3)')
+  const [ramp, setRamp] = useState('rdylgn')
+  const [published, setPublished] = useState<ServiceDto | null>(null)
+  const [publishing, setPublishing] = useState(false)
+
+  const form = { path, formula, ramp }
+  const { check, checking } = useCheck('expression', form)
+  const { job, error, busy, run } = useJob('expression')
+  const done = job?.state === 'done' ? (job.result as unknown as ExpressionResult) : null
+  const blocked = (check?.errors.length ?? 1) > 0
+  const bands = Number((check?.detail.bands as number | undefined) ?? 0)
+  const names = (check?.detail.names as (string | null)[] | undefined) ?? []
+
+  const insert = (token: string) => setFormula((current) => current + token)
+
+  const publish = async () => {
+    if (!done) return
+    setPublishing(true)
+    try {
+      const service = await api.publish(done.path, done.config, `表达式 ${shortName(done.path)}`)
+      setPublished(service)
+      onAddService(service)
+      notify({ kind: 'ok', text: `已发布表达式服务：${service.name}` })
+    } catch (cause) {
+      notify({ kind: 'error', text: (cause as Error).message })
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  return (
+    <div className="mgis-tool-form">
+      <Field label="数据" issues={issuesOf(check, 'path')} wide>
+        <PathInput value={path} onChange={(value) => { setPath(value); setPublished(null) }}
+                   rasters={rasters} listId="mgis-expr-src" ariaLabel="表达式数据"
+                   placeholder="写一个栅格路径，或从下拉里挑" />
+      </Field>
+
+      <Field label="公式" issues={issuesOf(check, 'formula')} wide>
+        <input className="mgis-tool-input is-mono" value={formula} spellCheck={false}
+               aria-label="波段表达式"
+               onChange={(event) => { setFormula(event.target.value); setPublished(null) }} />
+        {bands > 0 && (
+          <div className="mgis-tool-chips">
+            {Array.from({ length: Math.min(bands, 12) }, (_, index) => index + 1).map((index) => (
+              <button key={index} className="mgis-tool-chip is-btn" type="button"
+                      title={names[index - 1] ?? `波段 ${index}`}
+                      onClick={() => insert(`b${index}`)}>
+                b{index}{names[index - 1] ? ` ${names[index - 1]}` : ''}
+              </button>
+            ))}
+          </div>
+        )}
+      </Field>
+
+      <div className="mgis-tool-grid">
+        <Field label="色带" issues={issuesOf(check, 'ramp')}>
+          <select className="mgis-tool-input" value={ramp} aria-label="色带"
+                  onChange={(event) => { setRamp(event.target.value); setPublished(null) }}>
+            {RAMPS.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </Field>
+      </div>
+
+      <div className="mgis-tool-actions">
+        <button className="mgis-tool-go" disabled={blocked || busy || checking} onClick={() => void run(form)}>
+          {busy ? '正在算…' : '试算'}
+        </button>
+        <span className="mgis-tool-hint">一段出连续值（NDVI），三段用分号分隔出 RGB</span>
+      </div>
+
+      {error && <span className="mgis-tool-line is-error">{error}</span>}
+      {job && <Progress job={job} />}
+      {job?.state === 'error' && <span className="mgis-tool-line is-error">{job.error}</span>}
+
+      {done && (
+        <div className="mgis-tool-result is-stack">
+          <img className="mgis-tool-shot" src={api.absolute(done.preview)} alt="表达式预览" />
+          <div className="mgis-tool-result-head">
+            <span className="mgis-tool-chip is-out">
+              p2/p98 {done.span.filter(Boolean)
+                .map((item) => item!.map((value) => +value.toFixed(3)).join('~'))
+                .join(' / ') || '—'}
+            </span>
+            <span className="mgis-tool-meta">引用 b{done.indexes.join(', b')}</span>
+            <button className="mgis-tool-link" disabled={publishing || !!published} onClick={publish}>
+              {published ? '已发布' : publishing ? '正在发布…' : '发布为服务'}
+            </button>
+          </div>
+          {published && <span className="mgis-tool-meta">已加入地图：{published.name}</span>}
+        </div>
+      )}
+      <Loose issues={issuesLoose(check)} />
+    </div>
+  )
+}
 
 interface FormProps {
   rasters: ResourceDto[]
@@ -194,198 +803,3 @@ interface FormProps {
   onRefresh: () => Promise<void>
   notify: (notice: { kind: 'ok' | 'error'; text: string }) => void
 }
-
-function useRun() {
-  const [busy, setBusy] = useState<string | null>(null)
-  const [error, setError] = useState('')
-  const run = async (tag: string, action: () => Promise<void>) => {
-    setBusy(tag)
-    setError('')
-    try {
-      await action()
-    } catch (cause) {
-      setError((cause as Error).message)
-    } finally {
-      setBusy(null)
-    }
-  }
-  return { busy, error, run }
-}
-
-function SourceSelect({ rasters, value, onChange }: {
-  rasters: ResourceDto[]
-  value: string
-  onChange: (path: string) => void
-}) {
-  if (!rasters.length) {
-    return <div className="mgis-dock-empty">目录里还没有栅格：先在侧栏挂一个文件夹。</div>
-  }
-  return (
-    <select className="mgis-dock-input" value={value}
-            aria-label="选择源栅格"
-            onChange={(event) => onChange(event.target.value)}>
-      {rasters.map((item) => (
-        <option key={item.path} value={item.path}>{item.name}</option>
-      ))}
-    </select>
-  )
-}
-
-function CogForm({ rasters, onRefresh, notify }: FormProps) {
-  const { busy, error, run } = useRun()
-  const [picked, setPicked] = useState('')
-  const [done, setDone] = useState<ConversionDto | null>(null)
-  const source = picked || rasters[0]?.path || ''
-
-  const exec = () => run('cog', async () => {
-    const result = await api.convert(source, 'cog')
-    setDone(result)
-    await onRefresh()
-    notify({
-      kind: 'ok',
-      text: result.created ? `已生成 ${shortName(result.target)}` : `${shortName(result.source)} 已经是 COG`,
-    })
-  })
-
-  return (
-    <div className="mgis-dock-body">
-      <SourceSelect rasters={rasters} value={source} onChange={setPicked} />
-      <div className="mgis-dock-run">
-        <button className="mgis-dock-go" disabled={!source || busy !== null} onClick={exec}>
-          {busy === 'cog' ? '正在重排…' : '转成 COG'}
-        </button>
-        <span className="mgis-dock-hint">产物写在源旁边，不覆盖源</span>
-      </div>
-      {error && <div className="mgis-dock-err">{error}</div>}
-      {done && (
-        <div className="mgis-dock-result">
-          <span className="mgis-dock-field-name">{shortName(done.target)}</span>
-          <span className="mgis-dock-type is-out">{done.created ? '已生成' : '已有'}</span>
-          {done.created && (
-            <button className="mgis-dock-link" onClick={() => { setDone(null); void onRefresh() }}>
-              刷新目录
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
-function MosaicForm({ rasters, onAddService, onRefresh, notify }: FormProps) {
-  const { busy, error, run } = useRun()
-  const [picked, setPicked] = useState<string[]>([])
-  const [done, setDone] = useState<{ mosaic: MosaicDto; service: ServiceDto } | null>(null)
-  const rows = rasters.slice(0, LIST_LIMIT)
-
-  const flip = (path: string) =>
-    setPicked((current) => current.includes(path)
-      ? current.filter((item) => item !== path)
-      : [...current, path])
-
-  const exec = () => run('mosaic', async () => {
-    const result = await api.mosaic(picked)
-    setDone(result)
-    await onRefresh()
-    notify({ kind: 'ok', text: `镶嵌：${result.mosaic.count} 块 → ${result.mosaic.name}` })
-  })
-
-  if (!rasters.length) {
-    return <div className="mgis-dock-body"><div className="mgis-dock-empty">
-      目录里还没有栅格：先在侧栏挂一个文件夹。
-    </div></div>
-  }
-
-  return (
-    <div className="mgis-dock-body">
-      <div className="mgis-dock-list" role="group" aria-label="选择要拼的 COG">
-        {rows.map((item) => (
-          <label key={item.path} className="mgis-dock-opt">
-            <input type="checkbox" checked={picked.includes(item.path)}
-                   onChange={() => flip(item.path)} />
-            <span className="mgis-dock-field-name">{item.name}</span>
-          </label>
-        ))}
-      </div>
-      {rasters.length > rows.length && (
-        <div className="mgis-dock-hint">只列了前 {rows.length} 个，其余在目录里逐个转 COG 后再拼</div>
-      )}
-      <div className="mgis-dock-run">
-        <button className="mgis-dock-go" disabled={picked.length < 2 || busy !== null} onClick={exec}>
-          {busy === 'mosaic' ? '正在索引…' : `拼成虚拟栅格（${picked.length}）`}
-        </button>
-        <span className="mgis-dock-hint">源要在同一个文件夹里</span>
-      </div>
-      {error && <div className="mgis-dock-err">{error}</div>}
-      {done && (
-        <div className="mgis-dock-result">
-          <span className="mgis-dock-field-name">{done.mosaic.name}</span>
-          <span className="mgis-dock-type is-out">{done.mosaic.tiles} 个索引</span>
-          <button className="mgis-dock-link" onClick={() => onAddService(done.service)}>
-            加入地图
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function ExpressionForm({ rasters, onAddService, notify }: FormProps) {
-  const { busy, error, run } = useRun()
-  const [picked, setPicked] = useState('')
-  const [formula, setFormula] = useState('(b4-b3)/(b4+b3)')
-  const [ramp, setRamp] = useState('rdylgn')
-  const [done, setDone] = useState<ExpressionDto | null>(null)
-  const source = picked || rasters[0]?.path || ''
-
-  const exec = () => run('expr', async () => {
-    const result = await api.expression(source, formula.trim(), ramp)
-    setDone(result)
-  })
-
-  const publish = () => run('publish', async () => {
-    if (!done) return
-    const service = await api.publish(source, done.config, `表达式 ${shortName(source)}`)
-    onAddService(service)
-    notify({ kind: 'ok', text: `已发布表达式服务：${service.name}` })
-  })
-
-  return (
-    <div className="mgis-dock-body">
-      <SourceSelect rasters={rasters} value={source} onChange={setPicked} />
-      <div className="mgis-dock-row">
-        <input className="mgis-dock-input is-mono" value={formula} spellCheck={false}
-               aria-label="波段表达式" onChange={(event) => { setFormula(event.target.value); setDone(null) }} />
-      </div>
-      <div className="mgis-dock-run">
-        <select className="mgis-dock-input is-narrow" value={ramp} aria-label="色带"
-                onChange={(event) => { setRamp(event.target.value); setDone(null) }}>
-          {RAMPS.map((item) => <option key={item} value={item}>{item}</option>)}
-        </select>
-        <button className="mgis-dock-go" disabled={!source || !formula.trim() || busy !== null} onClick={exec}>
-          {busy === 'expr' ? '正在算…' : '试算'}
-        </button>
-      </div>
-      <div className="mgis-dock-hint">
-        一段出连续值（如 NDVI），三段用分号分隔出 RGB；波段引用写 b1、b2…
-      </div>
-      {error && <div className="mgis-dock-err">{error}</div>}
-      {done && (
-        <div className="mgis-dock-result is-stack">
-          <img className="mgis-dock-shot" src={api.absolute(done.preview)} alt="表达式预览" />
-          <div className="mgis-dock-meta">
-            <span className="mgis-dock-type is-out">
-              p2/p98 {done.span.filter(Boolean).map((item) => item!.map((v) => +v.toFixed(3)).join('~')).join(' / ') || '—'}
-            </span>
-            <button className="mgis-dock-link" disabled={busy !== null} onClick={publish}>
-              {busy === 'publish' ? '正在发布…' : '发布为服务'}
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-/** 表达式面板的色带清单：只放几条适合连续值的，挑色不在这里做全量 */
-const RAMPS = ['rdylgn', 'spectral', 'viridis', 'magma', 'terrain', 'gray']

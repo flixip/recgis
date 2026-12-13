@@ -6,6 +6,7 @@
 import type {
   BrowseDto, ClassifyDto, CogStateDto, ConversionDto, Counts, DeletionDto, ExpressionDto,
   LegendConfigDto, LegendDto, MosaicDto, RampDto, RasterInfoDto, ServiceDto, SpecDto, TableDto,
+  ToolCheckDto, ToolInfoDto, ToolJobDto,
   VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
 } from './types'
 
@@ -162,4 +163,19 @@ export const api = {
   vectorTable: (path: string, layer: string | null | undefined, offset: number, limit: number) =>
     request<TableDto>(`/api/vector/table?path=${encodeURIComponent(path)}&offset=${offset}&limit=${limit}`
       + (layer ? `&layer=${encodeURIComponent(layer)}` : '')),
+
+  /* -------------------------------------------------------------- 工具层 */
+  /* check 立刻校（errors 阻断、warnings 提醒，按字段回）；run 起作业；
+     jobs 轮询阶段与真实百分比。发布服务仍走上面的 publish。 */
+
+  tools: () => request<{ tools: ToolInfoDto[] }>('/api/tools'),
+
+  toolCheck: (id: string, form: Record<string, unknown>) =>
+    request<ToolCheckDto>(`/api/tools/${encodeURIComponent(id)}/check`, json(form)),
+
+  toolRun: (id: string, form: Record<string, unknown>) =>
+    request<{ job: ToolJobDto }>(`/api/tools/${encodeURIComponent(id)}/run`, json(form)),
+
+  toolJob: (jobId: string) =>
+    request<{ job: ToolJobDto }>(`/api/tools/jobs/${encodeURIComponent(jobId)}`),
 }

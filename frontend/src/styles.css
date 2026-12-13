@@ -363,7 +363,7 @@ body {
 .mgis-dock-mini .is-down { transform: rotate(90deg); }
 
 .mgis-dock-panel {
-  width: 258px; max-height: calc(100vh - 180px); overflow: auto;
+  width: 300px; max-height: calc(100vh - 180px); overflow: auto;
   padding: 9px 10px 10px;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
   border-radius: var(--mgis-radius); box-shadow: 0 10px 28px rgba(18, 28, 40, .22);
@@ -445,6 +445,112 @@ body {
   color: var(--mgis-accent); font: inherit; font-size: var(--mgis-fs-xs);
 }
 .mgis-dock-link:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---- 工具表单（OperationDock 里的三张表）
+   一份字段一块：标题一行、控件一行、这个字段自己的红/黄字一行。
+   面板只有 300 宽，所以参数排两列；长字段（路径、清单、结果）占满。 */
+.mgis-tool-form { display: flex; flex-direction: column; gap: 8px; }
+.mgis-tool-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 7px 8px;
+}
+.mgis-tool-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mgis-tool-field.is-wide { grid-column: 1 / -1; }
+.mgis-tool-label {
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); letter-spacing: .02em;
+}
+.mgis-tool-input {
+  width: 100%; min-width: 0; padding: 4px 6px;
+  background: var(--mgis-surface); color: var(--mgis-text);
+  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
+  font: inherit; font-size: var(--mgis-fs-sm);
+}
+.mgis-tool-input.is-mono {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: var(--mgis-fs-xs);
+}
+.mgis-tool-row { display: flex; gap: 6px; align-items: center; }
+.mgis-tool-row .mgis-tool-input { flex: 1; }
+.mgis-tool-line { font-size: var(--mgis-fs-xs); line-height: 1.5; }
+.mgis-tool-line.is-error { color: var(--mgis-danger); }
+.mgis-tool-line.is-warning { color: var(--mgis-warn); }
+.mgis-tool-hint { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); line-height: 1.45; }
+.mgis-tool-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.mgis-tool-go {
+  flex: none; padding: 4px 10px; cursor: pointer;
+  background: var(--mgis-accent-soft); color: var(--mgis-accent);
+  border: 1px solid transparent; border-radius: var(--mgis-radius-sm);
+  font: inherit; font-size: var(--mgis-fs-sm);
+}
+.mgis-tool-go.is-small { padding: 3px 8px; font-size: var(--mgis-fs-xs); }
+.mgis-tool-go:disabled { opacity: .45; cursor: not-allowed; }
+.mgis-tool-check {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-size: var(--mgis-fs-sm); color: var(--mgis-text);
+}
+.mgis-tool-check input { margin: 0; }
+.mgis-tool-check em { flex-basis: 100%; font-style: normal; }
+.mgis-tool-empty {
+  padding: 6px 8px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+  background: var(--mgis-surface-3); border-radius: var(--mgis-radius-sm);
+}
+.mgis-tool-list {
+  display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; list-style: none;
+  max-height: 132px; overflow: auto;
+  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface);
+}
+.mgis-tool-item { display: flex; align-items: center; gap: 6px; padding: 2px 7px; }
+.mgis-tool-x {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 16px; height: 16px; padding: 0; cursor: pointer;
+  border: 0; border-radius: var(--mgis-radius-sm); background: none;
+  color: var(--mgis-text-faint);
+}
+.mgis-tool-x:hover { background: var(--mgis-danger-soft, rgba(240, 116, 110, .12)); color: var(--mgis-danger); }
+.mgis-tool-name {
+  flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--mgis-fs-sm); color: var(--mgis-text);
+}
+.mgis-tool-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.mgis-tool-chip {
+  flex: none; padding: 1px 6px; border-radius: var(--mgis-radius-pill);
+  background: var(--mgis-surface-3); color: var(--mgis-text-mid); font-size: var(--mgis-fs-xs);
+}
+.mgis-tool-chip.is-out { background: var(--mgis-accent-soft); color: var(--mgis-accent); }
+.mgis-tool-chip.is-btn {
+  border: 1px solid var(--mgis-line); cursor: pointer; font: inherit; font-size: var(--mgis-fs-xs);
+}
+.mgis-tool-chip.is-btn:hover { border-color: var(--mgis-accent); color: var(--mgis-accent); }
+.mgis-tool-progress { display: flex; flex-direction: column; gap: 3px; }
+.mgis-tool-track {
+  height: 4px; border-radius: var(--mgis-radius-pill); overflow: hidden;
+  background: var(--mgis-surface-3);
+}
+.mgis-tool-fill {
+  height: 100%; width: 0; border-radius: inherit; background: var(--mgis-accent);
+  transition: width .25s ease;
+}
+.mgis-tool-progress.is-done .mgis-tool-fill { background: var(--mgis-ok, var(--mgis-accent)); }
+.mgis-tool-stage {
+  display: flex; justify-content: space-between; gap: 6px;
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+}
+.mgis-tool-pct { font-variant-numeric: tabular-nums; }
+.mgis-tool-result {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 7px 8px; background: var(--mgis-surface-3);
+  border-radius: var(--mgis-radius-sm);
+}
+.mgis-tool-result-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.mgis-tool-meta { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+.mgis-tool-shot {
+  width: 100%; height: auto; display: block;
+  border-radius: var(--mgis-radius-sm); background: var(--mgis-surface);
+}
+.mgis-tool-link {
+  padding: 0; border: 0; background: none; cursor: pointer;
+  color: var(--mgis-accent); font: inherit; font-size: var(--mgis-fs-xs);
+}
+.mgis-tool-link:disabled { opacity: .45; cursor: not-allowed; }
 
 /* 标题条下的页签：文件夹 / 服务。点开的那个下沿一道亮线，再点收起。
    名字带 side：浮层详情里已经有一套 .mgis-tabs/.mgis-tab，别撞。 */
