@@ -84,21 +84,24 @@
   --mgis-kind-raster: var(--mgis-accent);
   --mgis-kind-vector: #17a06d;
   --mgis-kind-table: #8a7ec8;
-  /* 图表系列色。前六个给多系列图（堆叠柱、多线），够用；
-     后面六个是给饼准备的——饼会一次摊开十几块，只留六色就会"蓝-绿-黄-蓝-绿"
-     地绕圈，两块同色挨在一起，读者根本对不上图例 */
-  --mgis-chart-1: #3f7fe0;
-  --mgis-chart-2: #17a06d;
-  --mgis-chart-3: #e0a03a;
-  --mgis-chart-4: #c4638f;
-  --mgis-chart-5: #4f9fb0;
-  --mgis-chart-6: #8a7ec8;
-  --mgis-chart-7: #d2694a;
-  --mgis-chart-8: #2f9e8f;
-  --mgis-chart-9: #9a6bb8;
-  --mgis-chart-10: #b98b2e;
-  --mgis-chart-11: #4a76c9;
-  --mgis-chart-12: #a5566e;
+  /* 图表系列色。前六个给多系列图（堆叠柱、多线），后面六个是给饼准备的——
+     饼会一次摊开十几块，只留六色就会"蓝-绿-黄-蓝-绿"地绕圈，两块同色挨在
+     一起，读者根本对不上图例。
+     这一版往"仪器屏"那边调：色相拉得开、饱和度高、明度接近，摊成一张饼时
+     不会有一块特别跳，也不会有一块灰下去。相邻的 1/11（蓝/靛）刻意隔开了
+     亮度，挨在一起也分得清。 */
+  --mgis-chart-1: #2f6fe4;
+  --mgis-chart-2: #0e9f6e;
+  --mgis-chart-3: #d98a0b;
+  --mgis-chart-4: #c0338a;
+  --mgis-chart-5: #1799b8;
+  --mgis-chart-6: #6f5bd6;
+  --mgis-chart-7: #d1502b;
+  --mgis-chart-8: #0f8f7a;
+  --mgis-chart-9: #8b4bc4;
+  --mgis-chart-10: #b0790a;
+  --mgis-chart-11: #3a63c8;
+  --mgis-chart-12: #a83a5b;
   --mgis-tag-text: #7a5af8;
   --mgis-tag-bg: #f1edff;
   --mgis-icon-dir: #d9a33c;
@@ -188,19 +191,21 @@
   --mgis-kind-raster: #4a8cf7;
   --mgis-kind-vector: #3ecf8e;
   --mgis-kind-table: #a99cf0;
-  /* 暗色下把系列色提亮一档，压在 #12171d 上才分得开 */
-  --mgis-chart-1: #5f9bfa;
-  --mgis-chart-2: #3ecf8e;
-  --mgis-chart-3: #eab65a;
-  --mgis-chart-4: #e084ac;
-  --mgis-chart-5: #6cbccb;
-  --mgis-chart-6: #a99cf0;
-  --mgis-chart-7: #f0885f;
-  --mgis-chart-8: #57d3b8;
-  --mgis-chart-9: #c78be0;
-  --mgis-chart-10: #e2bd63;
-  --mgis-chart-11: #7f9ef0;
-  --mgis-chart-12: #e3899f;
+  /* 暗色下把系列色提亮一档，压在 #12171d 上才分得开。
+     亮暗两套不是简单调亮度：深底上要"发光"，饱和度得再往上推一点，
+     不然一块深紫在暗底上会沉进背景里 */
+  --mgis-chart-1: #4f8ff5;
+  --mgis-chart-2: #23c58a;
+  --mgis-chart-3: #f0a93a;
+  --mgis-chart-4: #e0559c;
+  --mgis-chart-5: #2eb8d6;
+  --mgis-chart-6: #8f7bf0;
+  --mgis-chart-7: #f06a40;
+  --mgis-chart-8: #2fd0b0;
+  --mgis-chart-9: #a967e0;
+  --mgis-chart-10: #d9a63a;
+  --mgis-chart-11: #6b8ff0;
+  --mgis-chart-12: #d1597f;
   --mgis-tag-text: #b4a4ff;
   --mgis-tag-bg: rgba(122, 90, 248, .18);
   --mgis-icon-dir: #e0b552;
@@ -1641,58 +1646,47 @@ body {
   border-radius: var(--mgis-radius-xs);
 }
 
-/* 图形本身：尺寸由组件按容器实测宽度算好写进 svg 属性，这里不再二次缩放——
-   一缩放字就糊。用属性当画布，屏幕上 1 个单位就是 1 个 px，字锐利。
+/* 图形本身：尺寸由组件按容器实测宽度算好，写在容器上，画布跟着容器铺满——
+   不再二次缩放，屏幕上 1 个单位就是 1 个 px，字才锐利。
    刻度用 weak 不用 faint：玻璃底上山川纹理透上来，faint 直接被吃掉。 */
 .mgis-chart-wrap { width: 100%; }
 /* 封顶后的图比容器窄：居中放，不硬拉满 */
 .mgis-chart-wrap.is-capped { display: flex; justify-content: center; }
-.mgis-chart { display: block; max-width: 100%; }
-.mgis-chart-grid { stroke: var(--mgis-line-soft); stroke-width: 1; shape-rendering: crispEdges; }
-.mgis-chart-tick { fill: var(--mgis-text-weak); font-size: 10px; }
-.mgis-chart-label { fill: var(--mgis-text-mid); font-size: 10.5px; }
-/* 图形元素都带一点"活气"：指上去轻轻抬一下、亮一点，让人知道这一根/这一块
-   是有身份的，不是一个装饰。transform-box: fill-box 让缩放按元素自己的框算，
-   不从画布原点算——不然柱子会整排飞走。 */
-.mgis-chart-bar {
-  opacity: .92;
-  transform-box: fill-box; transform-origin: 50% 100%;
-  transition: transform .14s ease-out, opacity .14s, filter .14s;
+
+/* 图 + 图例：图例排成 DOM，不画在画布上。中文名字在窄栏里会挤成两行，
+   而"截断、收尾巴成 +N 项、点掉某一项"这三件事，排成 DOM 之后全是 CSS 的事 */
+.mgis-chart-box { display: flex; align-items: stretch; gap: 6px; }
+.mgis-chart-plot { position: relative; flex: 1 1 auto; min-width: 0; height: 100%; }
+.mgis-chart-plot > canvas { display: block; }
+
+.mgis-chart-legend {
+  margin: 0; padding: 0; list-style: none; flex: 0 0 auto;
+  display: flex; flex-direction: column; overflow: hidden;
 }
-.mgis-chart-bar:hover {
-  opacity: 1; filter: brightness(1.12);
-  transform: scaleX(1.12) scaleY(1.03);
+/* 一行 13px：组件按这个行距算"能放几行、尾巴合成 +N 项"，改这里要一起改 */
+.mgis-chart-legend li {
+  display: flex; align-items: center; gap: 5px;
+  height: 13px; line-height: 13px; font-size: 10.5px;
+  color: #eef5ff; cursor: pointer; white-space: nowrap;
+  /* 底图是亮的/花的，白字得带一圈暗影才读得出；不加暗影就会被"黄河"两个字吃掉 */
+  text-shadow: 0 1px 4px rgba(4, 10, 20, .85);
+  transition: opacity .12s;
 }
-.mgis-chart-line { fill: none; stroke-width: 1.8; stroke-linejoin: round; }
-.mgis-chart-dot {
-  transform-box: fill-box; transform-origin: 50% 50%;
-  transition: transform .13s ease-out, filter .13s;
-  cursor: pointer;
+.mgis-chart-legend li i {
+  flex: 0 0 auto; width: 7px; height: 7px; border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .14);
 }
-.mgis-chart-dot:hover { transform: scale(1.9); filter: brightness(1.2); }
-/* 饼块：**不描边**。以前给整块 path 描边，块之间的缝是有了，但外弧也被描了一圈，
-   整张饼就套着一个环形的黑框——这才是真正丑的东西。现在块与块靠颜色本身分开，
-   只有指到的那一块才描一道白边（那是"选中"的意思，不是"边框"）。 */
-.mgis-chart-slice {
-  stroke: none;
-  transition: transform .16s cubic-bezier(.4, 0, .2, 1), filter .16s;
+.mgis-chart-legend li b {
+  font-weight: 400; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis;
 }
-.mgis-chart-slice:hover {
-  transform: translate(var(--mgis-dx, 0), var(--mgis-dy, 0));
-  filter: brightness(1.12) saturate(1.05);
-  stroke: rgba(255, 255, 255, .55); stroke-width: 1.4; stroke-linejoin: round;
+.mgis-chart-legend li:hover { opacity: 1; }
+/* 点掉的项：整行压暗、色块变灰——"这一块在图上没了"，而不是"这一块是灰的" */
+.mgis-chart-legend li.is-off { opacity: .34; }
+.mgis-chart-legend li.is-off i { background: #64748b !important; }
+.mgis-chart-legend li.is-more {
+  cursor: default; font-size: 10px; color: var(--mgis-text-faint);
 }
-/* 块上的百分比：压在彩色上，得描一圈暗边才立得住 */
-.mgis-chart-pct {
-  fill: #fff; stroke: rgba(6, 14, 24, .5); stroke-width: 2.2; paint-order: stroke;
-  font-variant-numeric: tabular-nums;
-}
-/* 环心合计：数比字大一号，一眼读到总数 */
-.mgis-chart-total {
-  fill: #f2f7ff; font-weight: 650; font-variant-numeric: tabular-nums;
-  stroke: rgba(6, 14, 24, .45); stroke-width: 2.4; paint-order: stroke;
-}
-.mgis-chart-total-cap { fill: rgba(226, 238, 252, .72); letter-spacing: .1em; }
 
 /* 「可视化」页：左边一条配置、右边实时预览。改一个控件就重算，预览跟着走。
    字段是"标签在上、控件在下"的两列——一行一个标签再往右拉控件，
@@ -1888,17 +1882,8 @@ body {
   /* 图区不垫任何东西：托在下面的是栏，不是这张卡 */
   padding: 2px 4px 4px; background: none;
 }
-/* 底图是亮的，浅色字得带一圈暗描边才读得出：paint-order 让描边画在字下面 */
-.mgis-showcase .mgis-chart-label,
-.mgis-chart-dock .mgis-chart-label {
-  fill: #eef5ff; stroke: rgba(6, 14, 24, .55); stroke-width: 2.2; paint-order: stroke;
-}
-.mgis-showcase .mgis-chart-tick,
-.mgis-chart-dock .mgis-chart-tick {
-  fill: #dce8f7; stroke: rgba(6, 14, 24, .5); stroke-width: 2; paint-order: stroke;
-}
-.mgis-showcase .mgis-chart-grid,
-.mgis-chart-dock .mgis-chart-grid { stroke: rgba(150, 190, 235, .26); }
+/* 卡片里的字色（亮底浅字、带暗描边）不在这里写：画布上的字是 canvas 画的，
+   CSS 管不到。那一套颜色在 ChartView 里按"是否压在影像上"读出来喂给渲染器。 */
 
 /* 卡上的两个小按钮：平时淡着，指上去才亮，别抢图的注意力 */
 .mgis-showcase-tools {
