@@ -50,13 +50,13 @@ def test_shell_tabs_and_dock(page, page_errors):
     assert page.locator(".mgis-row--dir .mgis-row-icon svg").count() >= 1
     assert page.locator(".mgis-row--file .mgis-row-icon svg").count() >= 1
 
-    # 地图底边三个算子，点开是带表单的面板（镶嵌先开：列可勾的源）
+    # 地图底边三个算子，点开是带校验的表单面板（第一个是转 COG）
     assert page.locator(".mgis-dock-bar .mgis-dock-btn").count() == 3
     page.locator(".mgis-dock-btn").first.click()
-    page.wait_for_timeout(200)
-    assert page.locator(".mgis-dock-panel .mgis-dock-body").count() == 1
-    assert page.locator(".mgis-dock-panel .mgis-dock-opt").count() >= 1
-    assert ".mosjson" in page.locator(".mgis-dock-panel").inner_text(), "面板要写出参类型"
+    page.wait_for_timeout(700)
+    assert page.locator(".mgis-dock-panel .mgis-tool-form").count() == 1
+    assert page.locator(".mgis-dock-panel .mgis-tool-field").count() >= 5
+    assert "→ 栅格" in page.locator(".mgis-dock-panel").inner_text(), "面板要写出参类型"
     page.locator(".mgis-dock-panel .mgis-icon-btn").click()
     page.wait_for_timeout(200)
     assert page.locator(".mgis-dock-panel").count() == 0

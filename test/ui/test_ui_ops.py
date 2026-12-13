@@ -1,10 +1,15 @@
-"""算子的剧本：转 COG -> 镶嵌 -> 入图 -> 表达式 -> 发布。
+"""工具面板的剧本：校验 -> 转 COG -> 发布 -> 镶嵌入图 -> 表达式出图 -> 发布。
 
-为什么是一条而不是三条：后面两步都吃前面一步的产物（镶嵌要 COG、入图要镶嵌服务），
-拆开就得各自造一遍数据，还没测到"产物真的能用"。可见性同理——转完 COG 该在目录里
-看到新文件、镶嵌完该在地图上看到那块、表达式出图该有真实像素，顺手一起断言。
+为什么是一条：后一步吃前一步的产物（镶嵌要 COG、入图要镶嵌服务、表达式发布要
+一份真栅格）。拆开就得各自造数据，还测不到"产物真能用"。
 
-数据是现造的（两块 COG + 一块普通 tif，各 30KB 级），不往 test_data 里塞产物。
+校验也在这一条里顺路断言——"填错了立刻红字、按钮变灰"本来就是点面板时看到的
+东西，不该为了它另开一个浏览器。三个工具各给一次"故意填错再改回来"：
+  · 转 COG：输出名撞上已有文件 -> 红字 + 按钮禁用
+  · 镶嵌：清单里混进非 COG -> 红字 + 按钮禁用，移出去恢复
+  · 表达式：单波段之外的越界引用 -> 红字（用 3 波段影像写 b4）
+
+数据现造（两块 3 波段 COG + 一块普通 tif，各几十 KB），不往 test_data 里塞产物。
 """
 from __future__ import annotations
 
@@ -12,84 +17,146 @@ import shutil
 import tempfile
 from pathlib import Path
 
+import numpy as np
 import pytest
 import rasterio
-from rasterio.windows import Window
+from rasterio.transform import from_origin
 
 from minigis.catalog.cog import convert
 
-from ui_api import COG, Api
+from ui_api import Api
+
+
+def _write(path: Path, bands: int, left: float, base: int) -> None:
+    """一块 256×256 的 uint8 影像：波段之间差 17，方便看出"读的是哪个波段"。"""
+    profile = {
+        "driver": "GTiff", "width": 256, "height": 256, "count": bands,
+        "dtype": "uint8", "crs": "EPSG:32650",
+        "transform": from_origin(left, 3_500_000, 10, 10),
+        "tiled": True, "blockxsize": 256, "blockysize": 256,
+    }
+    if bands > 1:
+        profile["interleave"] = "pixel"
+    data = np.stack([np.full((256, 256), base + index * 17, dtype="uint8")
+                     for index in range(bands)])
+    with rasterio.open(path, "w", **profile) as dst:
+        dst.write(data)
+
+
+def _tile_of(path: Path, zoom: int = 12) -> dict[str, int]:
+    """这份数据中心点落在 WebMercator 的哪一张瓦片上。"""
+    import morecantile
+    from rasterio.crs import CRS
+    from rasterio.warp import transform_bounds
+
+    with rasterio.open(path) as src:
+        west, south, east, north = transform_bounds(src.crs, CRS.from_epsg(4326), *src.bounds)
+    tile = morecantile.tms.get("WebMercatorQuad").tile(
+        (west + east) / 2, (south + north) / 2, zoom)
+    return {"z": tile.z, "x": tile.x, "y": tile.y}
 
 
 @pytest.fixture(scope="module")
 def ops_dir() -> Path:
-    """两块 COG（拼镶嵌用）+ 一块普通 tif（转 COG 用），同一目录。"""
-    root = Path(tempfile.mkdtemp(prefix="mgis-e2e-ops-"))
+    """两块相邻的 3 波段 COG（拼镶嵌）+ 一块普通 tif（转 COG 用），同一目录。"""
+    root = Path(tempfile.mkdtemp(prefix="mgis-e2e-tools-"))
     try:
-        with rasterio.open(COG) as src:
-            height, width = src.shape
-            profile = src.profile.copy()
-            for index, left in enumerate((0, width // 2)):
-                window = Window(left, 0, width // 2, height)
-                target = root / f"part{index}.tif"
-                profile.update(width=window.width, height=window.height)
-                with rasterio.open(target, "w", **profile) as dst:
-                    dst.write(src.read(window=window))
-                convert(target, mode="cog")
-            with rasterio.open(root / "plain.tif", "w", **profile) as dst:
-                dst.write(src.read(window=Window(0, 0, width // 2, height)))
+        _write(root / "part0.tif", 3, 500_000, 10)
+        _write(root / "part1.tif", 3, 502_560, 70)
+        _write(root / "plain.tif", 3, 505_120, 130)
+        convert(root / "part0.tif", mode="cog")
+        convert(root / "part1.tif", mode="cog")
         yield root
     finally:
         shutil.rmtree(root, ignore_errors=True)
 
 
 @pytest.mark.e2e
-def test_ops_chain(page, api: Api, ops_dir: Path, page_errors: list[str]) -> None:
+def test_tools_chain(page, api: Api, ops_dir: Path, page_errors: list[str]) -> None:
     api.mount(ops_dir)
     page.reload(wait_until="networkidle")
     page.wait_for_selector(".mgis-tree .mgis-row--file")
     try:
-        # ---- 1 转 COG：产物落在源旁边，目录树里要能看见
-        page.get_by_role("button", name="转 COG").first.click()
-        page.locator(".mgis-dock-input").first.select_option(label="plain.tif")
+        # ---- 1 转 COG：先校验（撞车 -> 红字、按钮灰），再真跑
+        page.locator(".mgis-dock-btn", has_text="转 COG").click()
+        page.get_by_label("源栅格").fill(str(ops_dir / "plain.tif"))
+        page.wait_for_timeout(900)
+        assert page.locator(".mgis-tool-line.is-error").count() == 0
+
+        page.get_by_label("文件名").fill("plain.tif")
+        page.wait_for_selector(".mgis-tool-line.is-error", timeout=15_000)
+        assert page.get_by_role("button", name="转成 COG").is_disabled(), "撞车就不该能点"
+        page.get_by_label("文件名").fill("")
+        page.wait_for_selector(".mgis-tool-line.is-error", state="detached", timeout=15_000)
+
         page.get_by_role("button", name="转成 COG").click()
-        page.wait_for_selector(".mgis-dock-result", timeout=90_000)
-        assert "plain_cog.tif" in page.locator(".mgis-dock-result").inner_text()
+        page.wait_for_selector(".mgis-tool-result", timeout=120_000)
+        done = page.locator(".mgis-tool-result").inner_text()
+        assert "plain_cog.tif" in done and "已生成" in done
+
+        # 产物落到源旁边：目录树里要能看见（发布前先刷新过目录）
         page.wait_for_selector(".mgis-tree .mgis-row--file:has-text('plain_cog.tif')",
                                timeout=30_000)
 
-        # ---- 2 镶嵌：两块 COG -> .mosjson + 一个 mosaic 服务，并且能入图
-        page.get_by_role("button", name="镶嵌").first.click()
+        # 发布服务不要求文件夹连接：这里只给路径
+        page.get_by_role("button", name="发布为服务").click()
+        page.wait_for_selector(".mgis-tool-result:has-text('已发布')", timeout=30_000)
+        assert api.service_named("plain_cog.tif") is not None
+
+        # ---- 2 镶嵌：清单就是参数；混进非 COG 当场红，移出去恢复
+        page.locator(".mgis-dock-btn", has_text="镶嵌").click()
+        picker = page.get_by_label("候选源")
         for name in ("part0_cog.tif", "part1_cog.tif"):
-            page.locator(".mgis-dock-opt", has_text=name).first.locator("input").check()
+            picker.fill(str(ops_dir / name))
+            page.get_by_role("button", name="加入", exact=True).click()
+        page.wait_for_timeout(900)
+        assert page.locator(".mgis-tool-item").count() == 2
+
+        picker.fill(str(ops_dir / "plain.tif"))          # 还不是 COG
+        page.get_by_role("button", name="加入", exact=True).click()
+        page.wait_for_selector(".mgis-tool-line.is-error", timeout=15_000)
+        assert "还不是 COG" in page.locator(".mgis-tool-line.is-error").first.inner_text()
+        assert page.get_by_role("button", name="拼成虚拟栅格（3）").is_disabled()
+        page.get_by_role("button", name="移出 plain.tif").click()
+        page.wait_for_selector(".mgis-tool-line.is-error", state="detached", timeout=15_000)
+
         page.get_by_role("button", name="拼成虚拟栅格（2）").click()
-        page.wait_for_selector(".mgis-dock-result", timeout=90_000)
-        result = page.locator(".mgis-dock-result").inner_text()
-        assert ops_dir.name in result and "索引" in result
+        page.wait_for_selector(".mgis-tool-result", timeout=120_000)
+        result = page.locator(".mgis-tool-result").inner_text()
+        assert "2 块" in result and "索引" in result
 
         page.get_by_role("button", name="加入地图").click()
         page.wait_for_selector(f".mgis-layer-row:has-text('{ops_dir.name}')", timeout=30_000)
         mosaic = api.service_named(ops_dir.name)
         assert mosaic is not None and mosaic["kind"] == "mosaic"
-        status, kind = api.tile_status(mosaic["id"], z=12, x=3342, y=1617)
+        # 瓦片坐标按数据自己的位置算：假数据在 UTM 50N 的中央经线上，
+        # 写死 test_data 那组（113.8E）只会取到一片没有数据的瓦片
+        status, kind = api.tile_status(mosaic["id"], **_tile_of(ops_dir / "part1_cog.tif"))
         assert status == 200 and kind == "image/png"
 
-        # ---- 3 表达式：试算出真图 -> 发布成服务（同一个 context 接着点）
-        page.get_by_role("button", name="表达式").first.click()
-        page.locator(".mgis-dock-input.is-mono").fill("b1*2")
+        # ---- 3 表达式：越界先红、除零给黄，再试算出真图并发布
+        page.locator(".mgis-dock-btn", has_text="表达式").click()
+        page.get_by_label("表达式数据").fill(str(ops_dir / "part0_cog.tif"))
+        formula = page.locator(".mgis-tool-input.is-mono")
+        formula.fill("(b4-b3)/(b4+b3)")
+        page.wait_for_selector(".mgis-tool-line.is-error", timeout=15_000)
+        assert "只有 3 个波段" in page.locator(".mgis-tool-line.is-error").first.inner_text()
+        assert page.get_by_role("button", name="试算").is_disabled()
+
+        formula.fill("(b2-b1)/(b2+b1)")
+        page.wait_for_selector(".mgis-tool-line.is-warning", timeout=15_000)
+        assert "分母为 0" in page.locator(".mgis-tool-line.is-warning").first.inner_text()
+
         page.get_by_role("button", name="试算").click()
-        page.wait_for_selector(".mgis-dock-shot", timeout=90_000)
-        shot = page.locator(".mgis-dock-shot")
-        shot.wait_for(state="visible")
+        page.wait_for_selector(".mgis-tool-shot", timeout=120_000)
         page.wait_for_function(
-            "() => document.querySelector('.mgis-dock-shot')?.naturalWidth > 0", timeout=30_000)
-        assert "p2/p98" in page.locator(".mgis-dock-meta").inner_text()
+            "() => document.querySelector('.mgis-tool-shot')?.naturalWidth > 0", timeout=30_000)
+        assert "p2/p98" in page.locator(".mgis-tool-result").inner_text()
 
         page.get_by_role("button", name="发布为服务").click()
         page.wait_for_selector(".mgis-layer-row:has-text('表达式')", timeout=30_000)
-        # 服务名带"表达式"前缀，但不认死拼法：按公式反查，发布这一环才算验到
         published = next((item for item in api.services()
-                          if (item.get("render") or {}).get("expression") == "b1*2"), None)
+                          if (item.get("render") or {}).get("expression") == "(b2-b1)/(b2+b1)"), None)
         assert published is not None, "发布后服务清单里要有这条公式"
         assert "表达式" in published["name"]
 
