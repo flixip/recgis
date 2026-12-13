@@ -448,10 +448,9 @@ export function App() {
              style={{
                // 展示区的宽度和"被推开的距离"是同一个数，写在变量里免得两处对不上。
                // 栏一开，四角的东西往里让——这就是"侧栏把控件推出来"的那一步
-               // 三栏按 26:48:26 分：两侧再收一点，地图是主角。
-              // 上下限是给极端窗口兜底的——很窄的窗口里 26vw 会窄到放不下类目名，
-              // 很宽的屏上又不必一直跟着长大（460 之后再加宽也只是给地图添空白）
-              ['--mgis-showcase-w' as string]: 'clamp(210px, 26vw, 460px)',
+               // 三栏按 26:48:26 分：比例固定，宽屏上就跟着一起长，不再压 460 上限。
+              // 只留一个下限给很窄的窗口兜底——26vw 在那时候窄到放不下类目名。
+              ['--mgis-showcase-w' as string]: 'max(210px, 26vw)',
                ['--mgis-tray-l' as string]: leftOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
                ['--mgis-tray-r' as string]: rightOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
              }}>
