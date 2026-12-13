@@ -265,6 +265,7 @@ export function App() {
       await ws.attach(service.id, {
         by: suggestion.by, measure: suggestion.measure, agg: suggestion.agg,
         series_by: null, kind: suggestion.kind, limit: suggestion.limit, title: '',
+        aspect: 4 / 3,
       }, 'left')
       setLeftOpen(true)
       notify({ kind: 'ok', text: `已发布并放到左侧展示区：${service.name}` })

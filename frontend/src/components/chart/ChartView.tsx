@@ -45,11 +45,11 @@ function useWidth() {
   return { ref, width }
 }
 
-/** 窄栏（176 的展示区）给接近方形的高，否则一两行柱子被压成一条缝；
- *  宽的地方按 16:9 偏矮一点走，封顶 240——预览在配置面板里，太高就得滚屏才看得到下面 */
-function heightFor(width: number): number {
-  if (width < 240) return Math.max(148, Math.round(width * 0.94))
-  return Math.min(240, Math.round(width * 0.46))
+/** 高度由"容器宽 ÷ 宽高比"算出来：宽度是展示区给的，作者只能定多高。
+ *  上下夹一道——太扁柱子和类目名会叠在一起，太竖一张图吃掉半屏。 */
+function heightFor(width: number, aspect: number): number {
+  const ratio = Number.isFinite(aspect) && aspect > 0 ? aspect : 4 / 3
+  return Math.max(110, Math.min(360, Math.round(width / ratio)))
 }
 
 /** 顶部留一点余量：柱子顶到框线会显得很挤 */
@@ -99,20 +99,32 @@ function Cartesian({ data, w, h }: BodyProps) {
   if (data.kind === 'line') {
     const step = count > 1 ? innerW / (count - 1) : 0
     const points = data.series.map((item, index) => {
-      const path = item.values.map((value, at) => {
-        const x = PAD.left + step * at
-        const y = base - (innerH * value) / top
-        return `${at === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`
-      }).join(' ')
-      return { path, color: COLORS[index % COLORS.length], name: item.name }
+      const coords = item.values.map((value, at) => ({
+        x: PAD.left + step * at,
+        y: base - (innerH * value) / top,
+        value,
+      }))
+      const path = coords
+        .map((one, at) => `${at === 0 ? 'M' : 'L'}${one.x.toFixed(1)},${one.y.toFixed(1)}`)
+        .join(' ')
+      return { path, coords, color: COLORS[index % COLORS.length], name: item.name }
     })
     const every = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(innerW / LABEL_ROOM))))
     return (
       <>
         {grid}
         {points.map((line) => (
-          <path key={line.name} className="mgis-chart-line" d={line.path}
-                style={{ stroke: line.color }} />
+          <g key={line.name}>
+            <path className="mgis-chart-line" d={line.path} style={{ stroke: line.color }} />
+            {/* 折线要有"点"：只有一条线的时候，读者说不清某个城市到底落在哪儿，
+                也悬停不到。点单独成组，指上去会亮起来 */}
+            {line.coords.map((one, at) => (
+              <circle key={at} className="mgis-chart-dot" cx={one.x} cy={one.y} r={2.6}
+                      style={{ fill: line.color }}>
+                <title>{`${data.categories[at]}：${one.value}`}</title>
+              </circle>
+            ))}
+          </g>
         ))}
         {data.categories.map((name, at) => (at % every === 0 ? (
           <text key={name} className="mgis-chart-label" x={PAD.left + step * at}
@@ -257,11 +269,23 @@ function Pie({ data, w, h }: BodyProps) {
   )
 }
 
-export function ChartView({ data, className }: { data: ChartDataDto; className?: string }) {
+export function ChartView({ data, aspect, maxHeight, className }: {
+  data: ChartDataDto
+  /** 宽 / 高。不传就按 4:3——和卡片里同一个默认，预览和上墙看到的是同一张 */
+  aspect?: number
+  /** 配置面板里给图封个顶：比例不能改（改了就"所见非所得"），超了就把整张图
+   *  按比例缩小、居中放——宁可两边留白，也要让人一眼看到完整的一张 */
+  maxHeight?: number
+  className?: string
+}) {
   const { ref, width } = useWidth()
   // 首帧还没量到就是 0：先按 320 画，量到之后重画一版清楚的
-  const w = width > 0 ? width : 320
-  const h = heightFor(w)
+  const full = width > 0 ? width : 320
+  const ratio = aspect ?? 4 / 3
+  const tall = heightFor(full, ratio)
+  const capped = maxHeight && tall > maxHeight
+  const w = capped ? Math.round(maxHeight * ratio) : full
+  const h = capped ? maxHeight : tall
 
   const body = data.kind === 'pie'
     ? <Pie data={data} w={w} h={h} />
@@ -270,7 +294,7 @@ export function ChartView({ data, className }: { data: ChartDataDto; className?:
       : <Cartesian data={data} w={w} h={h} />
 
   return (
-    <div ref={ref} className="mgis-chart-wrap">
+    <div ref={ref} className={capped ? 'mgis-chart-wrap is-capped' : 'mgis-chart-wrap'}>
       <svg className={`mgis-chart ${className ?? ''}`} viewBox={`0 0 ${w} ${h}`}
            width={w} height={h} role="img" aria-label={`${data.by} 的图`}>
         {body}

@@ -137,3 +137,16 @@ def test_parse_spec_clamps_limit_and_keeps_title():
     made = chart.parse_spec({"by": "城市", "measure": "销量", "limit": 999, "title": "各市销量"})
     assert made.limit == chart.MAX_LIMIT
     assert made.title == "各市销量"
+
+
+def test_parse_spec_takes_aspect_and_clamps_it():
+    """宽高比是"装饰"字段：给错类型退回默认，越界夹住——但不能因为它把图读不出来。"""
+    assert chart.parse_spec({"by": "城市", "measure": "销量"}).aspect == pytest.approx(chart.DEFAULT_ASPECT, abs=1e-3)
+    assert chart.parse_spec({"by": "城市", "measure": "销量", "aspect": 16 / 9}).aspect == pytest.approx(16 / 9, abs=1e-3)
+    # 写错类型 / 写成 0 / 写成 50 都不该让整张图报错
+    assert chart.parse_spec({"by": "城市", "measure": "销量", "aspect": "扁"}).aspect == pytest.approx(chart.DEFAULT_ASPECT, abs=1e-3)
+    assert chart.parse_spec({"by": "城市", "measure": "销量", "aspect": 0}).aspect == pytest.approx(chart.DEFAULT_ASPECT, abs=1e-3)
+    assert chart.parse_spec({"by": "城市", "measure": "销量", "aspect": 50}).aspect == chart.MAX_ASPECT
+    assert chart.parse_spec({"by": "城市", "measure": "销量", "aspect": 0.01}).aspect == chart.MIN_ASPECT
+    # 存进文档再读出来，这个数要跟着走
+    assert chart.parse_spec({"by": "城市", "measure": "销量", "aspect": 1}).to_dict()["aspect"] == 1.0

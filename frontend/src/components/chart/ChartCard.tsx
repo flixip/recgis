@@ -11,9 +11,11 @@ interface Props {
   data: (ChartDataDto & { error?: undefined }) | { error: string } | null
   /** 分享页不显示"多少行参与"这类编辑期信息，只要一句来源 */
   note?: string
+  /** 宽 / 高。宽度归容器，高度由它换出来——预览和上墙用的是同一个数 */
+  aspect?: number
 }
 
-export function ChartCard({ title, data, note }: Props) {
+export function ChartCard({ title, data, note, aspect }: Props) {
   const failed = data && 'error' in data && typeof data.error === 'string'
   return (
     <section className="mgis-chart-card">
@@ -24,7 +26,7 @@ export function ChartCard({ title, data, note }: Props) {
         {failed ? (
           <div className="mgis-chart-error">{data.error}</div>
         ) : data ? (
-          <ChartView data={data as ChartDataDto} />
+          <ChartView data={data as ChartDataDto} aspect={aspect} />
         ) : (
           <div className="mgis-muted">没有数据</div>
         )}

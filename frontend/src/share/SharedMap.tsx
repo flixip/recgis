@@ -121,7 +121,7 @@ export function SharedMap({ token }: { token: string }) {
   const chartCard = (chart: ShareChartDto) => (
     <ChartCard key={chart.id}
                title={chart.spec.title || chart.name || chart.spec.by}
-               data={chart.data} />
+               data={chart.data} aspect={chart.spec.aspect} />
   )
 
   return (

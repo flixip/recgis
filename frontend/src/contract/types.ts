@@ -288,6 +288,8 @@ export interface ChartSpecDto {
   kind: ChartKindDto
   limit: number
   title: string
+  /** 宽 / 高。宽度由展示区决定，所以作者能定的只有"多高"；渲染时按容器宽度换算 */
+  aspect: number
 }
 
 /** 文档里的一块图：引用一个表服务 + 一份画法 + 摆在哪 */

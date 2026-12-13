@@ -29,6 +29,23 @@ const SLOT_LABEL: Record<ChartSlotDto, string> = {
 const SLOTS: ChartSlotDto[] = ['left', 'right', 'dock']
 const LIMITS = [6, 12, 24, 60]
 
+/** 宽高比。宽度是展示区给的，所以能控制的只有"多高"——这就是同一件事的两种说法。
+ *  默认 4:3：16:9 放进 200 宽的栏只有 110 高，柱子和类目名会挤到一起。 */
+const ASPECTS: { label: string; value: number }[] = [
+  { label: '16:9 扁平', value: 16 / 9 },
+  { label: '3:2', value: 3 / 2 },
+  { label: '4:3', value: 4 / 3 },
+  { label: '1:1 方形', value: 1 },
+  { label: '4:5 竖版', value: 4 / 5 },
+]
+const DEFAULT_ASPECT = 4 / 3
+
+/** 存进去的是精确小数，显示成"4:3"。认不出就按默认说 */
+function aspectLabel(aspect: number): string {
+  const hit = ASPECTS.find((one) => Math.abs(one.value - aspect) < 0.02)
+  return hit ? hit.label : `${aspect.toFixed(2)}:1`
+}
+
 interface Props {
   service: ServiceDto
   table: TableStateDto
@@ -64,7 +81,7 @@ export function ChartTab({ service, table, charts, onAttach, onRemove }: Props) 
         setSpec({
           by: was.by ?? table.columns[0]?.name ?? '',
           measure: was.measure, agg: was.agg, series_by: null,
-          kind: was.kind, limit: was.limit, title: '',
+          kind: was.kind, limit: was.limit, title: '', aspect: DEFAULT_ASPECT,
         })
       } catch (failure) {
         if (alive) setError((failure as Error).message)
@@ -135,7 +152,9 @@ export function ChartTab({ service, table, charts, onAttach, onRemove }: Props) 
   return (
     <>
       {suggestion?.reason && (
-        <div className="mgis-note">建议：{suggestion.reason}（随时可改，改完以这里为准）</div>
+        <div className="mgis-chart-hint" title={`建议：${suggestion.reason}（随时可改，改完以这里为准）`}>
+          建议：{suggestion.reason}
+        </div>
       )}
 
       <div className="mgis-chart-grid">
@@ -189,6 +208,16 @@ export function ChartTab({ service, table, charts, onAttach, onRemove }: Props) 
           </label>
 
           <label className="mgis-chart-field">
+            <span>宽高比</span>
+            <select className="mgis-input" value={String(spec.aspect)}
+                    onChange={(event) => set({ aspect: Number(event.target.value) })}>
+              {ASPECTS.map((one) => (
+                <option key={one.label} value={String(one.value)}>{one.label}</option>
+              ))}
+            </select>
+          </label>
+
+          <label className="mgis-chart-field is-wide">
             <span>标题</span>
             <input className="mgis-input" value={spec.title} placeholder="留空就用服务名"
                    onChange={(event) => set({ title: event.target.value })} />
@@ -198,7 +227,7 @@ export function ChartTab({ service, table, charts, onAttach, onRemove }: Props) 
         <div className="mgis-chart-preview">
           <div className="mgis-chart-preview-head">
             <span>预览</span>
-            <b>{KIND_LABEL[spec.kind]}</b>
+            <b>{KIND_LABEL[spec.kind]} · {aspectLabel(spec.aspect)}</b>
           </div>
           {error ? (
             <div className="mgis-chart-error">{error}</div>
@@ -206,7 +235,7 @@ export function ChartTab({ service, table, charts, onAttach, onRemove }: Props) 
             <div className="mgis-muted">算着呢…</div>
           ) : data ? (
             <>
-              <ChartView data={data} />
+              <ChartView data={data} aspect={spec.aspect} maxHeight={176} />
               <div className="mgis-chart-caption">
                 {data.rows} 行参与 · {data.truncated
                   ? `共 ${data.groups} 组，显示前 ${data.categories.length} 组`
@@ -248,10 +277,8 @@ export function ChartTab({ service, table, charts, onAttach, onRemove }: Props) 
         </div>
       )}
 
-      <div className="mgis-note">
-        图不是图层：它挂在展示区或地图边上，不影响图层的叠放与范围。
-        它也不需要先有底图——一张只有图的文档是合法的。分享出去时数据由服务端算好，
-        观看者不碰表——看到的就是这里预览的这张。
+      <div className="mgis-chart-hint">
+        图不是图层：挂在展示区，不占地图宽度，也不需要先有底图。这儿定的只有高矮。
       </div>
     </>
   )

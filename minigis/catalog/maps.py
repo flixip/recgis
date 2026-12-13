@@ -118,6 +118,9 @@ def parse_charts(raw: Any) -> tuple[Chart, ...]:
             spec = item.get("spec")
             if not isinstance(spec, dict) or not str(spec.get("by") or "").strip():
                 raise MapError("每张图都要有 spec.by（按哪一列分组）")
+            # 老文档里的 spec 没有 aspect：补一个默认，别让前端每处都判空。
+            # 具体夹紧在 chart.parse_spec 里，这里只保证字段在场。
+            spec = {**spec, "aspect": spec.get("aspect", 4 / 3)}
             slot = str(item.get("slot") or DEFAULT_SLOT).strip()
             made = Chart(id=str(item.get("id") or uuid.uuid4().hex[:8]),
                          service=service, spec=dict(spec),

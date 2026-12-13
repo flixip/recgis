@@ -39,6 +39,13 @@ MIN_LIMIT = 2
 LOW_CARDINALITY = 24
 MAX_TITLE = 60
 
+# 宽高比的可设范围：太扁（> 3，柱子成一排线）和太竖（< .5，像条幅）都不好看，
+# 夹在中间这一段足够表达"高矮"。默认 4:3——16:9 放进 200 宽的展示区只有 110 高，
+# 柱子和类目名挤在一起。
+DEFAULT_ASPECT = 4 / 3
+MIN_ASPECT = 0.5
+MAX_ASPECT = 3.0
+
 
 class ChartError(ValueError):
     """图画不出来：列不在、聚合不认、count 之外没给度量。HTTP 层翻 422。"""
@@ -85,9 +92,20 @@ def parse_spec(raw: Any) -> ChartSpec:
         raise ChartError("limit 要是整数") from exc
     limit = max(MIN_LIMIT, min(limit, MAX_LIMIT))
 
+    # aspect 是"宽 / 高"。给错类型就退回默认，不因为一个装饰性字段把整张图读不出来；
+    # 但越界要夹住——宽高比写错会把图压成一条线，那比默认更难看。
+    try:
+        aspect = float(raw.get("aspect") or DEFAULT_ASPECT)
+    except (TypeError, ValueError):
+        aspect = DEFAULT_ASPECT
+    if not math.isfinite(aspect) or aspect <= 0:
+        aspect = DEFAULT_ASPECT
+    aspect = round(max(MIN_ASPECT, min(aspect, MAX_ASPECT)), 4)
+
     return ChartSpec(by=by, measure=measure, agg=agg, series_by=series_by,
                      kind=kind, limit=limit,
-                     title=str(raw.get("title") or "").strip()[:MAX_TITLE])
+                     title=str(raw.get("title") or "").strip()[:MAX_TITLE],
+                     aspect=aspect)
 
 
 def check_columns(spec: ChartSpec, state: TableState) -> None:

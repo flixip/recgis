@@ -620,6 +620,10 @@ class ChartSpec:
 
     字段叫 series_by 而不是 series，是为了给 ChartData.series（数据本身）让路：
     "按哪列分系列"和"系列数据"是两件事，同名会写出读不懂的 spec。
+
+    aspect 是**宽高比**（宽 / 高），不是像素：展示区的宽度由栏定，作者能决定的
+    只有"多高"。所以这里存一个比例，渲染时按容器真实宽度换算出高度——
+    换屏幕、换栏宽，图都不会被拉扯成另一张脸。
     '''
     by: str
     measure: str | None = None
@@ -628,11 +632,12 @@ class ChartSpec:
     kind: ChartKind = "bar"
     limit: int = 12
     title: str = ""
+    aspect: float = 4 / 3
 
     def to_dict(self) -> dict:
         return {"by": self.by, "measure": self.measure, "agg": self.agg,
                 "series_by": self.series_by, "kind": self.kind,
-                "limit": self.limit, "title": self.title}
+                "limit": self.limit, "title": self.title, "aspect": self.aspect}
 
 
 @dataclass(frozen=True, slots=True)

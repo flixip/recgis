@@ -1631,14 +1631,38 @@ body {
    一缩放字就糊。用属性当画布，屏幕上 1 个单位就是 1 个 px，字锐利。
    刻度用 weak 不用 faint：玻璃底上山川纹理透上来，faint 直接被吃掉。 */
 .mgis-chart-wrap { width: 100%; }
+/* 封顶后的图比容器窄：居中放，不硬拉满 */
+.mgis-chart-wrap.is-capped { display: flex; justify-content: center; }
 .mgis-chart { display: block; max-width: 100%; }
 .mgis-chart-grid { stroke: var(--mgis-line-soft); stroke-width: 1; shape-rendering: crispEdges; }
 .mgis-chart-tick { fill: var(--mgis-text-weak); font-size: 10px; }
 .mgis-chart-label { fill: var(--mgis-text-mid); font-size: 10.5px; }
-.mgis-chart-bar { opacity: .92; }
-.mgis-chart-bar:hover { opacity: 1; }
+/* 图形元素都带一点"活气"：指上去轻轻抬一下、亮一点，让人知道这一根/这一块
+   是有身份的，不是一个装饰。transform-box: fill-box 让缩放按元素自己的框算，
+   不从画布原点算——不然柱子会整排飞走。 */
+.mgis-chart-bar {
+  opacity: .92;
+  transform-box: fill-box; transform-origin: 50% 100%;
+  transition: transform .14s ease-out, opacity .14s, filter .14s;
+}
+.mgis-chart-bar:hover {
+  opacity: 1; filter: brightness(1.12);
+  transform: scaleX(1.12) scaleY(1.03);
+}
 .mgis-chart-line { fill: none; stroke-width: 1.8; stroke-linejoin: round; }
-.mgis-chart-slice { stroke: var(--mgis-panel); stroke-width: 1; }
+.mgis-chart-dot {
+  transform-box: fill-box; transform-origin: 50% 50%;
+  transition: transform .13s ease-out, filter .13s;
+  cursor: pointer;
+}
+.mgis-chart-dot:hover { transform: scale(1.9); filter: brightness(1.2); }
+.mgis-chart-slice {
+  stroke: var(--mgis-panel); stroke-width: 1;
+  transform-box: fill-box; transform-origin: 50% 50%;
+  transition: transform .16s ease-out, filter .16s;
+}
+/* 饼块往外"涨"一点：每块按自己的框心放大，看着像被指到的那一块被顶出来 */
+.mgis-chart-slice:hover { transform: scale(1.05); filter: brightness(1.14); }
 
 /* 「可视化」页：左边一条配置、右边实时预览。改一个控件就重算，预览跟着走。
    字段是"标签在上、控件在下"的两列——一行一个标签再往右拉控件，
@@ -1651,6 +1675,7 @@ body {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9px 10px;
 }
 .mgis-chart-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mgis-chart-field.is-wide { grid-column: 1 / -1; }
 .mgis-chart-field > span {
   font-size: 11px; letter-spacing: .03em; color: var(--mgis-text-faint);
 }
@@ -1672,6 +1697,13 @@ body {
 .mgis-chart-preview-head b { font-weight: 600; color: var(--mgis-text-mid); }
 .mgis-chart-caption {
   margin-top: auto; font-size: var(--mgis-fs-xs); line-height: 1.5; color: var(--mgis-text-faint);
+}
+
+/* 建议一句话就够，压成一行：这条上面还有六个控件、下面还有预览，
+   一段两行的说明会把预览顶出面板的可见区，改一次就得滚一次 */
+.mgis-chart-hint {
+  font-size: 11px; line-height: 1.5; color: var(--mgis-text-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* 挂载那一条：目标地图 + 摆在哪 + 按钮，挤在一行，放不下就折 */
@@ -1799,16 +1831,28 @@ body {
   overflow: visible; backdrop-filter: none;
 }
 /* 标题条是这张图唯一的边界：一条深蓝向右淡出，左边一根亮线起头。
-   没有它，图压在底图上就散成一片分不出哪张是哪张 */
+   没有它，图压在底图上就散成一片分不出哪张是哪张。
+
+   淡出的那头不能真淡成 0：标题一长就会排到最淡的位置，字直接没了。所以叠一层
+   从右侧打进来的柔光——淡出侧留一道浅浅的亮带，字浮在光上，比纯透明好读，
+   也更像大屏上那种"被光照到"的边。盒子底下再压一条 1px 的冷光，交代边界。 */
 .mgis-showcase .mgis-chart-card-head,
 .mgis-chart-dock .mgis-chart-card-head {
   position: relative; padding: 5px 10px 5px 9px; border: 0;
   border-left: 2px solid rgba(95, 155, 250, .92);
-  background: linear-gradient(90deg,
-    rgba(28, 68, 118, .62) 0%, rgba(28, 68, 118, .14) 46%, rgba(28, 68, 118, 0) 78%);
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0) 46%, rgba(150, 202, 255, .18) 82%,
+      rgba(120, 176, 240, .08) 100%),
+    linear-gradient(90deg,
+      rgba(28, 68, 118, .62) 0%, rgba(28, 68, 118, .14) 46%, rgba(28, 68, 118, 0) 78%);
+  box-shadow: inset 0 -1px 0 rgba(128, 180, 244, .22);
 }
+/* 标题不许跑到最淡的那一头：右边留出小按钮的位置，文字到 46% 之后还有光托着 */
 .mgis-showcase .mgis-chart-card-head b,
-.mgis-chart-dock .mgis-chart-card-head b { color: #f0f5fc; }
+.mgis-chart-dock .mgis-chart-card-head b {
+  color: #f0f5fc; padding-right: 46px;
+  text-shadow: 0 1px 6px rgba(4, 10, 20, .75);
+}
 .mgis-showcase .mgis-chart-card-body,
 .mgis-chart-dock .mgis-chart-card-body {
   /* 图区不垫任何东西：托在下面的是栏，不是这张卡 */

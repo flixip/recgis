@@ -55,7 +55,7 @@ export function ChartOnBoard({ chart, services, onRemove, onMove }: {
 
   return (
     <div className="mgis-showcase-card">
-      <ChartCard title={chart.spec.title || serviceName} data={data} />
+      <ChartCard title={chart.spec.title || serviceName} data={data} aspect={chart.spec.aspect} />
       <div className="mgis-showcase-tools">
         {chart.slot === 'dock' ? (
           /* 浮在地图上的图也得有退路：不给它方向按钮，它就只能被删掉 */
