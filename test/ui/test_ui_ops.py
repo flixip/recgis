@@ -77,9 +77,22 @@ def test_tools_chain(page, api: Api, ops_dir: Path, page_errors: list[str]) -> N
     page.reload(wait_until="networkidle")
     page.wait_for_selector(".mgis-tree .mgis-row--file")
     try:
-        # ---- 1 转 COG：先校验（撞车 -> 红字、按钮灰），再真跑
+        # 目录里每个文件行都有自己的垃圾桶：删真源不再挤在属性浮层的底栏
+        assert page.locator("[aria-label='删除：plain.tif']").count() == 1
+
+        # ---- 1 转 COG：先从文件树里挑源（自绘选择器），再校验，再真跑
         page.locator(".mgis-dock-btn", has_text="转 COG").click()
-        page.get_by_label("源栅格").fill(str(ops_dir / "plain.tif"))
+        page.get_by_label("选择：源栅格").click()
+        pop = page.locator(".mgis-path-pop")
+        pop.wait_for(timeout=15_000)
+        assert pop.locator(".mgis-path-row", has_text="此电脑").count() == 1
+        assert pop.get_by_text("文件夹连接").count() == 1
+        pop.locator(".mgis-path-row.is-sub", has_text=ops_dir.name).click()
+        pop.locator(".mgis-path-row", has_text="plain.tif").first.click()
+        page.wait_for_timeout(300)
+        assert page.get_by_label("源栅格", exact=True).input_value().endswith("plain.tif")
+        assert pop.count() == 0, "选中一个文件就该把弹层收掉"
+
         page.wait_for_timeout(900)
         assert page.locator(".mgis-tool-line.is-error").count() == 0
 
@@ -105,7 +118,7 @@ def test_tools_chain(page, api: Api, ops_dir: Path, page_errors: list[str]) -> N
 
         # ---- 2 镶嵌：清单就是参数；混进非 COG 当场红，移出去恢复
         page.locator(".mgis-dock-btn", has_text="镶嵌").click()
-        picker = page.get_by_label("候选源")
+        picker = page.get_by_label("候选源", exact=True)
         for name in ("part0_cog.tif", "part1_cog.tif"):
             picker.fill(str(ops_dir / name))
             page.get_by_role("button", name="加入", exact=True).click()
@@ -134,30 +147,28 @@ def test_tools_chain(page, api: Api, ops_dir: Path, page_errors: list[str]) -> N
         status, kind = api.tile_status(mosaic["id"], **_tile_of(ops_dir / "part1_cog.tif"))
         assert status == 200 and kind == "image/png"
 
-        # ---- 3 表达式：越界先红、除零给黄，再试算出真图并发布
+        # ---- 3 表达式：越界先红、除零给黄，出图即发布并加入地图
         page.locator(".mgis-dock-btn", has_text="表达式").click()
-        page.get_by_label("表达式数据").fill(str(ops_dir / "part0_cog.tif"))
+        page.get_by_label("表达式数据", exact=True).fill(str(ops_dir / "part0_cog.tif"))
         formula = page.locator(".mgis-tool-input.is-mono")
         formula.fill("(b4-b3)/(b4+b3)")
         page.wait_for_selector(".mgis-tool-line.is-error", timeout=15_000)
         assert "只有 3 个波段" in page.locator(".mgis-tool-line.is-error").first.inner_text()
-        assert page.get_by_role("button", name="试算").is_disabled()
+        assert page.get_by_role("button", name="出图").is_disabled()
 
         formula.fill("(b2-b1)/(b2+b1)")
         page.wait_for_selector(".mgis-tool-line.is-warning", timeout=15_000)
         assert "分母为 0" in page.locator(".mgis-tool-line.is-warning").first.inner_text()
 
-        page.get_by_role("button", name="试算").click()
-        page.wait_for_selector(".mgis-tool-shot", timeout=120_000)
-        page.wait_for_function(
-            "() => document.querySelector('.mgis-tool-shot')?.naturalWidth > 0", timeout=30_000)
-        assert "p2/p98" in page.locator(".mgis-tool-result").inner_text()
+        page.get_by_role("button", name="出图").click()
+        page.wait_for_selector(".mgis-layer-row:has-text('表达式')", timeout=120_000)
+        result = page.locator(".mgis-tool-result").inner_text()
+        assert "p2/p98" in result and "已加入地图" in result
+        assert page.locator(".mgis-tool-shot").count() == 0, "不再先出一张试算小图"
 
-        page.get_by_role("button", name="发布为服务").click()
-        page.wait_for_selector(".mgis-layer-row:has-text('表达式')", timeout=30_000)
         published = next((item for item in api.services()
                           if (item.get("render") or {}).get("expression") == "(b2-b1)/(b2+b1)"), None)
-        assert published is not None, "发布后服务清单里要有这条公式"
+        assert published is not None, "出图后服务清单里要有这条公式"
         assert "表达式" in published["name"]
 
         assert page_errors == []
