@@ -48,7 +48,7 @@ from starlette.requests import Request
 from minigis.catalog import (
     Catalog, ServiceError, ServiceStore, UNSET, raster_brief,
 )
-from minigis import render
+from minigis import render, tools
 from minigis.core import primitives, rasterslv
 from minigis.core.rasterslv import detect
 
@@ -736,6 +736,49 @@ def api_expression(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         "preview": "/api/preview?path=" + urllib.parse.quote(path)
                    + "&render=" + urllib.parse.quote(json.dumps(config, ensure_ascii=False)),
     }
+
+
+# ------------------------------------------------------------------ 工具层
+#
+# 三个算子（转 COG / 镶嵌 / 表达式）走同一套：check 是"填一个值就问一次"的
+# 即时校验（errors 红字阻断、warnings 黄字提醒，都按字段回），run 提交成作业，
+# 前端按 id 轮询阶段与真实百分比。校验口径全在 minigis.tools，这里只翻成 HTTP。
+#
+# 老的 /api/catalog/convert、/api/mosaic、/api/expression 留着：它们是"一步到位"
+# 的快捷口（e2e 与脚本在用），工具层不替代，只是把校验与进度补齐。
+
+
+@app.get("/api/tools")
+def api_tools() -> dict[str, Any]:
+    return {"tools": tools.catalog()}
+
+
+@app.post("/api/tools/{tool_id}/check")
+def api_tool_check(tool_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    tool = tools.get(tool_id)
+    if tool is None:
+        raise HTTPException(404, f"没有这个工具：{tool_id}")
+    return tool.check(body).to_dict()
+
+
+@app.post("/api/tools/{tool_id}/run")
+def api_tool_run(tool_id: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    tool = tools.get(tool_id)
+    if tool is None:
+        raise HTTPException(404, f"没有这个工具：{tool_id}")
+    check = tool.check(body)
+    if not check.ok:
+        # 前端按钮本来就该是灰的；真发过来只说明两边对不上，把第一条原因说清楚
+        raise HTTPException(422, check.errors[0].message)
+    return {"job": tools.JOBS.submit(tool, tool.params.from_form(body))}
+
+
+@app.get("/api/tools/jobs/{job_id}")
+def api_tool_job(job_id: str) -> dict[str, Any]:
+    job = tools.JOBS.get(job_id)
+    if job is None:
+        raise HTTPException(404, "作业不存在（作业只活在内存里，服务重启就没了）")
+    return {"job": job.to_dict()}
 
 
 @app.get("/api/url")

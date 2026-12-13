@@ -23,6 +23,7 @@
 '''
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
@@ -37,6 +38,51 @@ VALID_RESAMPLING: Final[frozenset[str]] = frozenset({
     "nearest", "average", "bilinear", "cubic", "cubicspline", "lanczos", "mode", "gauss", "rms",
 })
 MODES: Final[tuple[ConversionMode, ...]] = ("auto", "external", "internal", "cog")
+
+# COG 驱动的创建参数（gdal.org/drivers/raster/cog）：这里只放面板上真给用户调的那几条。
+# 不给的就是驱动的默认值，别在代码里替它猜一遍。
+COMPRESSIONS: Final[tuple[str, ...]] = (
+    "DEFLATE", "ZSTD", "LZW", "NONE", "JPEG", "WEBP", "LERC", "LERC_DEFLATE", "LERC_ZSTD", "LZMA",
+)
+# 只有这三个压缩算法认 predictor；给了别的组合等于白写，所以拼参数时会丢掉。
+PREDICTED: Final[frozenset[str]] = frozenset({"DEFLATE", "ZSTD", "LZW"})
+PREDICTORS: Final[tuple[str, ...]] = ("NO", "YES", "STANDARD", "FLOATING_POINT")
+BIGTIFFS: Final[tuple[str, ...]] = ("IF_SAFER", "YES", "NO", "IF_NEEDED")
+# LEVEL 的下限/上限随算法走：DEFLATE 到 9（libdeflate 12），ZSTD 到 22，LZW/NONE 不收。
+LEVEL_CAP: Final[dict[str, int]] = {"DEFLATE": 12, "ZSTD": 22, "LZMA": 9,
+                                    "LERC_DEFLATE": 12, "LERC_ZSTD": 22}
+
+
+@dataclass(frozen=True)
+class CogOptions:
+    '''转 COG 的中间参数：面板上那一排下拉就是这几个字段。
+
+    概览重采样默认 AVERAGE（连续影像缩略图不糊）；分类/离散值要 NEAREST 或 MODE，
+    这一条写在校验的警告里，不替用户改默认——默认按数据形态猜会让人以为参数没生效。
+    '''
+    compress: str = "DEFLATE"
+    blocksize: int = 512
+    predictor: str = "NO"
+    level: int = 0
+    overview_resampling: str = "AVERAGE"
+    overview_count: int = 0
+    num_threads: str = "ALL_CPUS"
+    bigtiff: str = "IF_SAFER"
+
+    def creation_options(self) -> tuple[str, ...]:
+        '''翻成 `-co KEY=VALUE` 序列；不适用（如 NONE 配 predictor）的直接不写。'''
+        out = [f"COMPRESS={self.compress}", f"BLOCKSIZE={self.blocksize}"]
+        if self.predictor != "NO" and self.compress in PREDICTED:
+            out.append(f"PREDICTOR={self.predictor}")
+        if self.level:
+            out.append(f"LEVEL={self.level}")
+        out.append(f"OVERVIEW_RESAMPLING={self.overview_resampling.upper()}")
+        if self.overview_count:
+            out.append(f"OVERVIEW_COUNT={self.overview_count}")
+        if self.num_threads:
+            out.append(f"NUM_THREADS={self.num_threads}")
+        out.append(f"BIGTIFF={self.bigtiff}")
+        return tuple(out)
 
 
 def check(path) -> CogState:
@@ -71,7 +117,9 @@ def check(path) -> CogState:
 def convert(path, *, mode: ConversionMode = "auto",
             factors: tuple[int, ...] | None = None,
             resampling: str | None = None,
-            dest=None, overwrite: bool = False) -> Conversion:
+            dest=None, overwrite: bool = False,
+            options: CogOptions | None = None,
+            on_progress=None) -> Conversion:
     '''把一个栅格转成"有概览"的形态。mode 见模块开头那张表。
 
     auto 是默认：已经够用就原地不动（created=False），不够用就按"概览现在住哪"
@@ -80,6 +128,9 @@ def convert(path, *, mode: ConversionMode = "auto",
 
     external / internal 都不接受 dest（产物位置由文件本身决定）；
     cog 默认写 <stem>_cog.tif，绝不覆盖源文件。
+
+    options 只对 cog 生效（COG 驱动的创建参数）；on_progress(pct) 把 GDAL 的
+    百分比流喂出去，作业面板靠它显示真实进度，不画假的匀速条。
     '''
     if mode not in MODES:
         raise ValueError(f"未知模式 {mode!r}，可选 {'/'.join(MODES)}")
@@ -157,14 +208,19 @@ def convert(path, *, mode: ConversionMode = "auto",
     out.parent.mkdir(parents=True, exist_ok=True)
 
     upper = resampling.upper()
-    run(gdaltranslate_cmd(str(target_file), str(out), extra_args=[
-        "-of", "COG",
-        "-co", "COMPRESS=DEFLATE",
-        "-co", "BLOCKSIZE=512",
-        "-co", f"RESAMPLING={upper}",
-        "-co", f"OVERVIEW_RESAMPLING={upper}",
-        "-co", "BIGTIFF=IF_SAFER",
-    ]))
+    extra = ["-of", "COG"]
+    if options is None:
+        # 老调用（/api/catalog/convert）：没有参数面板，按分类数据最稳的一套写死
+        extra += ["-co", "COMPRESS=DEFLATE", "-co", "BLOCKSIZE=512",
+                  "-co", f"RESAMPLING={upper}", "-co", f"OVERVIEW_RESAMPLING={upper}",
+                  "-co", "BIGTIFF=IF_SAFER"]
+    else:
+        # 参数面板给的组合原样交给驱动；概览重采样是面板上那一个选择，
+        # 不再额外塞 RESAMPLING（它管的是重投影，这里没有重投影）
+        for item in options.creation_options():
+            extra += ["-co", item]
+    run(gdaltranslate_cmd(str(target_file), str(out), extra_args=extra),
+        on_progress=on_progress)
     state = check(out)
     if not (state.is_cog and state.ready):
         raise RuntimeError(f"产物不是 COG 或不达标（is_cog={state.is_cog}, ready={state.ready}, "
