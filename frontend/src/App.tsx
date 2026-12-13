@@ -364,7 +364,10 @@ export function App() {
 
   return (
     <div className="mgis-app">
-      <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)} />
+      <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)}
+              leftOpen={leftOpen} rightOpen={rightOpen}
+              onLeft={() => setLeftOpen((value) => !value)}
+              onRight={() => setRightOpen((value) => !value)} />
 
       <div className="mgis-body">
         {/* 侧栏常驻渲染、靠宽度开合：这样收起也有过渡（卸载就没得过渡了），

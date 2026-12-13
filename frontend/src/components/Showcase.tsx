@@ -100,11 +100,8 @@ export function Showcase({ side, charts, services, open, onToggle, onRemove, onM
       <header className="mgis-showcase-head">
         <b>{side === 'left' ? '左侧展示区' : '右侧展示区'}</b>
         <span className="mgis-showcase-count">{here.length}</span>
-        <span className="mgis-spacer" />
-        <button className="mgis-icon-btn" title="收起展示区" aria-label="收起展示区"
-                onClick={onToggle}>
-          <XIcon size={12} />
-        </button>
+        {/* 关掉这块的入口在顶栏（一对小开关）：栏头再放个叉，就变成
+            "收起来之后找不着地方再展开"，而且它贴着图层面板，容易被当成本层的东西 */}
       </header>
       <div className="mgis-showcase-body">
         {here.length === 0 && (

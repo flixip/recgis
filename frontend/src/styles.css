@@ -1113,6 +1113,16 @@ body {
 .mgis-icon-btn:hover { color: var(--mgis-accent); background: var(--mgis-surface-hover); }
 .mgis-icon-btn.is-danger:hover { color: var(--mgis-danger); }
 
+/* 展示区开关：一对，摆在齿轮左边。亮着=这块开着；按下去=收起来。
+   它不挂在任何一块内容上，所以栏收起来之后仍然点得到 */
+.mgis-nav-pair {
+  display: flex; gap: 2px; padding: 2px;
+  border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface-3);
+}
+.mgis-icon-btn.is-on { color: var(--mgis-accent); }
+.mgis-icon-btn.is-on:hover { background: var(--mgis-surface-hover); }
+
 .mgis-layer-op {
   display: flex; align-items: center; gap: 6px; padding: 1px 8px 6px 24px;
   font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak);
