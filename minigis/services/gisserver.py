@@ -238,12 +238,13 @@ def api_catalog() -> dict[str, Any]:
 
 
 @app.get("/api/catalog/browse")
-def api_catalog_browse(path: str | None = None) -> dict[str, Any]:
-    """选文件夹用的目录树。
+def api_catalog_browse(path: str | None = None, files: bool = False) -> dict[str, Any]:
+    """目录树。选文件夹和选文件共用这一条。
 
     没给 path 就是"此电脑"：Windows 列盘符，其它系统列 `/`。
-    给了 path 必须存在且是目录；只列子目录（选文件夹不需要看文件），
-    但会报这个目录里有多少个文件，方便判断"这是不是我要的那层"。
+    给了 path 必须存在且是目录。`files=false` 只列子目录（选文件夹），
+    `files=true` 把白名单里的栅格/矢量也列出来（选数据集）——判据仍是
+    Rule.kind_of 那一条，不在这里另立一套后缀表。
     """
     roots = [r.as_posix() for r in CATALOG.roots]
 
@@ -263,7 +264,8 @@ def api_catalog_browse(path: str | None = None) -> dict[str, Any]:
         raise HTTPException(400, f"不是目录：{target}")
 
     entries: list[dict[str, Any]] = []
-    files = 0
+    data: list[dict[str, Any]] = []
+    file_count = 0
     truncated = False
     try:
         for child in sorted(target.iterdir(), key=lambda item: item.name.lower()):
@@ -276,15 +278,21 @@ def api_catalog_browse(path: str | None = None) -> dict[str, Any]:
                 entries.append({"name": child.name, "path": child.as_posix(),
                                 "type": "dir", "mounted": child.as_posix() in roots})
             elif child.is_file():
-                files += 1
+                file_count += 1
+                kind = CATALOG.RULE.kind_of(child.name) if files else None
+                if kind is not None and len(data) < BROWSE_LIMIT:
+                    data.append({"name": child.name, "path": child.as_posix(),
+                                 "type": "file", "kind": kind,
+                                 "size": child.stat().st_size})
     except PermissionError as exc:
         raise HTTPException(403, f"没有权限读这个目录：{target}（{exc.strerror}）") from exc
 
     parent = target.parent.as_posix()
     if parent == target.as_posix():
         parent = None
-    return {"path": target.as_posix(), "parent": parent, "entries": entries,
-            "roots": roots, "files": files, "truncated": truncated}
+    return {"path": target.as_posix(), "parent": parent,
+            "entries": entries + data,
+            "roots": roots, "files": file_count, "truncated": truncated}
 
 
 @app.get("/api/catalog/view")

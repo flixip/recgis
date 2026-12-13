@@ -147,6 +147,22 @@ def test_browse_flags_mounted_root(root):
     assert root.resolve().as_posix() in listing["roots"]
 
 
+def test_browse_lists_data_files(root):
+    """files=true：白名单里的栅格/矢量也列出来（选数据集用），目录仍排在前面。"""
+    listing = client.get("/api/catalog/browse",
+                         params={"path": str(root / "cat"), "files": "true"}).json()
+    names = [e["name"] for e in listing["entries"]]
+    assert names.index("sub") < names.index("a.tif"), "目录在前、文件在后"
+    assert "notes.txt" not in names, "白名单之外的文件不列"
+
+    tif = next(e for e in listing["entries"] if e["name"] == "a.tif")
+    assert tif["type"] == "file" and tif["kind"] == "raster" and tif["size"] > 0
+
+    # 不带 files 就是老行为：只有目录，选文件夹的路径不受影响
+    plain = client.get("/api/catalog/browse", params={"path": str(root / "cat")}).json()
+    assert [e["type"] for e in plain["entries"]] == ["dir"]
+
+
 def test_browse_missing_dir_is_404(tmp_path):
     response = client.get("/api/catalog/browse", params={"path": str(tmp_path / "nope")})
     assert response.status_code == 404
