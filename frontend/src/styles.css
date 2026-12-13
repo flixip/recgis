@@ -1595,10 +1595,11 @@ body {
   border-radius: var(--mgis-radius-xs);
 }
 
-/* 图形本身：viewBox 撑满容器宽度，字小一号 */
+/* 图形本身：viewBox 撑满容器宽度，字小一号。
+   刻度用 weak 不用 faint：玻璃底上山川纹理透上来，faint 直接被吃掉。 */
 .mgis-chart { display: block; width: 100%; height: auto; }
 .mgis-chart-grid { stroke: var(--mgis-line-soft); stroke-width: 1; shape-rendering: crispEdges; }
-.mgis-chart-tick { fill: var(--mgis-text-faint); font-size: 9px; }
+.mgis-chart-tick { fill: var(--mgis-text-weak); font-size: 9px; }
 .mgis-chart-label { fill: var(--mgis-text-mid); font-size: 9.5px; }
 .mgis-chart-bar { opacity: .92; }
 .mgis-chart-bar:hover { opacity: 1; }
