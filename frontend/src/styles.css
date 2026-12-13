@@ -1660,31 +1660,37 @@ body {
 /* ---------------------------------------------------------- 展示区（showcase） */
 /* 左右两条，专门放图。和侧栏的区别：侧栏放"资源"，会把地图推窄；
    这里放"作品"，浮在地图边上，地图宽度不变。
-   栏本身不画底板——它就是一层很淡的托，框在卡片上。 */
+   栏本身要有一层底：它在不在、边界在哪，是"我展开了没展开"的唯一凭据。
+   透明的是栏里的图卡，不是这条栏。 */
 .mgis-showcase {
   position: absolute; top: 10px; bottom: 10px;
   /* 宽度跟着窗口走：大屏给足 268，浏览器窄下来自己缩，别把中间那张图挤没了 */
   width: var(--mgis-showcase-w, 268px);
   display: flex; flex-direction: column; gap: 8px;
-  z-index: 1026; pointer-events: none;
+  box-sizing: border-box; padding: 8px;
+  /* 实一点的底：不做 backdrop-filter，模糊会把底图的绿草糊成一团雾。
+     栏在不在、多宽多高，一眼就该看出来——这是"展开没展开"的唯一凭据 */
+  background: rgba(11, 19, 31, .84);
+  border: 1px solid rgba(126, 172, 232, .16);
+  border-radius: var(--mgis-radius);
+  z-index: 1026;
+  /* 栏整块接鼠标：它盖住了那块地图，再让点击穿透过去，人会觉得拖不动 */
+  pointer-events: auto;
 }
 .mgis-showcase.is-left { left: 10px; }
 .mgis-showcase.is-right { right: 10px; }
-.mgis-showcase > * { pointer-events: auto; }
 
 .mgis-showcase-head {
-  display: flex; align-items: center; gap: 6px; padding: 0 2px 4px;
+  display: flex; align-items: center; gap: 6px; padding: 0 2px 5px;
   font-size: var(--mgis-fs-xs);
-  /* 栏头就压在地图上：浅色配暗描边，亮底暗底都认得出 */
-  color: rgba(236, 245, 255, .78);
-  text-shadow: 0 1px 3px rgba(4, 10, 18, .8);
-  border-bottom: 1px dashed rgba(255, 255, 255, .16);
+  color: rgba(236, 245, 255, .72);
+  border-bottom: 1px dashed rgba(255, 255, 255, .14);
 }
 .mgis-showcase-head b {
   font-weight: 600; letter-spacing: .02em; color: rgba(255, 255, 255, .94);
 }
 .mgis-showcase-count {
-  font-variant-numeric: tabular-nums; color: rgba(236, 245, 255, .62);
+  font-variant-numeric: tabular-nums; color: rgba(236, 245, 255, .58);
 }
 .mgis-showcase-body {
   display: flex; flex-direction: column; gap: 8px;
@@ -1694,11 +1700,11 @@ body {
 
 .mgis-showcase-empty {
   padding: 10px 4px; font-size: var(--mgis-fs-xs); line-height: 1.6;
-  color: rgba(232, 242, 255, .72); text-shadow: 0 1px 3px rgba(4, 10, 18, .8);
+  color: rgba(232, 242, 255, .68);
 }
 .mgis-showcase-empty em {
   display: block; margin-top: 2px; font-style: normal;
-  color: rgba(232, 242, 255, .55);
+  color: rgba(232, 242, 255, .48);
 }
 
 /* 卡片：底板全透明。图本身谁都不挡，靠标题条分块——和工作台其它浮层不是一路 */
@@ -1721,9 +1727,8 @@ body {
 .mgis-chart-dock .mgis-chart-card-head b { color: #f0f5fc; }
 .mgis-showcase .mgis-chart-card-body,
 .mgis-chart-dock .mgis-chart-card-body {
-  padding: 2px 8px 4px;
-  /* 只把图区往下压一点点：底板仍然透，柱子和刻度才不至于糊在底图的纹理里 */
-  background: linear-gradient(180deg, rgba(5, 10, 17, 0) 0%, rgba(5, 10, 17, .18) 100%);
+  /* 图区不垫任何东西：托在下面的是栏，不是这张卡 */
+  padding: 2px 8px 4px; background: none;
 }
 /* 底图是亮的，浅色字得带一圈暗描边才读得出：paint-order 让描边画在字下面 */
 .mgis-showcase .mgis-chart-label,
@@ -1750,11 +1755,13 @@ body {
 .mgis-showcase-cube.is-left { left: 10px; top: 10px; }
 .mgis-showcase-cube.is-right { right: 10px; top: 10px; }
 
-/* dock 落点：像图例那样浮在地图角上。它和展示区不是一路——展示区没有底板（图直接
-   压在地图上），dock 是一块很薄的玻璃：有边界，才分得清"这是浮在我地图上的东西"。
+/* dock 落点：像图例那样浮在地图角上。它和展示区不是一路——展示区是齐边齐顶的
+   一条栏，dock 是一小块自己长出来的玻璃：有边界，才分得清"这是浮在我地图上的东西"。
    所以它比展示区轻、比图层面板薄，宽度也窄一档。 */
 .mgis-chart-dock {
-  position: absolute; right: 10px; bottom: 24px; z-index: 1025;
+  /* 跟上四角同一条规矩：哪一侧的展示区开着，就把它往里让一让，
+     不然它正好落在右栏里，像栏里多出一块东西 */
+  position: absolute; right: calc(10px + var(--mgis-tray-r, 0px)); bottom: 24px; z-index: 1025;
   width: 264px; max-height: 68%;
   display: flex; flex-direction: column; gap: 6px;
   padding: 8px; overflow-y: auto; scrollbar-width: none;
