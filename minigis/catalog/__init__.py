@@ -37,6 +37,11 @@ from minigis.catalog.model import (
     RasterInfo, ResidenceMode, Resource, ResourceKind, Sidecar, SidecarRole,
     SkipReason, Skipped, VectorInfo, VectorLayer, VectorState, View,
 )
+from minigis.catalog.maps import (
+    MapDoc, MapError, MapLayer, MapStore, MapView, Share, ShareStore,
+    UNSET as MAP_UNSET,
+    parse_layers as parse_map_layers, parse_view as parse_map_view,
+)
 from minigis.catalog.publish import (
     DEFAULT_HOME, MODE_LABEL, UNSET, Service, ServiceError, ServiceStore,
 )
@@ -57,5 +62,7 @@ __all__ = [
     'TABLE_LIMIT', 'TABLE_MAX', 'attribute_page', 'raster_brief', 'raster_info', 'vector_info',
     'VECTOR_LIMIT', 'VECTOR_MAX', 'vector_check', 'vector_features',
     'Service', 'ServiceStore', 'ServiceError', 'MODE_LABEL', 'DEFAULT_HOME', 'UNSET',
+    'MapDoc', 'MapLayer', 'MapView', 'MapStore', 'MapError', 'MAP_UNSET',
+    'Share', 'ShareStore', 'parse_map_layers', 'parse_map_view',
 ]
 

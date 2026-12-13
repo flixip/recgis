@@ -204,6 +204,59 @@ export interface Layer {
   bounds?: [[number, number], [number, number]] | null
 }
 
+/** 地图（视图）：把"会话里的一张图"变成可保存、可分享的引用。
+ *
+ * 只存服务 id，不复制 render——服务是唯一真相，地图是"看哪些服务、怎么看"。
+ * layers 顺序 = 叠放顺序（0 在最下），与服务/图层两处口径一致。
+ */
+export interface MapLayerDto {
+  service: string
+  visible: boolean
+  opacity: number
+}
+
+export interface MapViewDto {
+  center: [number, number]      // [纬度, 经度]，与 Leaflet 同序
+  zoom: number
+}
+
+export interface MapDto {
+  id: string
+  name: string
+  layers: MapLayerDto[]
+  view: MapViewDto
+  basemap: string | null
+  created_at: number
+  updated_at: number
+  /** GET /api/maps 补上的：这张图当前的分享 token（没有就是空数组） */
+  shares?: string[]
+}
+
+/** GET /api/share/{token}：只读投影。层已按集合过滤，失效层的服务不在 services 里。 */
+export interface ShareLayerDto {
+  service: string
+  name: string
+  kind: ResourceKind
+  mode: RenderMode | null
+  rev: number
+  visible: boolean
+  opacity: number
+  /** 已拼好 token 的瓦片模板，前端直接喂 Leaflet——观看者拿不到别的服务 */
+  tiles: string
+  legend: LegendConfigDto
+  bounds: [[number, number], [number, number]] | null
+}
+
+export interface ShareViewDto {
+  token: string
+  map: { id: string; name: string; view: MapViewDto; basemap: string | null }
+  layers: ShareLayerDto[]
+  /** 地图引用了、但服务已不在的层数（前端据此提示"有图层失效"） */
+  missing: number
+  allow: { toggle: boolean; opacity: boolean }
+  created_at: number
+}
+
 /** GeoJSON 的最小形状：前端只用 Leaflet 关心的那点结构。 */
 export interface FeatureCollection {
   type: 'FeatureCollection'

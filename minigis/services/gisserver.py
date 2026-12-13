@@ -48,7 +48,8 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 
 from minigis.catalog import (
-    Catalog, ServiceError, ServiceStore, UNSET, raster_brief,
+    Catalog, MAP_UNSET, MapError, MapStore, ServiceError, ServiceStore, ShareStore, UNSET,
+    parse_map_layers, raster_brief,
 )
 from minigis.catalog.scan import Rule
 from minigis import render, tools
@@ -83,6 +84,12 @@ def _bad_render(_req: Request, exc: render.GeoError) -> JSONResponse:
 @app.exception_handler(ServiceError)
 def _bad_service(_req: Request, exc: ServiceError) -> JSONResponse:
     """服务层的参数问题（外部 URL 缺占位符、渲染形态不对）同样是 422。"""
+    return JSONResponse({"detail": str(exc)}, status_code=422)
+
+
+@app.exception_handler(MapError)
+def _bad_map(_req: Request, exc: MapError) -> JSONResponse:
+    """地图层的参数问题（层里缺 service、view 越界、opacity 不是数）也是 422。"""
     return JSONResponse({"detail": str(exc)}, status_code=422)
 
 
@@ -247,6 +254,9 @@ def _fetch(url: str, *, cache: float | None = None) -> Response:
 CATALOG = Catalog()
 # 服务注册表：真源之外的另一个真源（服务定义要活过刷新），落 .minigis/services.json
 SERVICES = ServiceStore()
+# 地图（视图）与分享：只存服务 id，分享 token 的作用域是"一组引用"
+MAPS = MapStore()
+SHARES = ShareStore()
 
 
 def _mount_env_roots() -> None:
@@ -666,6 +676,195 @@ def api_service_delete(sid: str) -> dict[str, Any]:
     if not SERVICES.delete(sid):
         raise HTTPException(404, "服务不存在（可能已被删除）")
     return {"deleted": True, "id": sid}
+
+
+# ------------------------------------------------------------------ 地图与分享
+#
+# 地图是第四个一等对象：数据（catalog）、服务（service）、地图（maps.json）、分享（shares.json）。
+# 一条硬规则：地图只存 service id，不复制 render——服务是唯一真相。
+# 分享是**只读投影**：写路由在这个命名空间下根本不存在（POST 会 405，不是 403）。
+
+
+def _need_map(mid: str):
+    doc = MAPS.get(mid)
+    if doc is None:
+        raise HTTPException(404, "地图不存在（可能已被删除）")
+    return doc
+
+
+def _need_share(token: str):
+    share = SHARES.get(token)
+    if share is None:
+        raise HTTPException(404, "分享链接不存在（可能已撤销）")
+    return share
+
+
+def _shares_of_map(map_id: str) -> list[str]:
+    return [share.token for share in SHARES.all() if share.map_id == map_id]
+
+
+def _check_new_layers(doc, layers) -> None:
+    """新加的层必须指向活着的服务；已有层允许继续引用（服务删了就显示成"失效"）。"""
+    known = {layer.service for layer in (doc.layers if doc else ())}
+    for layer in layers:
+        if layer.service in known:
+            continue
+        if SERVICES.get(layer.service) is None:
+            raise HTTPException(422, f"没有这个服务：{layer.service}（先发布，再放进地图）")
+
+
+def _layer_bounds(service) -> list[list[float]] | None:
+    """给 Leaflet 的 bounds：视野外那几格不发请求。算不出来就 null，不拦渲染。"""
+    if service.path is None:
+        return None
+    try:
+        west, south, east, north = _wgs84_bounds(service.path.as_posix())
+    except (HTTPException, OSError, ValueError):
+        return None
+    return [[south, west], [north, east]]
+
+
+@app.get("/api/maps")
+def api_maps() -> dict[str, Any]:
+    """地图列表。shares 是每张图当前的分享 token（一张图最多一个）。"""
+    tokens: dict[str, list[str]] = {}
+    for share in SHARES.all():
+        tokens.setdefault(share.map_id, []).append(share.token)
+    return {"maps": [{**doc.to_dict(), "shares": tokens.get(doc.id, [])}
+                     for doc in MAPS.all()],
+            "home": MAPS.path.parent.as_posix()}
+
+
+@app.post("/api/maps")
+def api_map_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    layers = parse_map_layers(body.get("layers"))
+    _check_new_layers(None, layers)
+    doc = MAPS.create(name=body.get("name"), layers=layers,
+                      view=body.get("view"), basemap=body.get("basemap"))
+    return {**doc.to_dict(), "shares": []}
+
+
+@app.get("/api/maps/{mid}")
+def api_map_get(mid: str) -> dict[str, Any]:
+    doc = _need_map(mid)
+    return {**doc.to_dict(), "shares": _shares_of_map(doc.id)}
+
+
+@app.patch("/api/maps/{mid}")
+def api_map_update(mid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    doc = _need_map(mid)
+    layers = MAP_UNSET
+    if "layers" in body:
+        layers = parse_map_layers(body["layers"])
+        _check_new_layers(doc, layers)
+    changed = MAPS.update(
+        mid,
+        name=body["name"] if "name" in body else MAP_UNSET,
+        layers=layers,
+        view=body["view"] if "view" in body else MAP_UNSET,
+        basemap=body["basemap"] if "basemap" in body else MAP_UNSET,
+    )
+    return {**changed.to_dict(), "shares": _shares_of_map(changed.id)}
+
+
+@app.delete("/api/maps/{mid}")
+def api_map_delete(mid: str) -> dict[str, Any]:
+    if not MAPS.delete(mid):
+        raise HTTPException(404, "地图不存在（可能已被删除）")
+    tokens = SHARES.delete_by_map(mid)      # 地图没了，链接一并作废
+    return {"deleted": True, "id": mid, "shares": tokens}
+
+
+@app.post("/api/maps/{mid}/share")
+def api_map_share(mid: str, request: Request) -> dict[str, Any]:
+    """把这张地图挂出去：一张图一个 token，重复调用返回同一个（要换链接先撤销）。"""
+    doc = _need_map(mid)
+    share = SHARES.create(doc.id)
+    base = str(request.base_url).rstrip("/")
+    return {"token": share.token, "map_id": doc.id,
+            "url": f"{base}/s/{share.token}", "created_at": share.created_at}
+
+
+@app.delete("/api/shares/{token}")
+def api_share_delete(token: str) -> dict[str, Any]:
+    if not SHARES.delete(token):
+        raise HTTPException(404, "分享链接不存在（可能已撤销）")
+    return {"deleted": True, "token": token}
+
+
+def _share_payload(share) -> dict[str, Any]:
+    """只读投影：只含这张图引用到的服务，瓦片地址已把 token 拼进去。"""
+    doc = MAPS.get(share.map_id)
+    if doc is None:
+        raise HTTPException(404, "这张地图已被删除，分享链接失效")
+
+    layers: list[dict[str, Any]] = []
+    missing = 0
+    for item in doc.layers:
+        service = SERVICES.get(item.service)
+        if service is None or service.stale:
+            missing += 1
+            continue
+        entry: dict[str, Any] = {
+            "service": service.id, "name": service.name, "kind": service.kind,
+            "mode": service.mode, "rev": service.rev,
+            "visible": item.visible, "opacity": item.opacity,
+            "legend": service.legend, "bounds": _layer_bounds(service),
+        }
+        if service.kind == "vector":
+            entry["tiles"] = None
+            entry["features"] = f"/api/share/{share.token}/features/{service.id}"
+        else:
+            entry["tiles"] = (f"/api/share/{share.token}/tiles/{service.id}"
+                              f"/{{z}}/{{x}}/{{y}}.png?rev={service.rev}")
+            entry["features"] = None
+        layers.append(entry)
+
+    return {"token": share.token,
+            "map": {"id": doc.id, "name": doc.name,
+                    "view": doc.view.to_dict(), "basemap": doc.basemap},
+            "layers": layers, "missing": missing,
+            "allow": {"toggle": True, "opacity": True},
+            "created_at": share.created_at}
+
+
+@app.get("/api/share/{token}")
+def api_share_view(token: str) -> dict[str, Any]:
+    """只读投影。前端只读页拿这一份就能画出整张图，不需要再问服务表。"""
+    return _share_payload(_need_share(token))
+
+
+@app.get("/api/share/{token}/tiles/{sid}/{z}/{x}/{y}.png")
+def api_share_tile(token: str, sid: str, z: int, x: int, y: int) -> Response:
+    """分享瓦片：先验 sid 在这张图的集合里，再走与工作台完全同一条出图链。
+
+    token 的作用域是"一组引用"——拿着它读不到别的服务，这是只读的第三道闸。
+    """
+    share = _need_share(token)
+    doc = MAPS.get(share.map_id)
+    if doc is None:
+        raise HTTPException(404, "这张地图已被删除，分享链接失效")
+    if sid not in {item.service for item in doc.layers}:
+        raise HTTPException(404, "这个服务不在这张图里")
+    return api_service_tile(sid, z, x, y)
+
+
+@app.get("/api/share/{token}/features/{sid}")
+def api_share_features(token: str, sid: str, layer: str | None = None) -> dict[str, Any]:
+    """分享里的矢量层：要素已转 WGS84，与工作台同一条读取路径。"""
+    share = _need_share(token)
+    doc = MAPS.get(share.map_id)
+    if doc is None:
+        raise HTTPException(404, "这张地图已被删除，分享链接失效")
+    if sid not in {item.service for item in doc.layers}:
+        raise HTTPException(404, "这个服务不在这张图里")
+    service = SERVICES.get(sid)
+    if service is None or service.path is None or service.kind != "vector":
+        raise HTTPException(404, "这一层不是矢量服务")
+    try:
+        return CATALOG.features(service.path, layer=layer).to_dict()
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
 
 
 @app.get("/api/services/{sid}/spec")
@@ -1101,3 +1300,4 @@ def asset(name: str) -> FileResponse:
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", 8001)))
+
