@@ -81,6 +81,9 @@ function Cartesian({ data }: { data: ChartDataDto }) {
   // 竖柱：多系列时堆叠（城市里很少有 3 个以上系列，堆叠比分组省地方）
   const slot = innerW / Math.max(count, 1)
   const barW = Math.min(slot * 0.62, 34)
+  // 一格能放几个字，就截几个字：8 个类目时一格只有 37px，
+  // 再按 4 字写就会互相压住，看起来像一排噪点
+  const perLabel = Math.max(2, Math.floor(slot / 11))
   return (
     <>
       {ticks.map((tick) => (
@@ -108,7 +111,7 @@ function Cartesian({ data }: { data: ChartDataDto }) {
             })}
             {(count <= 10 || at % Math.ceil(count / 10) === 0) && (
               <text className="mgis-chart-label" x={center} y={base + 12}
-                    textAnchor="middle">{clip(name, 4)}</text>
+                    textAnchor="middle">{clip(name, perLabel)}</text>
             )}
           </g>
         )

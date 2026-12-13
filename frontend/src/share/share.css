@@ -5,29 +5,19 @@
 .mgis-share {
   position: fixed; inset: 0; display: flex; flex-direction: column;
   background: var(--mgis-bg); color: var(--mgis-text-mid);
-  /* 这一页的所有浮层都换成一罐玻璃：底子是半透的，地图从后面透上来。
-     工作台那边是干活的地方，面板要实、要挡得住底图；这里是看的地方，正好相反。 */
-  --mgis-overlay: rgba(12, 21, 34, .56);
-  --mgis-glass-line: rgba(104, 156, 220, .26);
-  --mgis-glass-glow: rgba(150, 200, 255, .16);
-}
-
-/* 玻璃皮的公共部分：模糊 + 压暗 + 一点点饱和度。
-   压暗这一项是必须的：只模糊不压暗，山川纹理还是一块块亮斑，图上的字就没法读。
-   整套效果就是"雾化玻璃"，没有 backdrop-filter 的浏览器退化成半透明纯色，仍能看。 */
-.mgis-share-layers,
-.mgis-share .mgis-cube,
-.mgis-share-legends .mgis-legend-box,
-.mgis-share .mgis-chart-card {
-  backdrop-filter: blur(12px) saturate(1.25) brightness(.82);
-  -webkit-backdrop-filter: blur(12px) saturate(1.25) brightness(.82);
+  /* 这一页的浮层不各自画底板：左右两条从边缘往中间渐隐的暗带，东西都摆在上头。
+     工作台是干活的地方，面板要实、要挡得住底图；这里是看的地方，正相反——
+     边缘压暗、中间留亮，眼睛自然落在中间那幅图上。 */
+  --mgis-tray: rgba(4, 9, 16, .88);
+  --mgis-glass-line: rgba(104, 156, 220, .22);
 }
 
 /* 顶上留一条导航栏：只写"这是哪张图 + 这是只读"，没有主题开关、没有设置 */
 .mgis-share-bar {
   display: flex; align-items: center; gap: 8px; flex: none;
   height: 42px; padding: 0 12px;
-  background: var(--mgis-panel); border-bottom: 1px solid var(--mgis-line);
+  background: linear-gradient(180deg, #0b1524 0%, #081120 100%);
+  border-bottom: 1px solid var(--mgis-glass-line);
 }
 .mgis-share-title {
   font-size: var(--mgis-fs); font-weight: 600; color: var(--mgis-text-title);
@@ -46,14 +36,43 @@
 
 .mgis-share-stage { position: relative; flex: 1; min-height: 0; }
 
-/* 左右两列 dock：图、图层、图例、缩放都挂在列里顺排，不再各自 absolute 抢四角——
-   一列里加东西，下面的自己往下让，谁也盖不住谁。大屏本来就是一列一列的信息条。
+/* 左右两条渐变带：从屏幕边缘压暗，向中间渐隐到全透明。
+   mask 是关键——不 mask 的话 backdrop-filter 会在整个矩形上生硬地糊一块，
+   中间那张图被切出一个方块；加了 mask，模糊和压暗一起渐隐，边界看不出来。
+   z 序：地图 < 带(1010) < 列(1024) < 版权条(1030)。 */
+.mgis-share-stage::before,
+.mgis-share-stage::after {
+  content: ''; position: absolute; top: 0; bottom: 0;
+  width: min(40%, 320px);
+  pointer-events: none; z-index: 1010;
+  backdrop-filter: blur(6px) saturate(1.15) brightness(.84);
+  -webkit-backdrop-filter: blur(6px) saturate(1.15) brightness(.84);
+  mask-image: linear-gradient(90deg, #000 0%, #000 28%, rgba(0, 0, 0, .5) 64%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 28%, rgba(0, 0, 0, .5) 64%, transparent 100%);
+}
+.mgis-share-stage::before {
+  left: 0;
+  background: linear-gradient(90deg,
+    var(--mgis-tray) 0%, rgba(4, 9, 16, .76) 32%, rgba(4, 9, 16, .34) 64%, rgba(4, 9, 16, 0) 100%);
+}
+.mgis-share-stage::after {
+  right: 0;
+  transform: scaleX(-1);    /* 右带就是左带翻过来，颜色和 mask 都不用写第二遍 */
+}
+/* 版权条被压在带底下会看不清，抬到带上面 */
+.mgis-share-stage .leaflet-bottom { z-index: 1030; }
+
+/* 左右两列：图、图层、图例、缩放都挂在列里顺排，不再各自 absolute 抢四角。
    整列不接鼠标：列里那些空隙要能透过去拖地图，只有卡片自己 pointer-events。 */
 .mgis-share-side {
   position: absolute; top: 10px; bottom: 10px;
-  display: flex; flex-direction: column; gap: 10px;
+  display: flex; flex-direction: column; gap: 12px;
   pointer-events: none; z-index: 1024;
+  /* 窗口矮的时候一列装不下就自己滚，别把最后一张挤出屏外。
+     滚动条藏起来：大屏上出现一条灰杠比少看半张卡还难看 */
+  overflow-y: auto; scrollbar-width: none;
 }
+.mgis-share-side::-webkit-scrollbar { width: 0; height: 0; }
 .mgis-share-side.is-left { left: 10px; align-items: flex-start; width: 244px; }
 .mgis-share-side.is-right { right: 10px; align-items: flex-end; width: 244px; }
 .mgis-share-side > * { pointer-events: auto; }
@@ -61,13 +80,13 @@
 .mgis-share-gap { flex: 1 1 auto; min-height: 0; pointer-events: none !important; }
 
 /* 图层：右列上半块，和工作台的图层管理器同一副骨架，只是少了拖拽/排序/删除那排按钮。
-   窄一档（208）：行里只有眼睛、图标、名字、类型牌，再宽就是空着 */
+   它比图多一层极淡的底——图是"看"的，图层是"点"的，点的地方得让人看出边界在哪。 */
 .mgis-share-layers {
   width: 208px; max-height: 42%;
   display: flex; flex-direction: column;
-  background: var(--mgis-overlay); border: 1px solid var(--mgis-glass-line);
-  border-radius: var(--mgis-radius);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, .34), inset 0 1px 0 var(--mgis-glass-glow);
+  background: rgba(6, 12, 22, .26);
+  border: 1px solid var(--mgis-glass-line);
+  border-radius: var(--mgis-radius-sm);
   overflow: hidden;
 }
 /* 收起后只剩右列里一个方块，和工作台那块图层按钮同一个形状与位置语言 */
@@ -77,58 +96,58 @@
    两者用不同强度，才分得清"随手划过"和"我在这层上调" */
 .mgis-share-list .mgis-layer-row { cursor: pointer; }
 
-/* 缩放：左列最下，按钮是 工作台 那套；暗色下把阴影加深，否则它浮不起来 */
+/* 缩放：左列最下，按钮是 工作台 那套。它现在压在暗带上，
+   给一块自己的底，否则按钮边界在暗带里看不出来 */
 .mgis-share-zoom { flex: none; }
-.mgis-share-zoom .mgis-zoom { box-shadow: 0 6px 20px rgba(0, 0, 0, .45); }
+.mgis-share-zoom .mgis-zoom {
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .45);
+  background: rgba(8, 15, 26, .5);
+  border: 1px solid var(--mgis-glass-line);
+  border-radius: var(--mgis-radius-sm);
+  overflow: hidden;
+}
 
-/* 图例：左列下半，图下面一叠；最近加的在最下（和 工作台 的角队列同向） */
+/* 图例：左列下半，图下面一叠，不套盒子——它本来就是一堆色块，再加个框反而碎 */
 .mgis-share-legends {
   display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
   max-height: 34%; overflow-y: auto; flex: 0 1 auto;
 }
+.mgis-share-legends .mgis-legend-box {
+  background: none; border: 0; box-shadow: none; padding: 0;
+}
 
-/* 图：宽度跟着列走，别一张卡一个宽度 */
+/* 图：宽度跟着列走，别一张卡一个宽度；卡不要底板，底板是身后那条带 */
 .mgis-share-side .mgis-chart-card { width: 100%; flex: none; }
-
-/* 图卡片：从左上往右下淡的渐变，斜着才像有一层光从画面外照进来；
-   顶边一道细高光，是这类大屏图最省事的"科技感"，比加角框便宜得多。
-   标题左边那条竖标记把标题和数分开，眼睛不用先读一遍字才找到图。 */
 .mgis-share .mgis-chart-card {
+  background: none; border: 0; border-radius: 0; box-shadow: none;
+}
+
+/* 标题条：整条深蓝、向右淡出。这一条就是"一块图"的全部边界，
+   没有它，图就散在暗带里分不清哪张是哪张。左边那根亮线是它的起点。 */
+.mgis-share .mgis-chart-card-head {
   position: relative;
-  background: linear-gradient(158deg,
-    rgba(40, 72, 108, .26) 0%, rgba(14, 24, 40, .44) 48%, rgba(8, 14, 23, .58) 100%);
-  border: 1px solid var(--mgis-glass-line);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, .32), inset 0 1px 0 var(--mgis-glass-glow);
+  padding: 5px 10px 5px 9px;
+  border-left: 2px solid rgba(95, 155, 250, .92);
+  background: linear-gradient(90deg,
+    rgba(28, 68, 118, .60) 0%, rgba(28, 68, 118, .16) 46%, rgba(28, 68, 118, 0) 78%);
 }
-.mgis-share .mgis-chart-card::before {
-  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(110, 170, 250, .8), transparent);
-}
-.mgis-share .mgis-chart-card-head { position: relative; padding-left: 14px; }
-.mgis-share .mgis-chart-card-head::before {
-  content: ''; position: absolute; left: 7px; top: 50%; transform: translateY(-50%);
-  width: 2px; height: 11px; border-radius: 1px;
-  background: linear-gradient(180deg, var(--mgis-chart-1), rgba(95, 155, 250, .15));
-}
-/* 图区比标题区再压一层：标题在亮处好看，图要在稳处才读得清。
-   这一层只压 30% 左右，地形还看得见，但不至于跟柱子抢色。 */
 .mgis-share .mgis-chart-card-body {
-  padding: 0 8px 6px;
-  background: linear-gradient(180deg, rgba(5, 10, 17, .08) 0%, rgba(5, 10, 17, .30) 100%);
+  padding: 2px 8px 4px;
+  /* 图区再压一档：标题在亮处好看，柱子要在稳处才分得清色 */
+  background: linear-gradient(180deg, rgba(5, 10, 17, .05) 0%, rgba(5, 10, 17, .20) 100%);
 }
 .mgis-share .mgis-chart-card-foot {
-  border-top-color: rgba(104, 156, 220, .18);
+  border-top: 1px solid rgba(104, 156, 220, .14);
   letter-spacing: .02em;
 }
+/* 柱/条上的类目名和刻度：暗带上用 faint/weak 太虚，提一档到正文色 */
+.mgis-share .mgis-chart-label { fill: var(--mgis-text); }
+.mgis-share .mgis-chart-tick { fill: var(--mgis-text-mid); }
+.mgis-share .mgis-chart-grid { stroke: rgba(120, 170, 230, .22); }
 
-/* 图例盒、角上的方块也换成同一套边：不然图是玻璃、旁边是实心木头 */
-.mgis-share-legends .mgis-legend-box {
-  background: var(--mgis-overlay); border-color: var(--mgis-glass-line);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, .34), inset 0 1px 0 var(--mgis-glass-glow);
-}
+/* 收起态的方块还留一小块底：它是按钮，得看得出能点 */
 .mgis-share .mgis-cube {
-  background: var(--mgis-overlay); border-color: var(--mgis-glass-line);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, .34), inset 0 1px 0 var(--mgis-glass-glow);
+  background: rgba(10, 18, 30, .55); border-color: var(--mgis-glass-line);
 }
 
 /* 窗口窄的时候两列会吃掉大半张图。收一档宽度，让地图留过半个屏 */
