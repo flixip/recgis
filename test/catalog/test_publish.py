@@ -78,6 +78,24 @@ def test_external_needs_xyz_and_is_read_only(store):
         store.create(url="https://tiles.example.com/{z}/{x}/{y}.png")
 
 
+def test_same_name_lands_beside_instead_of_overwriting(store, tif):
+    """同一份源可以有多个服务（图文不同就是两件东西）：撞名只挂 v1、v2，不顶掉旧的。"""
+    first = store.create(path=tif, render_raw={"mode": "continuous", "bidx": [1]})
+    second = store.create(path=tif, render_raw={"mode": "continuous", "bidx": [1],
+                                                "colormap": "magma"})
+    third = store.create(path=tif, render_raw={"mode": "continuous", "bidx": [1],
+                                               "colormap": "viridis"})
+    assert (first.name, second.name, third.name) == ("a", "a v1", "a v2")
+    assert len(store.all()) == 3
+
+
+def test_named_service_keeps_the_name_you_gave(store, tif):
+    service = store.create(path=tif, name="新乡 假彩色", render_raw={"mode": "continuous", "bidx": [1]})
+    assert service.name == "新乡 假彩色"
+    again = store.create(path=tif, name="新乡 假彩色")
+    assert again.name == "新乡 假彩色 v1"
+
+
 def test_survives_reload(store, tif):
     service = store.create(path=tif, render_raw={"mode": "unique", "bidx": [1],
                                                 "use_file_palette": True})

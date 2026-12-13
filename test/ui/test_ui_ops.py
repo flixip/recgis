@@ -161,20 +161,29 @@ def test_tools_chain(page, api: Api, ops_dir: Path, page_errors: list[str]) -> N
         page.wait_for_selector(".mgis-tool-line.is-warning", timeout=15_000)
         assert "分母为 0" in page.locator(".mgis-tool-line.is-warning").first.inner_text()
 
+        # 服务名可自己给（不给就用「表达式 <文件名>」）
+        page.get_by_label("服务名", exact=True).fill("假彩色")
+
         page.get_by_role("button", name="发布", exact=True).click()
-        page.wait_for_selector(".mgis-layer-row:has-text('表达式')", timeout=120_000)
+        page.wait_for_selector(".mgis-layer-row:has-text('假彩色')", timeout=120_000)
         result = page.locator(".mgis-tool-result").inner_text()
         assert "p2/p98" in result and "已加入地图" in result
         assert page.locator(".mgis-tool-shot").count() == 0, "不再先出一张试算小图"
 
         published = next((item for item in api.services()
-                          if (item.get("render") or {}).get("expression") == "(b2-b1)/(b2+b1)"), None)
-        assert published is not None, "发布后服务清单里要有这条公式"
-        assert "表达式" in published["name"]
+                          if item.get("name") == "假彩色"), None)
+        assert published is not None, "起的服务名要原样落到后端"
+        assert published["render"]["expression"] == "(b2-b1)/(b2+b1)"
 
         # 发布完就该躺在侧栏「服务」里，不用刷新页面
         page.get_by_role("tab", name=re.compile("服务")).click()
-        page.wait_for_selector(f".mgis-row--svc:has-text('{published['name']}')", timeout=15_000)
+        page.wait_for_selector(".mgis-row--svc:has-text('假彩色')", timeout=15_000)
+
+        # ---- 4 再发一次：同名不覆盖，后端给它挂 v1，两条都在
+        page.get_by_role("button", name="发布", exact=True).click()
+        page.wait_for_selector(".mgis-row--svc:has-text('假彩色 v1')", timeout=120_000)
+        names = [item["name"] for item in api.services()]
+        assert "假彩色" in names and "假彩色 v1" in names, names
 
         assert page_errors == []
     finally:
