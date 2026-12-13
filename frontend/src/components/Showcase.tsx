@@ -29,6 +29,9 @@ import { ChevronLeftIcon, ChevronRightIcon, XIcon } from '../icons'
  */
 const SIDE_MIN_ASPECT = 1.8
 
+/** 只读分享页也吃这个数：那边是同一套"一屏几张"的取景框，不是另一种排版 */
+export { SIDE_MIN_ASPECT }
+
 /** 一块：和图表卡同高的格子，里面装的是列表不是画布。
  *  高度用同一个宽高比换出来，所以"两块 = 两张图"这层对齐是自然成立的。 */
 export function ShowcaseBlock({ title, count, action, children }: {

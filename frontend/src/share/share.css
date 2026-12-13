@@ -34,7 +34,12 @@
   font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); letter-spacing: .06em;
 }
 
-.mgis-share-stage { position: relative; flex: 1; min-height: 0; }
+.mgis-share-stage {
+  position: relative; flex: 1; min-height: 0;
+  /* 两侧列宽与 工作台展示区 同一个数：26vw，上下限兜住极端窗口。
+     暗带宽度也从这里来，两处永远对得上，不会出现"带比列宽/列比带宽" */
+  --mgis-share-w: clamp(210px, 26vw, 460px);
+}
 
 /* 左右两条渐变带：从屏幕边缘压暗，向中间渐隐到全透明。
    参数（色阶、模糊、mask）走 styles.css 里的 --mgis-shade-*：工作台的展示区用的
@@ -45,7 +50,8 @@
 .mgis-share-stage::before,
 .mgis-share-stage::after {
   content: ''; position: absolute; top: 0; bottom: 0;
-  width: min(40%, 320px);
+  /* 带比列宽一档：东西全落在带里，边缘再往外多压一点，别让卡片贴着带外沿 */
+  width: calc(var(--mgis-share-w) + 20px);
   pointer-events: none; z-index: 1010;
   backdrop-filter: var(--mgis-shade-blur);
   -webkit-backdrop-filter: var(--mgis-shade-blur);
@@ -75,16 +81,16 @@
 /* 左右两列：图、图层、图例、缩放都挂在列里顺排，不再各自 absolute 抢四角。
    整列不接鼠标：列里那些空隙要能透过去拖地图，只有卡片自己 pointer-events。 */
 .mgis-share-side {
-  position: absolute; top: 10px; bottom: 10px;
-  display: flex; flex-direction: column; gap: 12px;
+  position: absolute; top: 8px; bottom: 8px;
+  display: flex; flex-direction: column; gap: 8px;
   pointer-events: none; z-index: 1024;
   /* 窗口矮的时候一列装不下就自己滚，别把最后一张挤出屏外。
      滚动条藏起来：大屏上出现一条灰杠比少看半张卡还难看 */
   overflow-y: auto; scrollbar-width: none;
 }
 .mgis-share-side::-webkit-scrollbar { width: 0; height: 0; }
-.mgis-share-side.is-left { left: 10px; align-items: flex-start; width: 244px; }
-.mgis-share-side.is-right { right: 10px; align-items: flex-end; width: 244px; }
+.mgis-share-side.is-left { left: 8px; align-items: flex-start; width: var(--mgis-share-w); }
+.mgis-share-side.is-right { right: 8px; align-items: flex-end; width: var(--mgis-share-w); }
 .mgis-share-side > * { pointer-events: auto; }
 /* 中间的弹性空隙：把下半截的东西顶到列底 */
 .mgis-share-gap { flex: 1 1 auto; min-height: 0; pointer-events: none !important; }
@@ -92,7 +98,7 @@
 /* 图层：右列上半块，和工作台的图层管理器同一副骨架，只是少了拖拽/排序/删除那排按钮。
    它比图多一层极淡的底——图是"看"的，图层是"点"的，点的地方得让人看出边界在哪。 */
 .mgis-share-layers {
-  width: 208px; max-height: 42%;
+  width: 100%; max-height: min(38%, 320px);
   display: flex; flex-direction: column;
   background: rgba(6, 12, 22, .26);
   border: 1px solid var(--mgis-glass-line);
@@ -133,13 +139,23 @@
 }
 
 /* 标题条：整条深蓝、向右淡出。这一条就是"一块图"的全部边界，
-   没有它，图就散在暗带里分不清哪张是哪张。左边那根亮线是它的起点。 */
+   没有它，图就散在暗带里分不清哪张是哪张。左边那根亮线是它的起点。
+   淡出那一头再叠一层从右边打进来的柔光——和工作台展示区同一条理由：
+   字一长就排到最淡的位置，纯暗底上直接看不见了。 */
 .mgis-share .mgis-chart-card-head {
   position: relative;
   padding: 5px 10px 5px 9px;
   border-left: 2px solid rgba(95, 155, 250, .92);
-  background: linear-gradient(90deg,
-    rgba(28, 68, 118, .60) 0%, rgba(28, 68, 118, .16) 46%, rgba(28, 68, 118, 0) 78%);
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0) 46%, rgba(150, 202, 255, .18) 82%,
+      rgba(120, 176, 240, .08) 100%),
+    linear-gradient(90deg,
+      rgba(28, 68, 118, .62) 0%, rgba(28, 68, 118, .14) 46%, rgba(28, 68, 118, 0) 78%);
+  box-shadow: inset 0 -1px 0 rgba(128, 180, 244, .22);
+}
+.mgis-share .mgis-chart-card-head b {
+  color: #f0f5fc;
+  text-shadow: 0 1px 6px rgba(4, 10, 20, .75);
 }
 .mgis-share .mgis-chart-card-body {
   padding: 2px 8px 4px;
@@ -158,11 +174,8 @@
   background: rgba(10, 18, 30, .55); border-color: var(--mgis-glass-line);
 }
 
-/* 窗口窄的时候两列会吃掉大半张图。收一档宽度，让地图留过半个屏 */
-@media (max-width: 900px) {
-  .mgis-share-side.is-left, .mgis-share-side.is-right { width: 200px; }
-  .mgis-share-layers { width: 196px; }
-}
+/* 窗口窄的时候两列会吃掉大半张图：clamp 的下限 210 已经在兜这一档了，
+   这里不再单独改宽度，只把图层面板的高度再收一点 */
 
 /* 加载/失败这一屏什么控件都没有 */
 .mgis-share-msg {

@@ -11,6 +11,7 @@ import { LAYER_COLORS } from '../domain/layers'
 import { MapCanvas, type CanvasLayer } from '../components/MapCanvas'
 import { ZoomPad } from '../components/ZoomPad'
 import { ChartCard } from '../components/chart/ChartCard'
+import { SIDE_MIN_ASPECT } from '../components/Showcase'
 import { Legend } from '../components/legend/Legend'
 import { EyeIcon, EyeOffIcon, RasterIcon, StackIcon, VectorIcon, XIcon } from '../icons'
 import type {
@@ -117,11 +118,14 @@ export function SharedMap({ token }: { token: string }) {
   const chartsAt = (slot: ChartSlotDto) =>
     doc.charts.filter((chart) => chart.slot === slot)
 
-  /** 一张图卡片：标题优先用图自己的标题，没有就用表服务名 */
+  /** 一张图卡片：标题优先用图自己的标题，没有就用表服务名。
+   *  宽高比跟工作台展示区同一个夹法——这一列也是"一屏放几张"的取景框，
+   *  作者按 4:3 排的图在这儿一张就吃掉半屏，观看者一眼只能看一张。 */
   const chartCard = (chart: ShareChartDto) => (
     <ChartCard key={chart.id}
                title={chart.spec.title || chart.name || chart.spec.by}
-               data={chart.data} aspect={chart.spec.aspect} />
+               data={chart.data}
+               aspect={Math.max(chart.spec.aspect ?? 4 / 3, SIDE_MIN_ASPECT)} />
   )
 
   return (
