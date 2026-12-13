@@ -56,3 +56,39 @@ class TestMatches:
     def test_float_values(self):
         values = np.array([[0.5, 0.25, 99.0]])
         assert nodata.matches(values, "=0.25").tolist() == [[False, True, False]]
+
+
+class TestMaskCondition:
+    """ttserver 侧算法：命中列表的值挖掉，NaN / inf 无条件挖掉。"""
+
+    @staticmethod
+    def _image(array: np.ndarray):
+        from rio_tiler.models import ImageData
+        return ImageData(np.ma.array(array), bounds=(-180, -90, 180, 90), crs="epsg:4326")
+
+    def test_nan_is_empty_even_without_cond(self):
+        """L2A 那种"没声明 nodata、空的地方是 NaN"：不填条件也得透明，否则一片黑。"""
+        from minigis.render.titiler import MaskCondition
+
+        array = np.ones((3, 2, 2), dtype="float64")
+        array[:, 0, 0] = np.nan
+        out = MaskCondition(cond="")(self._image(array))
+        mask = np.ma.getmaskarray(out.array)
+        assert mask[:, 0, 0].all() and not mask[:, 1, 1].any()
+
+    def test_cond_value_is_masked(self):
+        from minigis.render.titiler import MaskCondition
+
+        array = np.ones((1, 2, 2), dtype="float64")
+        array[0, 1, 0] = 0
+        out = MaskCondition(cond="=0")(self._image(array))
+        mask = np.ma.getmaskarray(out.array)
+        assert mask[0, 1, 0] and not mask[0, 0, 0]
+
+    def test_inf_is_empty_too(self):
+        from minigis.render.titiler import MaskCondition
+
+        array = np.ones((1, 1, 2), dtype="float64")
+        array[0, 0, 1] = np.inf
+        out = MaskCondition(cond="")(self._image(array))
+        assert np.ma.getmaskarray(out.array)[0, 0, 1]

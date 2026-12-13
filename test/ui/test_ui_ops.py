@@ -153,13 +153,13 @@ def test_tools_chain(page, api: Api, ops_dir: Path, page_errors: list[str]) -> N
         page.get_by_label("表达式数据", exact=True).fill(str(ops_dir / "part0_cog.tif"))
         formula = page.locator(".mgis-tool-input.is-mono")
         formula.fill("(b4-b3)/(b4+b3)")
-        page.wait_for_selector(".mgis-tool-line.is-error", timeout=15_000)
-        assert "只有 3 个波段" in page.locator(".mgis-tool-line.is-error").first.inner_text()
+        # 等"波段越界"这一条，别拿 first() 去撞刚填完时空表单留下的其它红字
+        page.wait_for_selector(".mgis-tool-line.is-error:has-text('个波段')", timeout=15_000)
+        assert "b4" in page.locator(".mgis-tool-line.is-error:has-text('个波段')").first.inner_text()
         assert page.get_by_role("button", name="发布", exact=True).is_disabled()
 
         formula.fill("(b2-b1)/(b2+b1)")
-        page.wait_for_selector(".mgis-tool-line.is-warning", timeout=15_000)
-        assert "分母为 0" in page.locator(".mgis-tool-line.is-warning").first.inner_text()
+        page.wait_for_selector(".mgis-tool-line.is-warning:has-text('分母为 0')", timeout=15_000)
 
         # 服务名可自己给（不给就用「表达式 <文件名>」）
         page.get_by_label("服务名", exact=True).fill("假彩色")

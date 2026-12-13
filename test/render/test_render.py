@@ -293,9 +293,11 @@ class TestProjections:
         assert params["algorithm"] == "maskcond"
         assert json.loads(params["algorithm_params"]) == {"cond": "=0"}
 
-    def test_no_mask_cond_no_algorithm(self):
+    def test_no_mask_cond_still_carries_algorithm(self):
+        """没列 nodata 也带 maskcond：它顺路挖 NaN，不然没声明 nodata 的数据满屏黑边。"""
         params = dict(R.parse_render({"mode": "continuous", "bidx": [1]}).to_titiler(source="/x.tif"))
-        assert "algorithm" not in params
+        assert params["algorithm"] == "maskcond"
+        assert json.loads(params["algorithm_params"]) == {"cond": ""}
         assert "mask_cond" not in R.parse_render({"mode": "continuous", "bidx": [1]}).to_query()
 
     @pytest.mark.parametrize("raw", ["0", "<=0", ">=9999", "!=3", "=x"])
