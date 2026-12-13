@@ -20,22 +20,28 @@ from minigis.render import nodata
 
 
 class MaskCondition(BaseAlgorithm):
-    """值命中列表的像元置为无效（透明）。"""
+    """值命中列表的像元置为无效（透明）；NaN / ±inf 无条件挖掉。"""
 
     title: str = "Mask by nodata values"
-    description: str = "把列出来的值当作 nodata（=0 / =1,2,3）"
+    description: str = "把列出来的值当作 nodata（=0 / =1,2,3）；NaN 永远算没数据"
 
     cond: str = ""
 
     def __call__(self, img: ImageData) -> ImageData:
-        if not self.cond.strip():
-            return img
-
         # ImageData 内部是 masked array：mask=True 表示"无效"
         raw = np.ma.getdata(img.array)
         invalid = np.ma.getmaskarray(img.array)
-        hit = nodata.matches(raw, self.cond)          # (h, w)
-        mask = invalid | hit[None, :, :]
+
+        # NaN / inf 本来就没法画：不挖的话 rescale 会把它压成 0，图上就是一块黑。
+        # 这批数据（Sentinel L2A）的"空"就是 NaN，文件里又没声明 nodata，
+        # 所以必须在这里无条件兜住，不能等用户去猜该填哪个值。
+        empty = ~np.isfinite(raw)
+        empty = empty if empty.ndim == 2 else empty.any(axis=0)
+        mask = invalid | empty[None, :, :]
+
+        if self.cond.strip():
+            mask = mask | nodata.matches(raw, self.cond)[None, :, :]
+
         return ImageData(
             np.ma.array(raw, mask=mask),
             assets=img.assets,

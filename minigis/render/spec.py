@@ -388,6 +388,11 @@ class Render:
             params += [("algorithm", MASK_ALGORITHM),
                        ("algorithm_params",
                         json.dumps({"cond": self.base.mask}, separators=(",", ":")))]
+        else:
+            # 没列 nodata 也带上算法：它顺手把 NaN 挖成透明，
+            # 否则没声明 nodata 的数据（L2A 就是）满屏黑边
+            params += [("algorithm", MASK_ALGORITHM),
+                       ("algorithm_params", json.dumps({"cond": ""}, separators=(",", ":")))]
         return params
 
     @staticmethod
