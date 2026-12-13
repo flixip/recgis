@@ -37,6 +37,8 @@
 .mgis-share-stage { position: relative; flex: 1; min-height: 0; }
 
 /* 左右两条渐变带：从屏幕边缘压暗，向中间渐隐到全透明。
+   参数（色阶、模糊、mask）走 styles.css 里的 --mgis-shade-*：工作台的展示区用的
+   是同一套，这里是它的另一处挂载点，不是另一套皮肤。
    mask 是关键——不 mask 的话 backdrop-filter 会在整个矩形上生硬地糊一块，
    中间那张图被切出一个方块；加了 mask，模糊和压暗一起渐隐，边界看不出来。
    z 序：地图 < 带(1010) < 列(1024) < 版权条(1030)。 */
@@ -45,15 +47,16 @@
   content: ''; position: absolute; top: 0; bottom: 0;
   width: min(40%, 320px);
   pointer-events: none; z-index: 1010;
-  backdrop-filter: blur(6px) saturate(1.15) brightness(.84);
-  -webkit-backdrop-filter: blur(6px) saturate(1.15) brightness(.84);
-  mask-image: linear-gradient(90deg, #000 0%, #000 28%, rgba(0, 0, 0, .5) 64%, transparent 100%);
-  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 28%, rgba(0, 0, 0, .5) 64%, transparent 100%);
+  backdrop-filter: var(--mgis-shade-blur);
+  -webkit-backdrop-filter: var(--mgis-shade-blur);
+  mask-image: linear-gradient(90deg, var(--mgis-shade-stops));
+  -webkit-mask-image: linear-gradient(90deg, var(--mgis-shade-stops));
 }
 .mgis-share-stage::before {
   left: 0;
   background: linear-gradient(90deg,
-    var(--mgis-tray) 0%, rgba(4, 9, 16, .76) 32%, rgba(4, 9, 16, .34) 64%, rgba(4, 9, 16, 0) 100%);
+    var(--mgis-shade-strong) 0%, var(--mgis-shade-mid) 32%,
+    var(--mgis-shade-weak) 64%, transparent 100%);
 }
 /* 右带不能用 scaleX(-1) 复用左带：::after 是 right:0 定位，
    镜像之后渐变方向和盒子基准对不上，会出现"靠中间深、贴边全透明"。
@@ -61,9 +64,10 @@
 .mgis-share-stage::after {
   right: 0;
   background: linear-gradient(270deg,
-    var(--mgis-tray) 0%, rgba(4, 9, 16, .76) 32%, rgba(4, 9, 16, .34) 64%, rgba(4, 9, 16, 0) 100%);
-  mask-image: linear-gradient(270deg, #000 0%, #000 28%, rgba(0, 0, 0, .5) 64%, transparent 100%);
-  -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 28%, rgba(0, 0, 0, .5) 64%, transparent 100%);
+    var(--mgis-shade-strong) 0%, var(--mgis-shade-mid) 32%,
+    var(--mgis-shade-weak) 64%, transparent 100%);
+  mask-image: linear-gradient(270deg, var(--mgis-shade-stops));
+  -webkit-mask-image: linear-gradient(270deg, var(--mgis-shade-stops));
 }
 /* 版权条被压在带底下会看不清，抬到带上面 */
 .mgis-share-stage .leaflet-bottom { z-index: 1030; }

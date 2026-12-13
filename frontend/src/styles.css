@@ -107,6 +107,17 @@
   --mgis-radius-pill: 10px;
   --mgis-shadow: 0 18px 48px rgba(18, 28, 40, .26);
   --mgis-mask: rgba(20, 28, 38, .38);
+
+  /* 侧栏暗带：工作台的展示区和分享页两侧用的是同一套。
+     从贴边那一侧压暗、往中间一路淡到没有——栏看得见，但不切硬边。
+     这三个色阶就是这条带子的全部形状，改一处两处一起变。 */
+  --mgis-shade-strong: rgba(4, 9, 16, .88);
+  --mgis-shade-mid: rgba(4, 9, 16, .76);
+  --mgis-shade-weak: rgba(4, 9, 16, .34);
+  --mgis-shade-blur: blur(6px) saturate(1.15) brightness(.84);
+  /* mask 和背景必须同向、同节奏：漏了它，backdrop-filter 会在矩形边上糊出一道硬边 */
+  --mgis-shade-stops: #000 0%, #000 28%, rgba(0, 0, 0, .5) 64%, transparent 100%;
+
   /* 属性面板的统一宽度：改这一个数字，所有浮层跟着变 */
   --mgis-modal-w: 426px;
 }
@@ -1660,25 +1671,42 @@ body {
 /* ---------------------------------------------------------- 展示区（showcase） */
 /* 左右两条，专门放图。和侧栏的区别：侧栏放"资源"，会把地图推窄；
    这里放"作品"，浮在地图边上，地图宽度不变。
-   栏本身要有一层底：它在不在、边界在哪，是"我展开了没展开"的唯一凭据。
-   透明的是栏里的图卡，不是这条栏。 */
+   栏的底和分享页是同一套手法：从贴边那一侧往里渐隐的暗带。它看得见边界（所以
+   知道展开没展开），但不切硬边——中间那张图才是主角。透明的是栏里的图卡。 */
 .mgis-showcase {
   position: absolute; top: 10px; bottom: 10px;
   /* 宽度跟着窗口走：大屏给足 268，浏览器窄下来自己缩，别把中间那张图挤没了 */
   width: var(--mgis-showcase-w, 268px);
   display: flex; flex-direction: column; gap: 8px;
   box-sizing: border-box; padding: 8px;
-  /* 实一点的底：不做 backdrop-filter，模糊会把底图的绿草糊成一团雾。
-     栏在不在、多宽多高，一眼就该看出来——这是"展开没展开"的唯一凭据 */
-  background: rgba(11, 19, 31, .84);
-  border: 1px solid rgba(126, 172, 232, .16);
-  border-radius: var(--mgis-radius);
   z-index: 1026;
-  /* 栏整块接鼠标：它盖住了那块地图，再让点击穿透过去，人会觉得拖不动 */
-  pointer-events: auto;
+  /* 暗带只在没内容的地方挡手：渐隐到 0 的那半边照样能拖地图 */
+  pointer-events: none;
 }
-.mgis-showcase.is-left { left: 10px; }
-.mgis-showcase.is-right { right: 10px; }
+.mgis-showcase > * { position: relative; z-index: 1; pointer-events: auto; }
+.mgis-showcase.is-left { left: 0; }
+.mgis-showcase.is-right { right: 0; }
+
+/* 暗带本身：贴边最深，往里一路淡到没有。参数和分享页共用那几个 --mgis-shade-*
+   变量——这是全站侧栏的形态，不是某一页的特例 */
+.mgis-showcase::before {
+  content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background: linear-gradient(90deg,
+    var(--mgis-shade-strong) 0%, var(--mgis-shade-mid) 32%,
+    var(--mgis-shade-weak) 64%, transparent 100%);
+  backdrop-filter: var(--mgis-shade-blur);
+  -webkit-backdrop-filter: var(--mgis-shade-blur);
+  -webkit-mask-image: linear-gradient(90deg, var(--mgis-shade-stops));
+  mask-image: linear-gradient(90deg, var(--mgis-shade-stops));
+}
+/* 右栏反过来：贴右边深，往左淡。不能靠 scaleX 复用左栏——镜像会把内容也翻过去 */
+.mgis-showcase.is-right::before {
+  background: linear-gradient(270deg,
+    var(--mgis-shade-strong) 0%, var(--mgis-shade-mid) 32%,
+    var(--mgis-shade-weak) 64%, transparent 100%);
+  -webkit-mask-image: linear-gradient(270deg, var(--mgis-shade-stops));
+  mask-image: linear-gradient(270deg, var(--mgis-shade-stops));
+}
 
 .mgis-showcase-head {
   display: flex; align-items: center; gap: 6px; padding: 0 2px 5px;
