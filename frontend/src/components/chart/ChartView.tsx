@@ -130,7 +130,8 @@ export function ChartView({ data, aspect, maxHeight, className }: {
 
   // 份额图才有图例：柱/条/折线的类目名已经写在轴上了，再列一遍是重复
   const share = data.kind === 'pie' || data.kind === 'doughnut'
-  const legendW = share ? Math.max(64, Math.round(w * 0.46)) : 0
+  // 图例 42%：12 个两字到三字的名字刚好放得下，再宽就是从饼身上割肉
+  const legendW = share ? Math.max(64, Math.round(w * 0.42)) : 0
   const plotW = Math.max(w - (share ? legendW + 6 : 0), 10)
   const rows = Math.max(2, Math.floor((h - 4) / LEGEND_ROW))
   const listed = data.categories.length <= rows

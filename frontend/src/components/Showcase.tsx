@@ -13,6 +13,16 @@ import type { ChartDataDto, ChartDto, ChartSlotDto, ServiceDto } from '../contra
 import { ChartCard } from './chart/ChartCard'
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from '../icons'
 
+/** 展示区是个"取景框"，不是等比缩放台。
+ *
+ *  一条栏的宽度是定死的（26vw），高度却是天生紧张的：作者按 4:3 排的图，
+ *  在栏里一张就吃掉半屏，一屏最多看两张。所以这里给宽高比设一个下限——
+ *  比 1.8 更"方"的一律按 1.8 铺开（图会变扁，宽度撑满），比它更扁的（16:9、2:1）
+ *  按作者写的来。配置面板里的预览不夹这一刀，那里看的是"作者设的比例"；
+ *  上墙时以"一屏能放下几张"为准。
+ */
+const SIDE_MIN_ASPECT = 1.8
+
 interface Props {
   side: 'left' | 'right'
   charts: ChartDto[]
@@ -55,7 +65,8 @@ export function ChartOnBoard({ chart, services, onRemove, onMove }: {
 
   return (
     <div className="mgis-showcase-card">
-      <ChartCard title={chart.spec.title || serviceName} data={data} aspect={chart.spec.aspect} />
+      <ChartCard title={chart.spec.title || serviceName} data={data}
+                 aspect={Math.max(chart.spec.aspect ?? 4 / 3, SIDE_MIN_ASPECT)} />
       <div className="mgis-showcase-tools">
         {chart.slot === 'dock' ? (
           /* 浮在地图上的图也得有退路：不给它方向按钮，它就只能被删掉 */

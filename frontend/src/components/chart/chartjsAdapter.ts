@@ -242,6 +242,33 @@ function tooltipOf(theme: ChartTheme, data: ChartInput['data']): Record<string, 
   }
 }
 
+/** 折线的值域：上下各留一成余量，但全正的数据不往下压成负数。
+ *
+ *  折线读的是"变化"，不是"绝对值有多大"——把 3.9 万到 10.8 万放进 0 到 20 万的
+ *  框里，十二个点的起伏就只剩一条微微倾斜的直线。 */
+/** 取整到两位有效数字：30720 → 30000，116280 → 120000。留给轴自己的
+ *  nice 步长会把 3 万 9 到 10 万 8 又摊成 0 到 12 万，白算一遍。 */
+function snap(value: number, up: boolean): number {
+  const abs = Math.abs(value)
+  if (abs < 1e-9) return 0
+  const unit = 10 ** (Math.floor(Math.log10(abs)) - 1)
+  return (up ? Math.ceil(value / unit) : Math.floor(value / unit)) * unit
+}
+
+function trendBounds(
+  data: { series: readonly { values: readonly number[] }[] },
+): { min: number; max: number } {
+  const all = data.series
+    .flatMap((one) => [...one.values])
+    .filter((one) => Number.isFinite(one))
+  if (!all.length) return { min: 0, max: 1 }
+  const low = Math.min(...all)
+  const high = Math.max(...all)
+  const span = high - low || Math.abs(high) * 0.2 || 1
+  const base = low > 0 ? Math.max(0, low - span * 0.12) : low - span * 0.12
+  return { min: snap(base, false), max: snap(high + span * 0.12, true) }
+}
+
 function build(input: ChartInput): ChartConfiguration {
   const { data, width, theme } = input
   const type = typeOf(data.kind)
@@ -387,7 +414,12 @@ function build(input: ChartInput): ChartConfiguration {
           }
           : {
             stacked,
-            beginAtZero: true,
+            // 折线不从零起：人均 GDP 是 3.9 万到 10.8 万，从 0 画这条线会被压成
+            // 贴着底边的一条平线，看不出起伏。柱子相反——不给零，柱子的长度就不
+            // 代表数值了。
+            // 光写 beginAtZero: false 不管用：数据全为正时 Chart.js 照样把轴拉回 0，
+            // 只有把范围自己算出来写成 min/max，才不会再有自动推导。
+            ...(type === 'line' ? trendBounds(data) : { beginAtZero: true }),
             grid: { color: theme.ink.grid, drawTicks: false },
             border: { display: false },
             // 只要三档：0、中间、顶。再多就是噪声
