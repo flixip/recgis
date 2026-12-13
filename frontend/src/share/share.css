@@ -41,13 +41,6 @@
   --mgis-share-w: max(210px, 26vw);
 }
 
-/* 没设底图的分享页：地图区是一块空场。别让它是一块死黑——
-   给一点从中间散开的极淡光，图浮在上头才有"摆在大屏上"的样子。 */
-.mgis-share .mgis-map.leaflet-container {
-  background: radial-gradient(120% 85% at 50% 42%,
-    #121a26 0%, #0b1017 58%, #06090e 100%);
-}
-
 /* 左右两条带：从屏幕边缘压暗，向中间渐隐到全透明。
    参数（色阶、模糊、mask）全走 styles.css 里那套 --mgis-shade-*，
    和工作台展示区的 .mgis-showcase::before 是同一份配方——这是全站侧栏的形态，
