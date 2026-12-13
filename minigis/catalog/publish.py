@@ -179,6 +179,20 @@ class ServiceStore:
                          if s.source == "external" and s.url == url), None)
 
     # -------------------------------------------------------------- 写
+    def _free_name(self, items: dict[str, Service], base: str) -> str:
+        """同名不覆盖：第二条开始挂 v1、v2……
+
+        服务本来就是"同一份源可以有多个"，渲染档不同就是两个服务；
+        名字撞了直接盖掉旧的会让人丢东西，所以只改名不动别人。
+        """
+        taken = {s.name for s in items.values()}
+        if base not in taken:
+            return base
+        index = 1
+        while f"{base} v{index}" in taken:
+            index += 1
+        return f"{base} v{index}"
+
     def create(self, *, path: str | Path | None = None, url: str | None = None,
                render_raw: Any = _UNSET, name: str | None = None,
                kind: str | None = None) -> Service:
@@ -199,7 +213,8 @@ class ServiceStore:
                     raise ServiceError(f"XYZ 模板缺 {', '.join(missing)}；Leaflet 只做字符串替换")
                 if self.by_url(text) is not None:
                     raise ServiceError("这个 URL 已经是一个服务了")
-                service = Service(id=uuid.uuid4().hex[:10], name=name or _default_name(None, text, None),
+                service = Service(id=uuid.uuid4().hex[:10],
+                                  name=self._free_name(items, name or _default_name(None, text, None)),
                                   source="external", url=text,
                                   created_at=now, updated_at=now)
             else:
@@ -209,7 +224,8 @@ class ServiceStore:
                     raise ServiceError(f"不认识的数据类型：{target.name}")
                 config = _canonical_render(render_raw)
                 base_name = name or _default_name(target, None, (config or {}).get("mode"))
-                service = Service(id=uuid.uuid4().hex[:10], name=base_name, kind=kind,
+                service = Service(id=uuid.uuid4().hex[:10],
+                                  name=self._free_name(items, base_name), kind=kind,
                                   source="local", path=target, render=config,
                                   created_at=now, updated_at=now)
             items[service.id] = service

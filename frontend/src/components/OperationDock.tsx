@@ -407,6 +407,7 @@ function CogForm({ roots, onAddService, onRefresh, notify }: FormProps) {
   const [resampling, setResampling] = useState('AVERAGE')
   const [overviews, setOverviews] = useState(0)
   const [overwrite, setOverwrite] = useState(false)
+  const [serviceName, setServiceName] = useState('')
   const [published, setPublished] = useState<ServiceDto | null>(null)
   const [publishing, setPublishing] = useState(false)
 
@@ -435,7 +436,7 @@ function CogForm({ roots, onAddService, onRefresh, notify }: FormProps) {
     if (!done) return
     setPublishing(true)
     try {
-      const service = await api.publish(done.target, null, done.name)
+      const service = await api.publish(done.target, null, serviceName.trim() || done.name)
       setPublished(service)
       onAddService(service)
       notify({ kind: 'ok', text: `已发布服务：${service.name}` })
@@ -507,6 +508,11 @@ function CogForm({ roots, onAddService, onRefresh, notify }: FormProps) {
                placeholder={defaultName ? `默认：${defaultName}` : '默认：<原名>_cog.tif'}
                onChange={(event) => setFilename(event.target.value)} />
       </Field>
+      <Field label="服务名" issues={[]} wide>
+        <input className="mgis-tool-input" value={serviceName} spellCheck={false} aria-label="服务名"
+               placeholder={defaultName ? `可选，默认：${defaultName}` : '可选，默认用产物文件名'}
+               onChange={(event) => setServiceName(event.target.value)} />
+      </Field>
       <label className="mgis-tool-check">
         <input type="checkbox" checked={overwrite}
                onChange={(event) => setOverwrite(event.target.checked)} />
@@ -574,6 +580,7 @@ function MosaicForm({ roots, onAddService, onRefresh, notify }: FormProps) {
   const [choose, setChoose] = useState('')
   const [dest, setDest] = useState('')
   const [name, setName] = useState('')
+  const [serviceName, setServiceName] = useState('')
   const [overwrite, setOverwrite] = useState(false)
   const [joined, setJoined] = useState(false)
   const [working, setWorking] = useState(false)
@@ -604,7 +611,7 @@ function MosaicForm({ roots, onAddService, onRefresh, notify }: FormProps) {
     if (!done) return
     setWorking(true)
     try {
-      const service = await api.publish(done.path, null, done.name)
+      const service = await api.publish(done.path, null, serviceName.trim() || done.name)
       onAddService(service)
       setJoined(true)
       void onRefresh()          // 新写的 .mosjson 顺手在目录里亮出来
@@ -643,6 +650,11 @@ function MosaicForm({ roots, onAddService, onRefresh, notify }: FormProps) {
         <input className="mgis-tool-input" value={dest} spellCheck={false} aria-label="输出索引"
                placeholder={defaultName ? `默认：${defaultName}` : '默认：<目录名>.mosjson'}
                onChange={(event) => setDest(event.target.value)} />
+      </Field>
+      <Field label="服务名" issues={[]} wide>
+        <input className="mgis-tool-input" value={serviceName} spellCheck={false} aria-label="服务名"
+               placeholder={defaultName ? `可选，默认：${defaultName}` : '可选，默认用索引文件名'}
+               onChange={(event) => setServiceName(event.target.value)} />
       </Field>
       <label className="mgis-tool-check">
         <input type="checkbox" checked={overwrite}
@@ -711,6 +723,7 @@ function ExpressionForm({ roots, onAddService, notify }: FormProps) {
   const [path, setPath] = useState('')
   const [formula, setFormula] = useState('(b4-b3)/(b4+b3)')
   const [ramp, setRamp] = useState('rdylgn')
+  const [serviceName, setServiceName] = useState('')
   const [published, setPublished] = useState<ServiceDto | null>(null)
   const [publishing, setPublishing] = useState(false)
 
@@ -728,7 +741,7 @@ function ExpressionForm({ roots, onAddService, notify }: FormProps) {
     setPublishing(true)
     try {
       const service = await api.publish(result.path, result.config,
-        `表达式 ${shortName(result.path)}`)
+        serviceName.trim() || `表达式 ${shortName(result.path)}`)
       setPublished(service)
       onAddService(service)
       notify({ kind: 'ok', text: `已发布：${service.name}` })
@@ -785,11 +798,17 @@ function ExpressionForm({ roots, onAddService, notify }: FormProps) {
             {RAMPS.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </Field>
+        <Field label="服务名" issues={[]}>
+          <input className="mgis-tool-input" value={serviceName} spellCheck={false}
+                 aria-label="服务名"
+                 placeholder={path ? `可选，默认：表达式 ${shortName(path)}` : '可选，默认：表达式 <文件名>'}
+                 onChange={(event) => setServiceName(event.target.value)} />
+        </Field>
       </div>
 
       <div className="mgis-tool-actions">
         <button className="mgis-tool-go" disabled={blocked || busy || checking}
-                onClick={() => void run(form)}>
+                onClick={() => { setPublished(null); void run(form) }}>
           {busy ? '正在发布…' : '发布'}
         </button>
         <span className="mgis-tool-hint">不落文件：只把渲染参数存成服务，发布完直接进服务列表和地图；一段出连续值，三段用分号出 RGB</span>

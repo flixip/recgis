@@ -374,9 +374,8 @@ export function Sidebar(props: Props & {
             {services.map((service) => (
               <div key={service.id}
                    className={`mgis-row mgis-row--svc${service.stale ? ' is-stale' : ''}`}
-                   title={service.source === 'external'
-                     ? `${service.url}\n点击加入地图`
-                     : `${service.path}\n点击加入地图`}
+                   title={`${service.name}\n${service.source === 'external'
+                     ? service.url : service.path}\n点击加入地图`}
                    onClick={() => props.onAddService(service)}>
                 <span className={`mgis-row-icon is-service${service.source === 'external' ? ' is-external' : ''}`}>
                   <ServiceIcon />
