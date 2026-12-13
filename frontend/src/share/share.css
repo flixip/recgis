@@ -1,0 +1,62 @@
+/* 只读分享页：只补工作台没有的那几块皮。
+   变量、按钮、图层行、图例盒全部沿用 styles.css，别再抄一份。
+   主题在这里恒定 dark（share.html 的 <html data-theme>），所以只按暗色取值。 */
+
+.mgis-share {
+  position: fixed; inset: 0; display: flex; flex-direction: column;
+  background: var(--mgis-bg); color: var(--mgis-text-mid);
+}
+
+/* 顶上留一条导航栏：只写"这是哪张图 + 这是只读"，没有主题开关、没有设置 */
+.mgis-share-bar {
+  display: flex; align-items: center; gap: 8px; flex: none;
+  height: 42px; padding: 0 12px;
+  background: var(--mgis-panel); border-bottom: 1px solid var(--mgis-line);
+}
+.mgis-share-title {
+  font-size: var(--mgis-fs); font-weight: 600; color: var(--mgis-text-title);
+  max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mgis-share-badge {
+  font-size: var(--mgis-fs-xs); letter-spacing: .02em;
+  color: var(--mgis-accent); background: var(--mgis-accent-soft-bg, rgba(74, 140, 247, .14));
+  border: 1px solid var(--mgis-accent-soft-line, rgba(74, 140, 247, .32));
+  border-radius: var(--mgis-radius-pill); padding: 1px 7px;
+}
+.mgis-share-warn { font-size: var(--mgis-fs-xs); color: #e8a33d; }
+.mgis-share-brand {
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); letter-spacing: .06em;
+}
+
+.mgis-share-stage { position: relative; flex: 1; min-height: 0; }
+
+/* 图层：右上一块，和 工作台 的图层管理器同一副骨架，只是少了拖拽/排序/删除那排按钮 */
+.mgis-share-layers {
+  position: absolute; right: 10px; top: 10px; z-index: 1028;
+  width: 258px; max-height: calc(100% - 20px);
+  display: flex; flex-direction: column;
+  background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius); box-shadow: 0 6px 20px rgba(0, 0, 0, .28);
+  overflow: hidden;
+}
+.mgis-share-base { font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+.mgis-share-list { overflow-y: auto; padding: 2px 0 6px; }
+
+/* 缩放：左下一小块，按钮是 工作台 那套 */
+.mgis-share-zoom { position: absolute; left: 12px; bottom: 12px; z-index: 1020; }
+
+/* 图例：右下角一列，最近加的在最下（和 工作台 的角队列同向） */
+.mgis-share-legends {
+  position: absolute; right: 10px; bottom: 10px; z-index: 1020;
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-end;
+  max-height: calc(100% - 40px); overflow-y: auto;
+}
+
+/* 加载/失败这一屏什么控件都没有 */
+.mgis-share-msg {
+  position: fixed; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px;
+  background: var(--mgis-bg); color: var(--mgis-text-mid); font-size: var(--mgis-fs);
+  text-align: center; padding: 24px;
+}
+.mgis-share-msg em { font-style: normal; font-size: var(--mgis-fs-sm); color: var(--mgis-text-faint); }

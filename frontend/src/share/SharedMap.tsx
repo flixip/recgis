@@ -1,0 +1,194 @@
+/** 只读地图：一屏"只能看"的地图。
+ *
+ * 三道闸的前端那一半就在这里：这一页**不认识**服务表、目录、属性接口，
+ * 也不画工具条/设置/主题开关——它只有 `GET /api/share/{token}` 这一份投影。
+ * 图层允许做的只有两件：显隐、透明度（用户拍板的边界），其余全部跟着发布者。
+ */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { api } from '../contract/api'
+import { BASEMAPS } from '../domain/basemap'
+import { LAYER_COLORS } from '../domain/layers'
+import { MapCanvas, type CanvasLayer } from '../components/MapCanvas'
+import { ZoomPad } from '../components/ZoomPad'
+import { Legend } from '../components/legend/Legend'
+import { EyeIcon, EyeOffIcon, RasterIcon, VectorIcon } from '../icons'
+import type { FeatureCollection, ShareLayerDto, ShareViewDto } from '../contract/types'
+
+/** 一行 = 投影里的一层 + 观看者本地改的两个开关 */
+interface Row {
+  dto: ShareLayerDto
+  visible: boolean
+  opacity: number
+  color: string
+}
+
+const KIND_LABEL: Record<ShareLayerDto['kind'], string> = { raster: '栅', vector: '矢', mosaic: '镶' }
+
+export function SharedMap({ token }: { token: string }) {
+  const [doc, setDoc] = useState<ShareViewDto | null>(null)
+  const [rows, setRows] = useState<Row[]>([])
+  const [features, setFeatures] = useState<Record<string, FeatureCollection>>({})
+  const [error, setError] = useState<string | null>(null)
+  /** 缩放按钮要摸到地图实例（Leaflet 自带控件关掉了，和 工作台同一条路） */
+  const zoomApi = useRef<{ in: () => void; out: () => void } | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    api.shareView(token)
+      .then((view) => {
+        if (!alive) return
+        setDoc(view)
+        setRows(view.layers.map((dto, index) => ({
+          dto,
+          visible: dto.visible,
+          opacity: dto.opacity,
+          color: LAYER_COLORS[index % LAYER_COLORS.length],
+        })))
+      })
+      .catch((err) => { if (alive) setError((err as Error).message) })
+    return () => { alive = false }
+  }, [token])
+
+  /** 矢量层要单独取要素（投影里给的是地址，不是几何）：一层读不到不影响别的层 */
+  useEffect(() => {
+    if (!doc) return
+    let alive = true
+    for (const dto of doc.layers) {
+      if (dto.kind !== 'vector' || !dto.features) continue
+      fetch(api.absolute(dto.features))
+        .then((response) => (response.ok
+          ? response.json() as Promise<FeatureCollection>
+          : Promise.reject(new Error(`HTTP ${response.status}`))))
+        .then((fc) => {
+          if (alive) setFeatures((current) => ({ ...current, [dto.service]: fc }))
+        })
+        .catch(() => { /* 这一层没要素就画不出，不拦整张图 */ })
+    }
+    return () => { alive = false }
+  }, [doc])
+
+  const base = useMemo(
+    () => BASEMAPS.find((item) => item.id === doc?.map.basemap) ?? null, [doc])
+
+  const canvasLayers: CanvasLayer[] = useMemo(() => rows.map((row) => ({
+    id: row.dto.service,
+    kind: row.dto.kind,
+    visible: row.visible,
+    opacity: row.opacity,
+    tiles: row.dto.tiles ? api.absolute(row.dto.tiles) : undefined,
+    bounds: row.dto.bounds,
+    color: row.color,
+    feature: features[row.dto.service] ?? null,
+    service: { name: row.dto.name, source: row.dto.source },
+  })), [rows, features])
+
+  if (error) {
+    return (
+      <div className="mgis-share-msg">
+        这张地图打不开：{error}
+        <em>链接可能已撤销，或者服务端正在重启。</em>
+      </div>
+    )
+  }
+  if (!doc) return <div className="mgis-share-msg">正在打开地图…</div>
+
+  const flip = (service: string) => setRows((current) =>
+    current.map((row) => (row.dto.service === service ? { ...row, visible: !row.visible } : row)))
+
+  const dim = (service: string, opacity: number) => setRows((current) =>
+    current.map((row) => (row.dto.service === service ? { ...row, opacity } : row)))
+
+  /** 显示顺序上 → 下（叠放顺序是 0 在最下，和图层管理器同一套口径） */
+  const topFirst = [...rows].reverse()
+
+  return (
+    <div className="mgis-share">
+      <header className="mgis-share-bar">
+        <b className="mgis-share-title">{doc.map.name}</b>
+        <span className="mgis-share-badge">只读</span>
+        {doc.missing > 0 && (
+          <span className="mgis-share-warn">{doc.missing} 个图层已失效</span>
+        )}
+        <span className="mgis-spacer" />
+        <span className="mgis-share-brand">minigis</span>
+      </header>
+
+      <div className="mgis-share-stage">
+        <MapCanvas
+          layers={canvasLayers}
+          base={base}
+          view={{ center: doc.map.view.center, zoom: doc.map.view.zoom }}
+          onMap={(map) => {
+            zoomApi.current = map
+              ? { in: () => map.zoomIn(), out: () => map.zoomOut() }
+              : null
+          }}
+        />
+
+        {/* 图层：只留一眼看得懂的那几件——名字、类型、眼睛、透明度 */}
+        <section className="mgis-share-layers" aria-label="图层">
+          <header className="mgis-layer-head">
+            <b>图层</b>
+            <span className="mgis-layer-count">{rows.length}</span>
+            <span className="mgis-spacer" />
+            <em className="mgis-share-base">{base ? base.name : '无底图'}</em>
+          </header>
+          <div className="mgis-share-list">
+            {topFirst.length === 0 && <div className="mgis-layer-empty">这张图还没有图层</div>}
+            {topFirst.map((row) => (
+              <div className="mgis-layer-item is-active" key={row.dto.service}>
+                <div className="mgis-layer-row">
+                  <button className={`mgis-eye${row.visible ? ' is-on' : ''}`}
+                          title={row.visible ? '隐藏' : '显示'}
+                          aria-pressed={row.visible}
+                          onClick={() => flip(row.dto.service)}>
+                    {row.visible ? <EyeIcon /> : <EyeOffIcon />}
+                  </button>
+                  <span className="mgis-layer-glyph" style={{ color: row.color }}>
+                    {row.dto.kind === 'vector' ? <VectorIcon size={13} /> : <RasterIcon size={13} />}
+                  </span>
+                  <span className="mgis-layer-name" title={row.dto.name}>{row.dto.name}</span>
+                  <span className={`mgis-layer-kind mgis-kind--${row.dto.kind}`}>
+                    {KIND_LABEL[row.dto.kind]}
+                  </span>
+                </div>
+                <div className="mgis-layer-op">
+                  <span>不透明度</span>
+                  <input type="range" min={0} max={100} value={Math.round(row.opacity * 100)}
+                         onChange={(event) => dim(row.dto.service, Number(event.target.value) / 100)} />
+                  <em>{Math.round(row.opacity * 100)}%</em>
+                </div>
+              </div>
+            ))}
+          </div>
+          <footer className="mgis-layer-foot">
+            <div className="mgis-layer-hint">底图与配色跟着制图人，显隐与透明度可调</div>
+          </footer>
+        </section>
+
+        <div className="mgis-share-zoom">
+          <ZoomPad onZoom={(delta) => {
+            if (delta > 0) zoomApi.current?.in()
+            else zoomApi.current?.out()
+          }} />
+        </div>
+
+        {/* 图例：跟着显隐走，和图层管理器里那几块同一份色标 */}
+        <div className="mgis-share-legends">
+          {rows.filter((row) => row.visible && row.dto.legend?.visible).map((row) => (
+            <div className="mgis-legend-box" key={`legend-${row.dto.service}`}>
+              <div className="mgis-legend-head">
+                {row.dto.legend.title || row.dto.name}
+                <em>{row.dto.kind === 'vector' ? '矢量'
+                  : row.dto.source === 'external' ? '外部服务' : '服务渲染'}</em>
+              </div>
+              {row.dto.legend_spec
+                ? <Legend legend={row.dto.legend_spec} config={row.dto.legend} />
+                : <div className="mgis-legend-meta">这一层没有色标</div>}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  )
+}

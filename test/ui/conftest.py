@@ -53,6 +53,7 @@ def fresh(api: Api) -> Api:
     后面一串断言就变成在测上一轮留下的东西。
     """
     api.clear()
+    api.clear_maps()
     api.mount(DATA)
     return api
 

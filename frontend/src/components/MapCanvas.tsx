@@ -11,15 +11,37 @@ import { useEffect, useRef } from 'react'
 import L from 'leaflet'
 import { api } from '../contract/api'
 import type { BaseMap } from '../domain/basemap'
-import type { Layer } from '../contract/types'
+import type { FeatureCollection, ResourceKind } from '../contract/types'
 
+/** 画布眼里的"一层"：工作台的 Layer 与分享页的只读层都满足这个形状。
+ *
+ * 这里刻意只要这么点：画布只关心"画什么、盖在哪、多透明"，服务的渲染参数、
+ * 属性、路径都归别的组件。窄接口让只读页能直接把投影喂进来，不必先伪造一个 Layer。
+ */
+export interface CanvasLayer {
+  id: string
+  kind: ResourceKind | 'mosaic'
+  visible: boolean
+  opacity: number
+  /** Leaflet 的瓦片模板（含 {z}/{x}/{y}）；矢量层不看这个 */
+  tiles?: string
+  /** 数据自己的经纬度范围：视野外那几格不发请求 */
+  bounds?: [[number, number], [number, number]] | null
+  /** 矢量描边色 */
+  color: string
+  feature: FeatureCollection | null
+  /** 名字与来源：只用于归属标注和一个朝向数据的快捷缩放 */
+  service: { name: string; source: string; path?: string | null }
+}
 interface Props {
-  layers: Layer[]
+  layers: CanvasLayer[]
   fit?: { id: string; key: number } | null
   /** 底图也是服务（BASEMAPS 里的一张），单选、只切哪张，不进图层数组 */
   base: BaseMap | null
   /** 地图建好 / 拆掉时把实例交给外面：缩放按钮自己画，得能调到 zoomIn/zoomOut */
   onMap?: (map: L.Map | null) => void
+  /** 建图时落在哪：工作台用默认位置，分享页按地图自己的相机。只在首帧读一次 */
+  view?: { center: [number, number]; zoom: number } | null
 }
 
 /** 图层 pane 的起点：底图在 200，Leaflet 的 popup 在 700，中间这段归图层用。 */
@@ -41,7 +63,7 @@ function labelOf(properties: Record<string, unknown> | null, fallback: string): 
 /** 一层的 pane 名：id 是路径，得先洗成合法的 CSS/JS 标识符片段。 */
 const paneNameOf = (id: string) => `mgis-pane-${id.replace(/[^\w-]+/g, '_')}`
 
-export function MapCanvas({ layers, fit, base, onMap }: Props) {
+export function MapCanvas({ layers, fit, base, onMap, view }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const tilesRef = useRef<Map<string, L.TileLayer>>(new Map())
@@ -51,12 +73,16 @@ export function MapCanvas({ layers, fit, base, onMap }: Props) {
   /** 回调每渲染都是新的，存 ref 里，免得因为它重挂地图 */
   const onMapRef = useRef(onMap)
   onMapRef.current = onMap
+  /** 首帧的相机：建图时读它，之后地图自己管视野（用户拖到哪儿就是哪儿） */
+  const viewRef = useRef(view)
+  viewRef.current = view
 
   useEffect(() => {
     if (!hostRef.current || mapRef.current) return
     const host = hostRef.current
     const map = L.map(host, { zoomControl: false, attributionControl: true })
-    map.setView([34.8, 113.9], 6)
+    const home = viewRef.current
+    map.setView(home ? home.center : [34.8, 113.9], home ? home.zoom : 6)
     mapRef.current = map
     onMapRef.current?.(map)
     // 侧栏收起/展开会让画布整块变宽，Leaflet 不知道容器变了会留着旧瓦片、右下角露白
@@ -92,7 +118,7 @@ export function MapCanvas({ layers, fit, base, onMap }: Props) {
   }, [base])
 
   /** 取（没有就建）这一层的 pane，并把 zIndex 摆到它现在的叠放位置 */
-  const paneFor = (map: L.Map, layer: Layer, index: number) => {
+  const paneFor = (map: L.Map, layer: CanvasLayer, index: number) => {
     const name = paneNameOf(layer.id)
     const pane = map.getPane(name) ?? map.createPane(name)
     pane.style.zIndex = String(PANE_BASE + index)
@@ -100,10 +126,12 @@ export function MapCanvas({ layers, fit, base, onMap }: Props) {
   }
 
   /** 栅格：一层瓦片（本地服务走 /api/services 代理，外部服务直接用它的模板） */
-  const syncTile = (map: L.Map, layer: Layer, pane: string) => {
+  const syncTile = (map: L.Map, layer: CanvasLayer, pane: string) => {
+    const url = layer.tiles
+    if (!url) return
     let tile = tilesRef.current.get(layer.id)
     if (!tile) {
-      tile = L.tileLayer(layer.tiles, {
+      tile = L.tileLayer(url, {
         pane,
         // 数据自己的范围：视野内没有数据的那几格不发请求（镶嵌边界瓦片不必往返问一次 404）
         bounds: layer.bounds ? L.latLngBounds(layer.bounds) : undefined,
@@ -113,11 +141,11 @@ export function MapCanvas({ layers, fit, base, onMap }: Props) {
         attribution: layer.service.source === 'external' ? layer.service.name : 'minigis · titiler',
       })
       tilesRef.current.set(layer.id, tile)
-      urlsRef.current.set(layer.id, layer.tiles)
-    } else if (urlsRef.current.get(layer.id) !== layer.tiles) {
+      urlsRef.current.set(layer.id, url)
+    } else if (urlsRef.current.get(layer.id) !== url) {
       // 服务的 rev 变了（渲染改了）→ 模板变了 → 只重载这一层的瓦片
-      tile.setUrl(layer.tiles)
-      urlsRef.current.set(layer.id, layer.tiles)
+      tile.setUrl(url)
+      urlsRef.current.set(layer.id, url)
     }
     if (layer.visible) {
       if (!map.hasLayer(tile)) tile.addTo(map)
@@ -128,7 +156,7 @@ export function MapCanvas({ layers, fit, base, onMap }: Props) {
   }
 
   /** 矢量：一层 GeoJSON，颜色按图层定，点到要素看名字 */
-  const syncShape = (map: L.Map, layer: Layer, pane: string) => {
+  const syncShape = (map: L.Map, layer: CanvasLayer, pane: string) => {
     let shape = shapesRef.current.get(layer.id)
     if (!shape && layer.feature) {
       const alpha = layer.opacity

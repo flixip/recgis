@@ -144,6 +144,9 @@ def test_share_projection_only_contains_referenced_services(root, registry):
     assert layer["tiles"].startswith(f"/api/share/{token}/tiles/{a['id']}/")
     assert layer["tiles"].endswith("?rev=1")
     assert layer["name"] == a["name"] and layer["legend"]
+    # 只读页要画色标：与工作台同一份 legend_payload，不是前端自己按 colormap 猜
+    assert layer["legend_spec"]["kind"]
+    assert layer["source"] == "local" and layer["features"] is None
     assert view["map"]["basemap"] is None
     assert view["missing"] == 0
     assert view["allow"] == {"toggle": True, "opacity": True}

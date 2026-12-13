@@ -792,6 +792,24 @@ def api_share_delete(token: str) -> dict[str, Any]:
     return {"deleted": True, "token": token}
 
 
+def _share_legend(service) -> dict[str, Any] | None:
+    """只读页的色标：与工作台同一条图例生成路径，但只带色标本身。
+
+    观看者要看到制图人看到的那份色带，所以不能由前端自己按 colormap 猜颜色；
+    同时不把 spec 里别的（路径、统计、ovr）带出去——只读页用不上，也不该知道。
+    """
+    if service.kind == "vector":
+        return None
+    try:
+        path = _service_source(service)
+        src = _mosaic_first(path)[0] if service.kind == "mosaic" else path
+        spec = (render.parse_render(service.render, strict=True) if service.render
+                else _auto(str(src)))
+        return render.legend_payload(spec, str(src))
+    except Exception:                              # noqa: BLE001
+        return None                                # 色标算不出来不该让整张图打不开
+
+
 def _share_payload(share) -> dict[str, Any]:
     """只读投影：只含这张图引用到的服务，瓦片地址已把 token 拼进去。"""
     doc = MAPS.get(share.map_id)
@@ -807,9 +825,10 @@ def _share_payload(share) -> dict[str, Any]:
             continue
         entry: dict[str, Any] = {
             "service": service.id, "name": service.name, "kind": service.kind,
-            "mode": service.mode, "rev": service.rev,
+            "source": service.source, "mode": service.mode, "rev": service.rev,
             "visible": item.visible, "opacity": item.opacity,
-            "legend": service.legend, "bounds": _layer_bounds(service),
+            "legend": service.legend, "legend_spec": _share_legend(service),
+            "bounds": _layer_bounds(service),
         }
         if service.kind == "vector":
             entry["tiles"] = None
@@ -1295,6 +1314,30 @@ def asset(name: str) -> FileResponse:
     if not target.is_file():
         raise HTTPException(404, "unknown asset")
     return FileResponse(target)
+
+
+@app.get("/s/{token}")
+def share_page(token: str) -> FileResponse:
+    """只读页的正式入口：/s/<token> 出的还是 share.html。
+
+    前端从 pathname 里自己取 token（见 src/share/main.tsx），服务端不往 HTML 里注东西——
+    一份产物、一个入口，链接长短不随 token 变。
+    """
+    return _share_html()
+
+
+@app.get("/share.html")
+def share_page_plain() -> FileResponse:
+    """直通：手敲 share.html?token=... 也能看（排查用，不是对外入口）"""
+    return _share_html()
+
+
+def _share_html() -> FileResponse:
+    built = DIST / "share.html"
+    if not built.exists():
+        raise HTTPException(500, f"缺分享页产物：先 `pnpm -C frontend build`（期望 {built}）")
+    return FileResponse(built, media_type="text/html")
+
 
 
 if __name__ == "__main__":

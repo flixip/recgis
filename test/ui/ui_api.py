@@ -35,6 +35,14 @@ class Api:
     def services(self) -> list[dict]:
         return self.call("/api/services").get("services", [])
 
+    def maps(self) -> list[dict]:
+        return self.call("/api/maps").get("maps", [])
+
+    def clear_maps(self) -> None:
+        """地图也要清：同名会挂 v1，不清的话第二条剧本量到的是上一轮留下的那张。"""
+        for doc in self.maps():
+            self.call(f"/api/maps/{doc['id']}", "DELETE")
+
     def clear(self) -> None:
         for service in self.services():
             self.call(f"/api/services/{service['id']}", "DELETE")

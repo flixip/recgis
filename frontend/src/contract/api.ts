@@ -5,8 +5,8 @@
  */
 import type {
   BrowseDto, ClassifyDto, CogStateDto, ConversionDto, Counts, DeletionDto, ExpressionDto,
-  LegendConfigDto, LegendDto, MosaicDto, RampDto, RasterInfoDto, ServiceDto, SpecDto, TableDto,
-  ToolCheckDto, ToolInfoDto, ToolJobDto,
+  LegendConfigDto, LegendDto, MapDto, MosaicDto, RampDto, RasterInfoDto, ServiceDto,
+  ShareViewDto, SpecDto, TableDto, ToolCheckDto, ToolInfoDto, ToolJobDto,
   VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
 } from './types'
 
@@ -110,6 +110,34 @@ export const api = {
   /** 瓦片模板：Leaflet 自己填 {z}/{x}/{y}，服务 id + rev 决定地址 */
   tileUrl: (serviceId: string, rev: number) =>
     `${BASE}/api/services/${encodeURIComponent(serviceId)}/tiles/{z}/{x}/{y}.png?rev=${rev}`,
+
+  /* -------------------------------------------------------- 地图与只读分享 */
+
+  maps: () => request<{ maps: MapDto[]; home: string }>('/api/maps'),
+
+  mapCreate: (body: { name?: string; layers?: unknown[]; view?: unknown; basemap?: string | null }) =>
+    request<MapDto>('/api/maps', json(body)),
+
+  mapUpdate: (id: string, patch: Record<string, unknown>) =>
+    request<MapDto>(`/api/maps/${encodeURIComponent(id)}`,
+      { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) }),
+
+  mapDelete: (id: string) =>
+    request<{ deleted: boolean; id: string; shares: string[] }>(
+      `/api/maps/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  /** 挂出去：一张图一个 token，重复调用返回同一个 */
+  mapShare: (id: string) =>
+    request<{ token: string; map_id: string; url: string; created_at: number }>(
+      `/api/maps/${encodeURIComponent(id)}/share`, { method: 'POST' }),
+
+  shareRevoke: (token: string) =>
+    request<{ deleted: boolean; token: string }>(`/api/shares/${encodeURIComponent(token)}`,
+      { method: 'DELETE' }),
+
+  /** 只读投影：只读页拿这一份就能画出整张图，不需要再问服务表 */
+  shareView: (token: string) =>
+    request<ShareViewDto>(`/api/share/${encodeURIComponent(token)}`),
 
   /* -------------------------------------------------------------- 服务层 */
 

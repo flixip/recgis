@@ -25,8 +25,8 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field, fields
-from typing import Any, Callable, ClassVar
+from dataclasses import MISSING, dataclass, field, fields
+from typing import Any, Callable, ClassVar, get_origin, get_type_hints
 
 ERROR = "error"
 WARNING = "warning"
@@ -103,6 +103,33 @@ def _flag(form: dict[str, Any], key: str, default: bool = False) -> bool:
     return bool(value)
 
 
+_KINDS: dict[Any, str] = {str: "text", int: "number", float: "number", bool: "flag"}
+
+
+def signature(params: "type[Params]") -> list[dict[str, Any]]:
+    """入参字段签名：面板、CLI、agent 都从这一处知道"能填哪几个键"。
+
+    只描述形状（名字/类型/必填/默认），不描述规则——范围、枚举、路径存不存在
+    仍然只在 validate 里判断，否则就出现"签名说行、校验说不行"的第二份真相。
+    """
+    hints = get_type_hints(params)
+    out: list[dict[str, Any]] = []
+    for item in fields(params):
+        hint = hints.get(item.name, str)
+        if get_origin(hint) is list:
+            kind = "list"
+        else:
+            kind = _KINDS.get(hint, "text")
+        required = item.default is MISSING and item.default_factory is MISSING
+        out.append({
+            "name": item.name,
+            "kind": kind,
+            "required": required,
+            "default": None if required or item.default is MISSING else item.default,
+        })
+    return out
+
+
 @dataclass
 class Params:
     """入参数据类：字段就是面板上的控件，validate 只回答"哪些不满足"。"""
@@ -132,8 +159,9 @@ class Tool:
     def run(self, params: Params, report: Callable[[str, int], None]) -> dict[str, Any]:
         raise NotImplementedError
 
-    def describe(self) -> dict[str, str]:
-        return {"id": self.id, "title": self.title, "brief": self.brief}
+    def describe(self) -> dict[str, Any]:
+        return {"id": self.id, "title": self.title, "brief": self.brief,
+                "fields": signature(self.params)}
 
 
 @dataclass
@@ -214,4 +242,4 @@ class Jobs:
 
 
 __all__ = ['Check', 'ERROR', 'Issue', 'Job', 'Jobs', 'Params', 'Tool', 'WARNING',
-           '_flag', '_number', '_picks', '_text']
+           '_flag', '_number', '_picks', '_text', 'signature']

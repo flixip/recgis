@@ -236,14 +236,19 @@ export interface MapDto {
 export interface ShareLayerDto {
   service: string
   name: string
-  kind: ResourceKind
+  kind: ResourceKind | 'mosaic'
+  source: 'local' | 'external'
   mode: RenderMode | null
   rev: number
   visible: boolean
   opacity: number
   /** 已拼好 token 的瓦片模板，前端直接喂 Leaflet——观看者拿不到别的服务 */
-  tiles: string
+  tiles: string | null
+  /** 矢量层：要素地址（同一命名空间，已按 token 作用域） */
+  features: string | null
   legend: LegendConfigDto
+  /** 色标本身（连续/分级/逐值）：与工作台同一份，前端不自己按 colormap 猜 */
+  legend_spec: LegendDto | null
   bounds: [[number, number], [number, number]] | null
 }
 
