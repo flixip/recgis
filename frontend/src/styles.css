@@ -83,6 +83,7 @@
   /* 领域色：栅格 / 矢量 / 旁车徽标 */
   --mgis-kind-raster: var(--mgis-accent);
   --mgis-kind-vector: #17a06d;
+  --mgis-kind-table: #8a7ec8;
   --mgis-tag-text: #7a5af8;
   --mgis-tag-bg: #f1edff;
   --mgis-icon-dir: #d9a33c;
@@ -160,6 +161,7 @@
 
   --mgis-kind-raster: #4a8cf7;
   --mgis-kind-vector: #3ecf8e;
+  --mgis-kind-table: #a99cf0;
   --mgis-tag-text: #b4a4ff;
   --mgis-tag-bg: rgba(122, 90, 248, .18);
   --mgis-icon-dir: #e0b552;
@@ -730,6 +732,8 @@ body {
 .mgis-row-icon.is-dir { color: var(--mgis-icon-dir); }
 .mgis-row-icon.is-raster { color: var(--mgis-kind-raster); }
 .mgis-row-icon.is-vector { color: var(--mgis-kind-vector); }
+/* 表不是地理数据：用中性色，别和"能上地图的东西"抢同一套彩色 */
+.mgis-row-icon.is-table { color: var(--mgis-kind-table, var(--mgis-text-mid)); }
 .mgis-row-icon.is-service { color: var(--mgis-icon-service); }
 .mgis-row-icon.is-service.is-external { color: var(--mgis-tag-text); }
 .mgis-row-icon.is-base { color: var(--mgis-icon-service); }

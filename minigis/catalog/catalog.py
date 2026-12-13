@@ -14,14 +14,18 @@ from minigis.catalog.info import (
     TABLE_LIMIT, TABLE_MAX, attribute_page, expression_info, raster_info, vector_info,
 )
 from minigis.catalog.model import (
-    AttributePage, CogState, Conversion, ConversionMode, Deletion, FeaturePage,
-    RasterInfo, Resource, VectorInfo, VectorState, View,
+    AttributePage, CogState, Conversion, ConversionMode, Deletion,
+    FeaturePage, RasterInfo, Resource, TablePage, TableState, VectorInfo,
+    VectorState, View,
 )
 from minigis.catalog.mosaic import MosaicError as mosaic_error
 from minigis.catalog.mosaic import info as mosaic_info
 from minigis.catalog.mosaic import inspect as mosaic_inspect
 from minigis.catalog.mosaic import state as mosaic_state
 from minigis.catalog.scan import Rule, Scanner
+from minigis.catalog.table import TABLE_LIMIT as TABLE_PAGE_LIMIT
+from minigis.catalog.table import page as table_page
+from minigis.catalog.table import state as table_state
 from minigis.catalog.vector import VECTOR_LIMIT
 from minigis.catalog.vector import check as vector_check
 from minigis.catalog.vector import features as vector_features
@@ -140,6 +144,17 @@ class Catalog:
                  simplify: float | None = None) -> FeaturePage:
         '''取前 limit 个要素，统一到 WGS84；给的是不是全量看 truncated。'''
         return vector_features(path, layer=layer, limit=limit, simplify=simplify)
+
+    # -------------------------------------------------------------- 表（不是地理数据）
+
+    def table(self, path, sheet: str | None = None) -> TableState:
+        '''表的结构与列摘要：类型、缺失、唯一值数、范围。没有坐标系，也没有范围。'''
+        return table_state(path, sheet)
+
+    def table_page(self, path, *, sheet: str | None = None,
+                   offset: int = 0, limit: int = TABLE_PAGE_LIMIT) -> TablePage:
+        '''表的一页：offset/limit 分页，列定义跟第一页同一份。'''
+        return table_page(path, sheet=sheet, offset=offset, limit=limit)
 
     def convert(self, path, *, mode: ConversionMode = "auto",
                 factors: tuple[int, ...] | None = None,

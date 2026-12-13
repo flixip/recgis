@@ -1,13 +1,30 @@
 /** 属性表页：一次只读一页，翻页只换数据不动选中。
  *
- * 前端不做切片——服务端已经按 skip_features/max_features 分页；
- * 前端再切一次等于把整份要素 load 进内存，大文件必炸。
+ * 前端不做切片——服务端已经按 offset/limit 分页；
+ * 前端再切一次等于把整份数据 load 进内存，大文件必炸。
+ *
+ * 吃的是"一页"的最小形状：矢量属性表（/api/vector/table，列带 dtype）
+ * 与表资源（/api/table/page，列带 kind）都能喂进来，这里只用到名字。
  */
-import type { TableDto } from '../../contract/types'
 import { cell } from './format'
 
+export interface PageColumn {
+  name: string
+  dtype?: string
+}
+
+/** 一页表格的最小契约：两种端点共用这一个（字段名由后端对齐，见 model.py） */
+export interface PageLike {
+  columns: PageColumn[]
+  rows: (string | number | boolean | null)[][]
+  offset: number
+  limit: number
+  total: number
+  truncated: boolean
+}
+
 interface Props {
-  table: TableDto | null
+  table: PageLike | null
   busy: boolean
   onPage: (offset: number) => void
 }
@@ -26,7 +43,7 @@ export function AttributeTab({ table, busy, onPage }: Props) {
           <thead>
             <tr>
               {table.columns.map((column) => (
-                <th key={column.name} title={`${column.name} · ${column.dtype}`}>
+                <th key={column.name} title={column.dtype ? `${column.name} · ${column.dtype}` : column.name}>
                   {column.name}
                 </th>
               ))}
@@ -60,7 +77,6 @@ export function AttributeTab({ table, busy, onPage }: Props) {
 
       <div className="mgis-note">
         每页 {table.limit} 行，按页向服务端要；表格不落盘、不进内存
-      </div>
-    </div>
+      </div>    </div>
   )
 }

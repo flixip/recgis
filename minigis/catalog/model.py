@@ -10,9 +10,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import ClassVar, Literal
+from typing import Any, ClassVar, Literal
 
-ResourceKind = Literal["raster", "vector", "mosaic"]
+# table 是第四种资源，但它不是地理数据：没有范围、不进地图的 layers。
+# 这条口径在类型层面就分开，不靠"有没有坐标列"来判断（见 catalog.table）。
+ResourceKind = Literal["raster", "vector", "mosaic", "table"]
 SidecarRole = Literal["aux", "overview", "world", "projection", "style", "metadata", "part"]
 OverviewSource = Literal["internal", "external", "none"]
 SkipReason = Literal["hidden", "junk", "sidecar", "unrecognized", "directory"]
@@ -104,9 +106,13 @@ class View:
         return tuple(r for r in self.resources if r.kind == "mosaic")
 
     @property
+    def table(self) -> tuple[Resource, ...]:
+        return tuple(r for r in self.resources if r.kind == "table")
+
+    @property
     def counts(self) -> dict[str, int]:
         return {"raster": len(self.raster), "vector": len(self.vector),
-                "mosaic": len(self.mosaic),
+                "mosaic": len(self.mosaic), "table": len(self.table),
                 "resources": len(self.resources), "skipped": len(self.skipped)}
 
     def find(self, relative: str | Path) -> Resource | None:
@@ -506,6 +512,85 @@ class AttributePage:
 
     def to_dict(self) -> dict:
         return {"layer": self.layer,
+                "columns": [item.to_dict() for item in self.columns],
+                "rows": [list(row) for row in self.rows],
+                "offset": self.offset, "limit": self.limit,
+                "total": self.total, "truncated": self.truncated}
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnSpec:
+    '''表的一列：类型 + 抽样摘要。
+
+    kind 只有 int/float/text/datetime/bool 五种，**不猜日期**：
+    csv 里的 "2020-01" 到底是日期还是编号只有人知道，硬转成时间轴会画出假图；
+    xlsx 自带 datetime 类型，那是文件说的，不是我们猜的。
+
+    unique=None 表示去重个数超过上限（"很多"），不是"零个"。
+    '''
+    name: str
+    kind: Literal["int", "float", "text", "datetime", "bool"] = "text"
+    missing: int = 0
+    unique: int | None = None
+    min: Any = None
+    max: Any = None
+    mean: float | None = None
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "kind": self.kind, "missing": self.missing,
+                "unique": self.unique, "min": self.min, "max": self.max,
+                "mean": self.mean}
+
+
+@dataclass(frozen=True, slots=True)
+class TableState:
+    '''一张表长什么样：几层、几行几列、每列什么类型。
+
+    没有 geometry / crs / bounds——**表不是地理数据**，
+    它永远不进地图的 layers，只作为图表的源（或者属性表本身给人看）。
+    摘要走 pandas 全表，不存在"抽样口径"这回事（真正卡住的是文件大小）。
+    '''
+    path: Path
+    format: str = "csv"                 # csv | xlsx
+    sheets: tuple[str, ...] = ()        # xlsx 的层；csv 没有层
+    sheet: str | None = None
+    columns: tuple[ColumnSpec, ...] = ()
+    rows: int = 0
+    size: int = 0
+    mtime: float = 0.0
+
+    @property
+    def name(self) -> str:
+        return self.path.name
+
+    @property
+    def multi_sheet(self) -> bool:
+        return len(self.sheets) > 1
+
+    def to_dict(self) -> dict:
+        return {"path": self.path.as_posix(), "name": self.name,
+                "format": self.format, "sheets": list(self.sheets),
+                "sheet": self.sheet, "multi_sheet": self.multi_sheet,
+                "columns": [item.to_dict() for item in self.columns],
+                "rows": self.rows, "size": self.size, "mtime": self.mtime}
+
+
+@dataclass(frozen=True, slots=True)
+class TablePage:
+    '''表的一页。to_dict 与 AttributePage 同形（前端一个表格组件吃两种页）。'''
+    sheet: str | None
+    columns: tuple[ColumnSpec, ...] = ()
+    rows: tuple[tuple, ...] = ()
+    offset: int = 0
+    limit: int = 0
+    total: int = 0
+
+    @property
+    def truncated(self) -> bool:
+        return self.offset + len(self.rows) < self.total
+
+    def to_dict(self) -> dict:
+        return {"sheet": self.sheet,
                 "columns": [item.to_dict() for item in self.columns],
                 "rows": [list(row) for row in self.rows],
                 "offset": self.offset, "limit": self.limit,

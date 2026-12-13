@@ -61,6 +61,8 @@ ROOT = Path(__file__).resolve().parents[2]          # E:\github\minigis
 # 两份前端会让人分不清"看到的是哪个版本"。
 DIST = Path(__file__).resolve().parents[1] / "webui" / "dist"
 DEMO = Path(os.environ.get("MINIGIS_DEMO") or ROOT / "test_data" / "2019_autumn.cog.tif")
+# 表的演示档：catalog 挂上 test_data 时它是第一张能被认出来的表（没有就 404，正常）
+DEMO_TABLE = Path(os.environ.get("MINIGIS_DEMO_TABLE") or ROOT / "test_data" / "cities.csv")
 TITILER = os.environ.get("TITILER_URL", "http://127.0.0.1:8000").rstrip("/")
 
 # 选文件夹时这些目录不列（Linux 的隐藏目录由前导点统一挡掉）
@@ -296,6 +298,14 @@ def _need_path(body: dict[str, Any]) -> str:
     return path
 
 
+def _need_table(path: str) -> None:
+    """表端点只吃白名单里的表格后缀：别的进来直接 400 并指路。"""
+    if not Path(path).exists():
+        raise HTTPException(404, f"文件不存在：{path}")
+    if CATALOG.RULE.kind_of(Path(path).name) != "table":
+        raise HTTPException(400, f"不是表格文件：{Path(path).name}（走 /api/raster/info 或 /api/vector/info）")
+
+
 def _need_vector(path: str) -> None:
     """矢量端点只吃白名单里的矢量后缀：栅格进来直接 400，别让它变成 500。"""
     if not Path(path).exists():
@@ -431,8 +441,11 @@ def api_catalog_unmount(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 @app.post("/api/catalog/inspect")
 def api_catalog_inspect(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     path = _need_path(body)
-    if CATALOG.RULE.kind_of(Path(path).name) == "vector":
+    kind = CATALOG.RULE.kind_of(Path(path).name)
+    if kind == "vector":
         raise HTTPException(400, "矢量不走 inspect（概览那套只对栅格有意义），看 /api/vector/state")
+    if kind == "table":
+        raise HTTPException(400, "表不走 inspect（没有概览这回事），看 /api/table/state")
     try:
         return CATALOG.inspect(path).to_dict()
     except Exception as exc:                       # noqa: BLE001
@@ -582,6 +595,9 @@ def _need_publishable(path: str) -> str:
     if kind == "vector":
         CATALOG.vector(path)                     # 坏文件在这里就报，别等前端要要素
         return "vector"
+    if kind == "table":
+        CATALOG.table(path)                      # 读一遍表头：坏 csv / 加密 xlsx 当场报
+        return "table"
     if kind != "raster":
         raise HTTPException(400, f"不认识的数据类型：{target.name}")
     state = CATALOG.inspect(path)
@@ -625,6 +641,10 @@ def api_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
                 _bands_ok(first, render_raw)
             else:
                 render_raw = _auto(str(first)).to_config()
+        elif kind == "table":
+            if body.get("render"):
+                raise HTTPException(422, "表服务没有渲染参数（表格不上地图，只当属性表与图表的源）")
+            render_raw = None
         elif body.get("render"):
             raise HTTPException(422, "矢量服务没有渲染参数（描边/填充是图层的事）")
         else:
@@ -647,7 +667,7 @@ def api_service_update(sid: str, body: dict[str, Any] = Body(...)) -> dict[str, 
         raise HTTPException(422, "外部服务没有渲染参数可改（URL 就是它的全部事实）")
     if "render" in body and service.source == "local":
         if service.kind not in ("raster", "mosaic"):
-            raise HTTPException(422, "矢量服务没有渲染参数")
+            raise HTTPException(422, "这个服务没有渲染参数（矢量、表都不上地图渲染那一套）")
         raw = body.get("render")
         if raw is None:
             # 传 null = 回到推荐档：也是当场算成具体值，不存"回头看"的空档
@@ -704,13 +724,21 @@ def _shares_of_map(map_id: str) -> list[str]:
 
 
 def _check_new_layers(doc, layers) -> None:
-    """新加的层必须指向活着的服务；已有层允许继续引用（服务删了就显示成"失效"）。"""
+    """新加的层必须指向活着的服务，且必须是能上地图的东西。
+
+    表被明确挡在这里，不是忘了：表没有范围，它不占地图上的位置。
+    一旦允许它进 layers，前端每处都要判断"这层是不是没有几何"，图表也会
+    被绑到图层上——那正是"表不是地理数据"这条口径要避免的事。
+    """
     known = {layer.service for layer in (doc.layers if doc else ())}
     for layer in layers:
         if layer.service in known:
             continue
-        if SERVICES.get(layer.service) is None:
+        service = SERVICES.get(layer.service)
+        if service is None:
             raise HTTPException(422, f"没有这个服务：{layer.service}（先发布，再放进地图）")
+        if service.kind == "table":
+            raise HTTPException(422, f"表不是图层：{service.name} 没有范围，不进地图（图表走另一条线）")
 
 
 def _layer_bounds(service) -> list[list[float]] | None:
@@ -820,7 +848,7 @@ def _share_payload(share) -> dict[str, Any]:
     missing = 0
     for item in doc.layers:
         service = SERVICES.get(item.service)
-        if service is None or service.stale:
+        if service is None or service.stale or service.kind == "table":
             missing += 1
             continue
         entry: dict[str, Any] = {
@@ -894,6 +922,8 @@ def api_service_spec(sid: str) -> dict[str, Any]:
     meta 里多给一个 sources 说明"这一份由几块拼的"。
     """
     service = _need_service(sid)
+    if service.kind == "table":
+        raise HTTPException(400, "表服务没有 spec：它不上地图，看 /api/table/state")
     path = _service_source(service)
     if service.kind == "mosaic":
         first, count = _mosaic_first(path)
@@ -917,6 +947,8 @@ def api_service_spec(sid: str) -> dict[str, Any]:
 def api_service_tile(sid: str, z: int, x: int, y: int) -> Response:
     """服务瓦片：rev 只当缓存键，永远按当前渲染出图（旧 rev 的 URL 不会再被请求）。"""
     service = _need_service(sid)
+    if service.kind == "table":
+        raise HTTPException(400, "表服务没有瓦片：它不是地理数据，不进地图")
     path = _service_source(service)
     if not _tile_covers(z, x, y, path.as_posix()):
         return Response(content=BLANK_TILE, media_type="image/png",
@@ -1293,6 +1325,34 @@ def api_vector_table(path: str | None = None, layer: str | None = None,
     try:
         return CATALOG.vector_table(target, layer=layer,
                                     offset=offset, limit=limit).to_dict()
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+
+
+@app.get("/api/table/state")
+def api_table_state(path: str | None = None, sheet: str | None = None) -> dict[str, Any]:
+    """表的结构 + 每列摘要：类型、缺失、唯一值数、数值范围。
+
+    表没有坐标系也没有范围——它不是地理数据，不进地图。这一条不是限制，
+    是口径：能上地图的东西才有图层，表只有"数据"和"怎么展示"。
+    """
+    target = path or str(DEMO_TABLE)
+    _need_table(target)
+    try:
+        return CATALOG.table(target, sheet).to_dict()
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+
+
+@app.get("/api/table/page")
+def api_table_page(path: str | None = None, sheet: str | None = None,
+                   offset: int = 0, limit: int = CATALOG.TABLE_LIMIT) -> dict[str, Any]:
+    """表的一页：offset/limit 分页，limit 上限 TABLE_MAX。越界给空页 + total。"""
+    target = path or str(DEMO_TABLE)
+    _need_table(target)
+    try:
+        return CATALOG.table_page(target, sheet=sheet,
+                                  offset=offset, limit=limit).to_dict()
     except Exception as exc:                       # noqa: BLE001
         raise _catalog_failure(exc) from exc
 

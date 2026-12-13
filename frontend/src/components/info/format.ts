@@ -34,5 +34,10 @@ export function boundsText(bounds: [number, number, number, number] | null): str
 export function cell(value: string | number | boolean | null): string {
   if (value === null) return '—'
   if (typeof value === 'boolean') return value ? '是' : '否'
+  // 后端把 datetime 序列化成 isoformat（'2020-01-01T00:00:00'）；
+  // 表里不涉及时区，把 T 换成空格就够了，别另造一种格式
+  if (typeof value === 'string') {
+    return value.replace(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/, '$1 $2')
+  }
   return String(value)
 }

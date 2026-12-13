@@ -1,7 +1,8 @@
 /** 这些类型是 gisserver 的 DTO 形状（见 minigis/catalog/model.py 的 to_dict）。
  *  字段名就是契约：改这里必须同时改 Python 侧和测试。 */
 
-export type ResourceKind = 'raster' | 'vector' | 'mosaic'
+/** 四种资源：table 不是地理数据——没有范围、不进地图，只当属性表与图表的源。 */
+export type ResourceKind = 'raster' | 'vector' | 'mosaic' | 'table'
 
 export interface SidecarDto {
   path: string
@@ -29,6 +30,8 @@ export interface SkippedDto {
 export interface Counts {
   raster: number
   vector: number
+  mosaic: number
+  table: number
   resources: number
   skipped: number
 }
@@ -417,6 +420,46 @@ export interface VectorInfoDto {
 export interface TableDto {
   layer: string | null
   columns: FieldSpecDto[]
+  rows: (string | number | boolean | null)[][]
+  offset: number
+  limit: number
+  total: number
+  truncated: boolean
+}
+
+/* ---------------------------------------------------------------- 表（不是地理数据） */
+/* 与 minigis/catalog/model.py 的 ColumnSpec / TableState / TablePage 对位。
+   kind 只有五种，**没有时间列以外的日期猜测**：csv 里的 "2020-01" 是 text。 */
+
+export interface ColumnSpecDto {
+  name: string
+  kind: 'int' | 'float' | 'text' | 'datetime' | 'bool'
+  missing: number
+  /** null = 去重个数超过上限（"很多"），不是零个 */
+  unique: number | null
+  min: string | number | null
+  max: string | number | null
+  mean: number | null
+}
+
+/** GET /api/table/state：结构 + 列摘要。没有 geometry / crs / bounds。 */
+export interface TableStateDto {
+  path: string
+  name: string
+  format: 'csv' | 'xlsx'
+  sheets: string[]
+  sheet: string | null
+  multi_sheet: boolean
+  columns: ColumnSpecDto[]
+  rows: number
+  size: number
+  mtime: number
+}
+
+/** GET /api/table/page 的一页：与矢量属性表同形，只是 sheet 代替 layer。 */
+export interface TablePageDto {
+  sheet: string | null
+  columns: ColumnSpecDto[]
   rows: (string | number | boolean | null)[][]
   offset: number
   limit: number

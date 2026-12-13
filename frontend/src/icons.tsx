@@ -202,6 +202,14 @@ export const StackIcon = ({ size = 15, className }: IconProps) => (
   </svg>
 )
 
+/** 表：带表头的一页——"有列名、有行，但没有范围"（它不是地理数据） */
+export const TableIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <rect x="3.4" y="4.6" width="17.2" height="14.8" rx="1.8" />
+    <path d="M3.4 9.4h17.2M9.2 9.4v10M15 9.4v10" />
+  </svg>
+)
+
 /** 表达式：一条折线——"在像元上算一步" */
 export const FormulaIcon = ({ size = 15, className }: IconProps) => (
   <svg {...base(size)} className={className}>

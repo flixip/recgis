@@ -24,6 +24,9 @@ class Rule:
     # 镶嵌描述：不是像素，是"哪个瓦片找哪几个文件"的索引（见 catalog.mosaic）。
     # 它和栅格一样能入图，但属性、发布门槛、删除都走各自的分支，所以单列一个 kind。
     MOSAIC: ClassVar[frozenset[str]] = frozenset({".mosjson"})
+    # 表：不是地理数据，永远不进地图；能发布成服务，只作为属性表与图表的源。
+    # .xls（老二进制格式）不认：pandas 读它要 xlrd，为一个过时格式多带一个依赖不值。
+    TABLE: ClassVar[frozenset[str]] = frozenset({".csv", ".xlsx", ".xlsm"})
 
     # shapefile 是一个家族：.shp 是本体，其余是旁车（.prj 单独给 projection）
     SHAPEFILE: ClassVar[dict[str, SidecarRole]] = {
@@ -56,6 +59,8 @@ class Rule:
             return "vector"
         if suffix in cls.MOSAIC:
             return "mosaic"
+        if suffix in cls.TABLE:
+            return "table"
         return None
 
     @classmethod

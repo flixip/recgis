@@ -22,7 +22,8 @@ interface Row {
   color: string
 }
 
-const KIND_LABEL: Record<ShareLayerDto['kind'], string> = { raster: '栅', vector: '矢', mosaic: '镶' }
+/** 表不会出现在分享页的图层里（后端发布时就算 missing），补键只为类型闭合 */
+const KIND_LABEL: Record<ShareLayerDto['kind'], string> = { raster: '栅', vector: '矢', mosaic: '镶', table: '表' }
 
 export function SharedMap({ token }: { token: string }) {
   const [doc, setDoc] = useState<ShareViewDto | null>(null)

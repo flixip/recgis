@@ -6,8 +6,8 @@
 import type {
   BrowseDto, ClassifyDto, CogStateDto, ConversionDto, Counts, DeletionDto, ExpressionDto,
   LegendConfigDto, LegendDto, MapDto, MosaicDto, RampDto, RasterInfoDto, ServiceDto,
-  ShareViewDto, SpecDto, TableDto, ToolCheckDto, ToolInfoDto, ToolJobDto,
-  VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
+  ShareViewDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto, ToolInfoDto,
+  ToolJobDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
 } from './types'
 
 const BASE: string =
@@ -194,6 +194,17 @@ export const api = {
   vectorTable: (path: string, layer: string | null | undefined, offset: number, limit: number) =>
     request<TableDto>(`/api/vector/table?path=${encodeURIComponent(path)}&offset=${offset}&limit=${limit}`
       + (layer ? `&layer=${encodeURIComponent(layer)}` : '')),
+
+  /* -------------------------------------------------------------- 表（不是地理数据） */
+  /* 表不上地图：它只有结构与行，entry 是 /api/table/state，没有 spec / tiles。 */
+
+  tableState: (path: string, sheet?: string | null) =>
+    request<TableStateDto>(`/api/table/state?path=${encodeURIComponent(path)}`
+      + (sheet ? `&sheet=${encodeURIComponent(sheet)}` : '')),
+
+  tablePage: (path: string, sheet: string | null | undefined, offset: number, limit: number) =>
+    request<TablePageDto>(`/api/table/page?path=${encodeURIComponent(path)}&offset=${offset}&limit=${limit}`
+      + (sheet ? `&sheet=${encodeURIComponent(sheet)}` : '')),
 
   /* -------------------------------------------------------------- 工具层 */
   /* check 立刻校（errors 阻断、warnings 提醒，按字段回）；run 起作业；

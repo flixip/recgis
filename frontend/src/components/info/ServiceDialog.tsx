@@ -10,7 +10,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../contract/api'
 import type {
-  LegendConfigDto, RasterInfoDto, ServiceDto, SpecDto, TableDto, VectorInfoDto,
+  LegendConfigDto, RasterInfoDto, ServiceDto, SpecDto, TableDto, TablePageDto,
+  TableStateDto, VectorInfoDto,
 } from '../../contract/types'
 import { TABLE_LIMIT } from '../../domain/table'
 import { Modal } from '../Modal'
@@ -19,6 +20,7 @@ import { LegendOnlyForm } from '../legend/LegendOnlyForm'
 import { RasterGeneral } from './RasterGeneral'
 import { Row, Section } from './parts'
 import { RenderEditor } from './RenderEditor'
+import { TableGeneral } from './TableGeneral'
 import { VectorGeneral } from './VectorGeneral'
 
 type Tab = 'general' | 'render' | 'table'
@@ -37,12 +39,15 @@ const MODE_LABEL: Record<string, string> = {
 export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) {
   const isExternal = service.source === 'external'
   const isVector = service.kind === 'vector'
+  /** 表服务：和矢量一样"属性从真源继承"，但它连渲染页都没有（图表是文档的事） */
+  const isTable = service.kind === 'table'
 
   const [tab, setTab] = useState<Tab>('general')
   const [spec, setSpec] = useState<SpecDto | null>(null)
   const [raster, setRaster] = useState<RasterInfoDto | null>(null)
   const [vector, setVector] = useState<VectorInfoDto | null>(null)
-  const [table, setTable] = useState<TableDto | null>(null)
+  const [tableState, setTableState] = useState<TableStateDto | null>(null)
+  const [table, setTable] = useState<TableDto | TablePageDto | null>(null)
   const [tableBusy, setTableBusy] = useState(false)
   const [loading, setLoading] = useState(!isExternal)
   const [error, setError] = useState<string | null>(null)
@@ -56,6 +61,16 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
     setError(null)
     const load = async () => {
       try {
+        if (isTable) {
+          const [state, first] = await Promise.all([
+            api.tableState(service.path as string, null),
+            api.tablePage(service.path as string, null, 0, TABLE_LIMIT),
+          ])
+          if (!alive) return
+          setTableState(state)
+          setTable(first)
+          return
+        }
         if (isVector) {
           const info = await api.vectorInfo(service.path as string)
           const page = await api.vectorTable(service.path as string, info.layer, 0, TABLE_LIMIT)
@@ -82,13 +97,15 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
     }
     void load()
     return () => { alive = false }
-  }, [service.id, service.path, isExternal, isVector])
+  }, [service.id, service.path, isExternal, isVector, isTable])
 
   const pageTable = async (offset: number) => {
     if (!service.path) return
     setTableBusy(true)
     try {
-      setTable(await api.vectorTable(service.path, vector?.layer, offset, TABLE_LIMIT))
+      setTable(isTable
+        ? await api.tablePage(service.path, tableState?.sheet ?? null, offset, TABLE_LIMIT)
+        : await api.vectorTable(service.path, vector?.layer, offset, TABLE_LIMIT))
     } catch (failure) {
       setError((failure as Error).message)
     } finally {
@@ -119,14 +136,17 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: 'general', label: 'General' },
-    ...(!isExternal ? [{ id: 'render' as Tab, label: '可视化' }] : []),
-    ...(!isExternal && isVector ? [{ id: 'table' as Tab, label: '属性表', count: table?.total }] : []),
+    // 表没有渲染参数可调：它不上地图，图的形态是文档里图表的事
+    ...(!isExternal && !isTable ? [{ id: 'render' as Tab, label: '可视化' }] : []),
+    ...(!isExternal && (isVector || isTable)
+      ? [{ id: 'table' as Tab, label: '属性表', count: table?.total }]
+      : []),
   ]
 
   const subtitle = (
     <>
       <span className={`mgis-kind mgis-kind--${service.kind}`} />
-      {isVector ? '矢量服务' : '栅格服务'} ·{' '}
+      {isTable ? '表服务' : isVector ? '矢量服务' : '栅格服务'} ·{' '}
       {isExternal ? '外部（只读）' : `v${service.rev}`}
       {service.mode && <> · {MODE_LABEL[service.mode] ?? service.mode}</>}
       {service.stale && <span className="mgis-tag mgis-tag--warn">真源失效</span>}
@@ -140,9 +160,11 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
       onClose={onClose}
       footer={
         <>
-          <button className="mgis-btn" onClick={() => onAddToMap(service)}>
-            加入地图
-          </button>
+          {!isTable && (
+            <button className="mgis-btn" onClick={() => onAddToMap(service)}>
+              加入地图
+            </button>
+          )}
           <span className="mgis-spacer" />
           <button className="mgis-btn" onClick={onClose}>关闭</button>
         </>
@@ -171,6 +193,10 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
                 它没有真源：没有属性、没有渲染参数，也不能改。要改就去改上游的瓦片服务。
               </div>
             </Section>
+          ) : isTable ? (
+            tableState
+              ? <TableGeneral table={tableState} />
+              : <div className="mgis-muted">{error ?? '读取表结构…'}</div>
           ) : loading || !(raster || vector) ? (
             <div className="mgis-muted">{error ? error : '读取真源属性…'}</div>
           ) : raster ? (

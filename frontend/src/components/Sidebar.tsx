@@ -16,7 +16,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BASEMAPS, baseMapUrl } from '../domain/basemap'
 import {
   ChevronIcon, FolderIcon, FolderOpenIcon, GearIcon, GlobeIcon, MoonIcon, MoreIcon,
-  PlusIcon, PublishIcon, RasterIcon, ServiceIcon, SunIcon, TrashIcon, VectorIcon, XIcon,
+  PlusIcon, PublishIcon, RasterIcon, ServiceIcon, SunIcon, TableIcon, TrashIcon,
+  VectorIcon, XIcon,
 } from '../icons'
 import { buildMounts, type DirNode, type MountNode } from '../domain/tree'
 import type { Theme } from '../state/theme'
@@ -181,10 +182,11 @@ export function Sidebar(props: Props & {
             {open ? <FolderOpenIcon /> : <FolderIcon />}
           </span>
           <span className="mgis-row-name">{node.name}</span>
-          {isRoot && (mount.raster > 0 || mount.vector > 0) && (
+          {isRoot && (mount.raster > 0 || mount.vector > 0 || mount.table > 0) && (
             <span className="mgis-row-count">
               {mount.raster > 0 && <em title={`${mount.raster} 个栅格`}>{mount.raster} 栅</em>}
               {mount.vector > 0 && <em title={`${mount.vector} 个矢量`}>{mount.vector} 矢</em>}
+              {mount.table > 0 && <em title={`${mount.table} 张表`}>{mount.table} 表</em>}
             </span>
           )}
           <span className="mgis-row-ops">
@@ -217,10 +219,13 @@ export function Sidebar(props: Props & {
            onClick={() => props.onSelect(resource)}>
         <span className="mgis-row-caret" />
         <span className={`mgis-row-icon is-${resource.kind}`}>
-          {resource.kind === 'vector' ? <VectorIcon /> : <RasterIcon />}
+          {resource.kind === 'vector'
+            ? <VectorIcon />
+            : resource.kind === 'table' ? <TableIcon /> : <RasterIcon />}
         </span>
         <span className="mgis-row-name">{resource.name}</span>
         {resource.kind === 'mosaic' && <span className="mgis-tag">镶嵌</span>}
+        {resource.kind === 'table' && <span className="mgis-tag">表</span>}
         {'has_external_overview' in resource && resource.has_external_overview && (
           <span className="mgis-tag">.ovr</span>
         )}
@@ -245,6 +250,7 @@ export function Sidebar(props: Props & {
 
   const totalRaster = mounts.reduce((sum, item) => sum + item.raster, 0)
   const totalVector = mounts.reduce((sum, item) => sum + item.vector, 0)
+  const totalTable = mounts.reduce((sum, item) => sum + item.table, 0)
   const tabCount: Record<Tab, number> = {
     files: mounts.length,
     services: services.length,
@@ -315,7 +321,7 @@ export function Sidebar(props: Props & {
               <div className="mgis-empty">
                 <FolderIcon size={22} />
                 <div>还没有连接文件夹</div>
-                <span>连上以后这里会列出能识别的栅格与矢量</span>
+                <span>连上以后这里会列出能识别的栅格、矢量与表</span>
               </div>
             )}
             {mounts.map((mount) => dirRow(mount.tree, 0, mount, true))}
@@ -371,19 +377,24 @@ export function Sidebar(props: Props & {
             {services.length === 0 && (
               <div className="mgis-tree-empty">还没有服务：点数据行的 ⤴ 发布，或「添加服务」</div>
             )}
-            {services.map((service) => (
+            {services.map((service) => {
+              const isTable = service.kind === 'table'
+              return (
               <div key={service.id}
                    className={`mgis-row mgis-row--svc${service.stale ? ' is-stale' : ''}`}
                    title={`${service.name}\n${service.source === 'external'
-                     ? service.url : service.path}\n点击加入地图`}
-                   onClick={() => props.onAddService(service)}>
+                     ? service.url : service.path}\n${isTable
+                     ? '表不是地理数据：点开看结构与列摘要' : '点击加入地图'}`}
+                   onClick={() => (isTable ? props.onOpenService(service) : props.onAddService(service))}>
                 <span className={`mgis-row-icon is-service${service.source === 'external' ? ' is-external' : ''}`}>
                   <ServiceIcon />
                 </span>
                 <span className="mgis-row-name">{service.name}</span>
-                {service.source === 'external'
-                  ? <span className="mgis-tag">外部</span>
-                  : service.mode && <span className="mgis-tag">{MODE_LABEL[service.mode] ?? service.mode}</span>}
+                {isTable
+                  ? <span className="mgis-tag">表</span>
+                  : service.source === 'external'
+                    ? <span className="mgis-tag">外部</span>
+                    : service.mode && <span className="mgis-tag">{MODE_LABEL[service.mode] ?? service.mode}</span>}
                 {service.stale && <span className="mgis-tag mgis-tag--warn">失效</span>}
                 <span className="mgis-row-ops">
                   <button className="mgis-icon-btn" title="属性与渲染参数"
@@ -397,9 +408,10 @@ export function Sidebar(props: Props & {
                     <TrashIcon />
                   </button>
                 </span>
-                <span className="mgis-row-size">v{service.rev}</span>
+                <span className="mgis-row-size">{isTable ? '表' : `v${service.rev}`}</span>
               </div>
-            ))}
+              )
+            })}
           </div>
         </section>
       )}
@@ -408,6 +420,7 @@ export function Sidebar(props: Props & {
         <div className="mgis-counts">
           <span>栅格 {totalRaster}</span>
           <span>矢量 {totalVector}</span>
+          {totalTable > 0 && <span>表 {totalTable}</span>}
           <span>挡掉 {view?.counts.skipped ?? 0}</span>
           {(view?.skipped.length ?? 0) > 0 && tab === 'files' && (
             <button className="mgis-link" onClick={() => setShowSkipped((value) => !value)}>

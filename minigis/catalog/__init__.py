@@ -32,10 +32,11 @@ from minigis.catalog.info import (
     TABLE_LIMIT, TABLE_MAX, attribute_page, raster_brief, raster_info, vector_info,
 )
 from minigis.catalog.model import (
-    AttributePage, BandStat, ClassBucket, CogState, Conversion, ConversionMode,
-    Deletion, FeaturePage, FieldSpec, GeometryCount, OverviewSource,
-    RasterInfo, ResidenceMode, Resource, ResourceKind, Sidecar, SidecarRole,
-    SkipReason, Skipped, VectorInfo, VectorLayer, VectorState, View,
+    AttributePage, BandStat, ClassBucket, CogState, ColumnSpec, Conversion,
+    ConversionMode, Deletion, FeaturePage, FieldSpec, GeometryCount,
+    OverviewSource, RasterInfo, ResidenceMode, Resource, ResourceKind, Sidecar,
+    SidecarRole, SkipReason, Skipped, TablePage, TableState, VectorInfo,
+    VectorLayer, VectorState, View,
 )
 from minigis.catalog.maps import (
     MapDoc, MapError, MapLayer, MapStore, MapView, Share, ShareStore,
@@ -46,6 +47,9 @@ from minigis.catalog.publish import (
     DEFAULT_HOME, MODE_LABEL, UNSET, Service, ServiceError, ServiceStore,
 )
 from minigis.catalog.scan import Rule, Scanner
+from minigis.catalog.table import TableError as TableFileError
+from minigis.catalog.table import page as table_page
+from minigis.catalog.table import state as table_state
 from minigis.catalog.vector import VECTOR_LIMIT, VECTOR_MAX
 from minigis.catalog.vector import check as vector_check
 from minigis.catalog.vector import features as vector_features
@@ -59,8 +63,10 @@ __all__ = [
     'Rule', 'Scanner',
     'RasterInfo', 'BandStat', 'ClassBucket', 'VectorInfo', 'FieldSpec',
     'GeometryCount', 'AttributePage',
+    'ColumnSpec', 'TableState', 'TablePage',
     'TABLE_LIMIT', 'TABLE_MAX', 'attribute_page', 'raster_brief', 'raster_info', 'vector_info',
     'VECTOR_LIMIT', 'VECTOR_MAX', 'vector_check', 'vector_features',
+    'table_state', 'table_page', 'TableFileError',
     'Service', 'ServiceStore', 'ServiceError', 'MODE_LABEL', 'DEFAULT_HOME', 'UNSET',
     'MapDoc', 'MapLayer', 'MapView', 'MapStore', 'MapError', 'MAP_UNSET',
     'Share', 'ShareStore', 'parse_map_layers', 'parse_map_view',

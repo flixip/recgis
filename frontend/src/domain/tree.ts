@@ -21,6 +21,7 @@ export interface MountNode {
   tree: DirNode
   raster: number
   vector: number
+  table: number
 }
 
 const norm = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
@@ -33,6 +34,7 @@ export function buildMounts(roots: string[], resources: ResourceDto[]): MountNod
     const tree = emptyDir(base.split('/').pop() || base, '')
     let raster = 0
     let vector = 0
+    let table = 0
 
     for (const resource of resources) {
       const full = norm(resource.path)
@@ -51,6 +53,7 @@ export function buildMounts(roots: string[], resources: ResourceDto[]): MountNod
       }
       node.files.push(resource)
       if (resource.kind === 'vector') vector += 1
+      else if (resource.kind === 'table') table += 1
       else raster += 1
     }
 
@@ -60,7 +63,7 @@ export function buildMounts(roots: string[], resources: ResourceDto[]): MountNod
       node.dirs.forEach(sort)
     }
     sort(tree)
-    return { root: base, name: tree.name, tree, raster, vector }
+    return { root: base, name: tree.name, tree, raster, vector, table }
   })
 }
 

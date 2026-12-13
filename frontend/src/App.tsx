@@ -22,7 +22,8 @@ import { useCatalog } from './state/useCatalog'
 import { useLayers } from './state/useLayers'
 import { initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
 import type {
-  CogStateDto, Layer, RasterInfoDto, ResourceDto, ServiceDto, TableDto, VectorInfoDto,
+  CogStateDto, Layer, RasterInfoDto, ResourceDto, ServiceDto, TableDto,
+  TablePageDto, TableStateDto, VectorInfoDto,
 } from './contract/types'
 
 /** 哪个 prefs 字段记着"这件控件落在哪个角"：挪的时候要看它是从哪挪过来的 */
@@ -49,6 +50,10 @@ export function App() {
   const [rasterInfo, setRasterInfo] = useState<RasterInfoDto | null>(null)
   const [vectorInfo, setVectorInfo] = useState<VectorInfoDto | null>(null)
   const [table, setTable] = useState<TableDto | null>(null)
+  /** 表资源（csv/xlsx）：结构与摘要 + 一页数据，与矢量属性表分开存——
+   *  它们的列定义不是同一种东西（一个讲 dtype，一个讲 int/float/text） */
+  const [tableState, setTableState] = useState<TableStateDto | null>(null)
+  const [tablePage, setTablePage] = useState<TablePageDto | null>(null)
   const [tableBusy, setTableBusy] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [fit, setFit] = useState<{ id: string; key: number } | null>(null)
@@ -126,6 +131,17 @@ export function App() {
       setRasterInfo(null)
       setVectorInfo(null)
       setTable(null)
+      setTableState(null)
+      setTablePage(null)
+      if (resource.kind === 'table') {
+        // 表没有坐标系也没有范围：一次拿结构与第一页，属性表页与它同一条端点
+        const [made, page] = await Promise.all([
+          api.tableState(resource.path), api.tablePage(resource.path, null, 0, TABLE_LIMIT),
+        ])
+        setTableState(made)
+        setTablePage(page)
+        return
+      }
       if (resource.kind === 'vector') {
         const info = await api.vectorInfo(resource.path)
         setVectorInfo(info)
@@ -144,9 +160,14 @@ export function App() {
 
   /** 属性表翻页：只换表，不动选中态，失败也不清空当前页 */
   const onTablePage = async (offset: number) => {
-    if (!selected || !vectorInfo) return
+    if (!selected) return
     setTableBusy(true)
     try {
+      if (selected.kind === 'table') {
+        setTablePage(await api.tablePage(selected.path, tableState?.sheet, offset, TABLE_LIMIT))
+        return
+      }
+      if (!vectorInfo) return
       setTable(await api.vectorTable(selected.path, vectorInfo.layer, offset, TABLE_LIMIT))
     } catch (error) {
       notify({ kind: 'error', text: (error as Error).message })
@@ -168,6 +189,12 @@ export function App() {
   /** 服务入图：本地栅格要 spec（图例+meta），本地矢量要要素页，外部服务什么都没有 */
   const onAddService = (service: ServiceDto) => run('add', async () => {
     register(service)
+    if (service.kind === 'table') {
+      // 表不是地理数据：没有范围、没有瓦片，加不进地图。它不是失败，
+      // 只是走另一条线（图表源），这一步会由「图表」那一批接上。
+      notify({ kind: 'ok', text: `表不进地图：${service.name} 是数据源，留给图表用` })
+      return
+    }
     if (service.source === 'external') {
       addLayer({
         id: service.id, service, kind: 'raster', visible: true, opacity: 1,
@@ -211,7 +238,8 @@ export function App() {
     })
   })
 
-  /** 发布真源为服务：发布成功就把这层加到地图上，省一次点击 */
+  /** 发布真源为服务：栅格/矢量发布成功就顺手入图，省一次点击；
+   *  表发布完只进服务列表——它进不了地图（onAddService 里会说清为什么）。 */
   const onPublish = (resource: ResourceDto) => run('publish', async () => {
     const service = await api.publish(resource.path)
     await refreshServices()
@@ -477,6 +505,8 @@ export function App() {
           raster={rasterInfo}
           vector={vectorInfo}
           table={table}
+          tableState={tableState}
+          tablePage={tablePage}
           tableBusy={tableBusy}
           state={state}
           loading={busy === 'inspect'}

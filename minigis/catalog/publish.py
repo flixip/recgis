@@ -220,7 +220,7 @@ class ServiceStore:
             else:
                 target = Path(path).expanduser()
                 kind = kind or Rule.kind_of(target.name)
-                if kind not in ("raster", "vector", "mosaic"):
+                if kind not in ("raster", "vector", "mosaic", "table"):
                     raise ServiceError(f"不认识的数据类型：{target.name}")
                 config = _canonical_render(render_raw)
                 base_name = name or _default_name(target, None, (config or {}).get("mode"))
