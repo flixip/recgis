@@ -222,7 +222,7 @@ body {
   overflow: hidden;
   animation: mgis-side-pop .16s ease-out both;
 }
-.mgis-cat--dock .mgis-side { width: 100%; height: auto; }
+.mgis-cat--dock .mgis-side { width: 100%; height: auto; max-height: inherit; }
 /* 与角上的把手同角、让开整个角队列（角有几件就往下让多深，见 CornerStack 量的
    --mgis-corner-XX），免得面板把自己那个按钮、连同同角的兄弟按钮一起盖住 */
 .mgis-cat--tl { left: 10px; top: calc(var(--mgis-corner-tl, 42px) + 8px); }
@@ -362,16 +362,25 @@ body {
 .mgis-dock-mini:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
 .mgis-dock-mini .is-down { transform: rotate(90deg); }
 
+/* 面板是一块小窗口：标题条（名字 + 签名 + 收起）压在顶上、一条分隔线、内容自己滚。
+   以前标题、简介、表单挤成一整块，看着像弹窗而不是停靠的窗口，滚起来还会把标题带走。 */
 .mgis-dock-panel {
-  width: 300px; max-height: calc(100vh - 180px); overflow: auto;
-  padding: 9px 10px 10px;
+  width: 300px; max-height: calc(100vh - 180px);
+  display: flex; flex-direction: column;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
   border-radius: var(--mgis-radius); box-shadow: 0 10px 28px rgba(18, 28, 40, .22);
+  overflow: hidden;
 }
-.mgis-dock-head { display: flex; align-items: center; gap: 6px; }
+.mgis-dock-head {
+  flex: none; display: flex; align-items: center; gap: 6px;
+  padding: 7px 6px 7px 11px;
+  background: var(--mgis-side-head-bg);
+  border-bottom: 1px solid var(--mgis-line);
+}
+.mgis-dock-body { flex: 1; min-height: 0; overflow: auto; padding: 9px 10px 10px; }
 .mgis-dock-title { font-size: var(--mgis-fs); font-weight: 600; color: var(--mgis-text-strong); }
 .mgis-dock-brief {
-  margin: 6px 0 8px; font-size: var(--mgis-fs-sm); line-height: 1.55; color: var(--mgis-text-mid);
+  margin: 0 0 9px; font-size: var(--mgis-fs-sm); line-height: 1.55; color: var(--mgis-text-mid);
 }
 .mgis-dock-fields { display: flex; flex-direction: column; gap: 4px; }
 .mgis-dock-field { display: flex; align-items: center; gap: 8px; font-size: var(--mgis-fs-sm); }
@@ -387,10 +396,9 @@ body {
 /* 算子面板的表单：签名一行、源一行、按钮一行、结果一块。
    面板只有 258 宽，凡是能换行的都换行——横向撑开会把地图挤走。 */
 .mgis-dock-sign {
-  flex: none; max-width: 132px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  flex: none; max-width: 152px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
 }
-.mgis-dock-body { display: flex; flex-direction: column; gap: 7px; }
 .mgis-dock-row { display: flex; gap: 6px; }
 .mgis-dock-input {
   flex: 1; min-width: 0; padding: 4px 6px;
@@ -469,6 +477,66 @@ body {
 }
 .mgis-tool-row { display: flex; gap: 6px; align-items: center; }
 .mgis-tool-row .mgis-tool-input { flex: 1; }
+
+/* ---- 路径选择器（PathPicker）：输入框 + 「选择」，弹层自己画一棵文件树
+   不用原生 datalist：它的弹层宽度按最长选项撑，一条绝对路径能把弹层拉出面板。 */
+.mgis-path { position: relative; display: flex; align-items: stretch; gap: 4px; min-width: 0; }
+.mgis-path-input { flex: 1; min-width: 0; }
+.mgis-path-btn {
+  flex: none; display: flex; align-items: center; justify-content: center;
+  width: 26px; padding: 0; cursor: pointer;
+  background: var(--mgis-surface); color: var(--mgis-text-mid);
+  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
+}
+.mgis-path-btn:hover { color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); }
+.mgis-path-btn.is-on { color: var(--mgis-accent); background: var(--mgis-accent-soft); border-color: var(--mgis-accent-soft-line); }
+
+.mgis-path-pop {
+  position: absolute; z-index: 60; top: calc(100% + 4px); left: 0; width: 100%;
+  display: flex; flex-direction: column;
+  background: var(--mgis-overlay); border: 1px solid var(--mgis-line-strong);
+  border-radius: var(--mgis-radius); box-shadow: 0 12px 30px rgba(18, 28, 40, .28);
+  overflow: hidden;
+}
+.mgis-path-bar {
+  flex: none; display: flex; align-items: center; gap: 4px;
+  padding: 5px 6px; border-bottom: 1px solid var(--mgis-line);
+  background: var(--mgis-side-head-bg);
+}
+.mgis-path-crumb {
+  padding: 0 4px; border: 0; background: none; cursor: pointer;
+  font: inherit; font-size: var(--mgis-fs-xs); color: var(--mgis-accent);
+}
+.mgis-path-crumb.is-here { color: var(--mgis-text-mid); cursor: default; }
+.mgis-path-up {
+  display: flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px; padding: 0; border: 0; border-radius: var(--mgis-radius-sm);
+  background: none; color: var(--mgis-text-mid); cursor: pointer;
+}
+.mgis-path-up:hover:not(:disabled) { background: var(--mgis-surface-hover); }
+.mgis-path-up:disabled { opacity: .35; cursor: default; }
+.mgis-path-up .is-left { transform: rotate(90deg); }
+.mgis-path-where {
+  flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); direction: rtl; text-align: left;
+}
+.mgis-path-list { max-height: 236px; overflow: auto; padding: 3px; }
+.mgis-path-row {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 4px 6px; border: 0; border-radius: var(--mgis-radius-sm);
+  background: none; color: var(--mgis-text); font: inherit; font-size: var(--mgis-fs-sm);
+  text-align: left; cursor: pointer;
+}
+.mgis-path-row:hover { background: var(--mgis-surface-hover); }
+.mgis-path-row.is-sub { padding-left: 16px; }
+.mgis-path-row-icon { flex: none; display: flex; color: var(--mgis-text-mid); }
+.mgis-path-row-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mgis-path-row-meta { flex: none; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+.mgis-path-group { display: flex; align-items: center; padding: 6px 6px 2px; }
+.mgis-path-group-name { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); letter-spacing: .03em; }
+.mgis-path-group-name em { font-style: normal; margin-left: 3px; }
+.mgis-path-note { padding: 8px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+.mgis-path-note.is-error { color: var(--mgis-danger); }
 .mgis-tool-line { font-size: var(--mgis-fs-xs); line-height: 1.5; }
 .mgis-tool-line.is-error { color: var(--mgis-danger); }
 .mgis-tool-line.is-warning { color: var(--mgis-warn); }
@@ -1137,6 +1205,9 @@ body {
   display: flex; flex-direction: column; gap: 8px;
   padding-bottom: 12px; border-bottom: 1px dashed var(--mgis-line-soft);
 }
+/* 整块的说明跟标题那一列对齐（让开开关的 30px + 间距 12px）：
+   不对齐时单排的和多排的说明各有各的左边，看着像没贴住标题 */
+.mgis-pref-block > .mgis-pref-note { padding-left: 42px; }
 .mgis-pref-head { display: flex; align-items: center; gap: 12px; }
 .mgis-pref-line { display: flex; align-items: center; gap: 8px; }
 .mgis-pref-tag {

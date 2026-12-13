@@ -6,12 +6,14 @@
  * 收起/展开有个真的位移：一个空壳（ghost）从旧矩形的尺寸和位置，缩/长到新矩形，
  * 到站之后真按钮才淡进来。只换 DOM 不做这个过渡，看起来就是"啪一下没了"。
  *
+ * 面板是一块"窗口"：标题条一行（名字 + 签名 + 收起），一条分隔线，然后是内容。
+ * 内容自己滚，标题条不动——否则滚到下面想关都找不着按钮。
+ *
  * 表单的规矩（与后端 minigis.tools 一份契约）：
  *   · 每改一个值就 POST 一次 check（260ms 去抖），issues 按字段贴在控件下面：
  *     error 红字、warning 黄字；errors 非空时执行按钮是灰的——"一个不满足就跑不了"。
  *   · 执行不阻塞：提交成作业后按 id 轮询，进度来自 GDAL 的真实百分比流。
- *   · 产物能直接发布成服务（COG 完成后问一句"要不要发布"，镶嵌/表达式给"加入地图"）。
- *     发布只认路径，和"这个文件夹有没有挂到目录里"无关。
+ *   · 产物能直接出图：表达式跑完就发布并加进地图（中间那张小预览不要了）。
  */
 import {
   useEffect, useLayoutEffect, useRef, useState,
@@ -19,9 +21,10 @@ import {
 } from 'react'
 import { api } from '../contract/api'
 import type {
-  ResourceDto, ServiceDto, ToolCheckDto, ToolIssueDto, ToolJobDto,
+  ServiceDto, ToolCheckDto, ToolIssueDto, ToolJobDto,
 } from '../contract/types'
 import { ChevronIcon, FormulaIcon, MosaicIcon, StackIcon, XIcon } from '../icons'
+import { PathPicker } from './PathPicker'
 import type { DockAxis, SideX, SideY } from '../state/prefs'
 
 /** 一个算子的签名：几样入参、一样出参。类型是有限几种，界面只照签名画。 */
@@ -93,8 +96,8 @@ interface Props {
   onClosed: (closed: boolean) => void
   /** 收起后那个方块画在角队列里（App 那边），这里只借它的矩形演展开/收起那一段位移 */
   cubeRef: RefObject<HTMLButtonElement | null>
-  /** 目录里的栅格：三个算子的源都从这里挑（不另开一套文件选择器） */
-  rasters: ResourceDto[]
+  /** 已连接的文件夹：路径选择器里的第二个根（源路径不要求在 catalog 里） */
+  roots: string[]
   onAddService: (service: ServiceDto) => void
   onRefresh: () => Promise<void>
   notify: (notice: { kind: 'ok' | 'error'; text: string }) => void
@@ -157,18 +160,21 @@ export function OperationDock(props: Props) {
             <div className="mgis-dock-panel" role="dialog" aria-label={active.name}>
               <div className="mgis-dock-head">
                 <span className="mgis-dock-title">{active.name}</span>
-                <span className="mgis-dock-sign">
+                <span className="mgis-dock-sign" title={active.brief}>
                   {active.args.map((arg) => arg.type).join(' + ')} → {active.out.type}
                 </span>
+                <span className="mgis-spacer" />
                 <button className="mgis-icon-btn" title="收起面板" aria-label="收起面板"
                         onClick={() => setOpen(null)}>
                   <XIcon />
                 </button>
               </div>
-              <p className="mgis-dock-brief">{active.brief}</p>
-              {active.id === 'cog' && <CogForm {...props} />}
-              {active.id === 'mosaic' && <MosaicForm {...props} />}
-              {active.id === 'expression' && <ExpressionForm {...props} />}
+              <div className="mgis-dock-body">
+                <p className="mgis-dock-brief">{active.brief}</p>
+                {active.id === 'cog' && <CogForm {...props} />}
+                {active.id === 'mosaic' && <MosaicForm {...props} />}
+                {active.id === 'expression' && <ExpressionForm {...props} />}
+              </div>
             </div>
           )}
 
@@ -330,24 +336,19 @@ function Loose({ issues }: { issues: ToolIssueDto[] }) {
   )
 }
 
-/** 路径输入：能直接写，也能从目录清单里挑（下拉只是快捷方式，不要求先挂载）。 */
-function PathInput({ value, onChange, rasters, listId, placeholder, ariaLabel }: {
+/** 路径输入：一边能写、一边能选。选走 PathPicker 的自绘文件树，
+ *  不用原生 datalist——那条弹层会按最长路径撑开，比面板还宽。 */
+function PathField({ value, onChange, roots, ariaLabel, placeholder, kind }: {
   value: string
   onChange: (value: string) => void
-  rasters: ResourceDto[]
-  listId: string
+  roots: string[]
+  ariaLabel: string
   placeholder?: string
-  ariaLabel?: string
+  kind?: 'raster' | 'vector'
 }) {
   return (
-    <>
-      <input className="mgis-tool-input" value={value} list={listId}
-             spellCheck={false} placeholder={placeholder} aria-label={ariaLabel}
-             onChange={(event) => onChange(event.target.value)} />
-      <datalist id={listId}>
-        {rasters.map((item) => <option key={item.path} value={item.path}>{item.name}</option>)}
-      </datalist>
-    </>
+    <PathPicker value={value} onChange={onChange} roots={roots}
+                kind={kind ?? 'raster'} ariaLabel={ariaLabel} placeholder={placeholder} />
   )
 }
 
@@ -395,8 +396,8 @@ interface CogResult {
   blocksize: number
 }
 
-function CogForm({ rasters, onAddService, onRefresh, notify }: FormProps) {
-  const [source, setSource] = useState(rasters[0]?.path ?? '')
+function CogForm({ roots, onAddService, onRefresh, notify }: FormProps) {
+  const [source, setSource] = useState('')
   const [destDir, setDestDir] = useState('')
   const [filename, setFilename] = useState('')
   const [compress, setCompress] = useState('DEFLATE')
@@ -421,6 +422,15 @@ function CogForm({ rasters, onAddService, onRefresh, notify }: FormProps) {
 
   const exec = () => { setPublished(null); void run(form) }
 
+  // 产物落在源旁边：跑完自己刷一遍目录，用户不用再点一次「刷新目录」才看得见
+  const doneId = job?.state === 'done' ? job.id : ''
+  useEffect(() => {
+    if (!doneId) return
+    void onRefresh()
+    // onRefresh 每次渲染都是新函数，只认作业 id
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doneId])
+
   const publish = async () => {
     if (!done) return
     setPublishing(true)
@@ -442,9 +452,9 @@ function CogForm({ rasters, onAddService, onRefresh, notify }: FormProps) {
   return (
     <div className="mgis-tool-form">
       <Field label="源文件" issues={issuesOf(check, 'source')} wide>
-        <PathInput value={source} onChange={(value) => { setSource(value); reset(); setPublished(null) }}
-                   rasters={rasters} listId="mgis-cog-src" ariaLabel="源栅格"
-                   placeholder="写一个栅格路径，或从下拉里挑" />
+        <PathField value={source} onChange={(value) => { setSource(value); reset(); setPublished(null) }}
+                   roots={roots} ariaLabel="源栅格"
+                   placeholder="写一个栅格路径，或点右边选" />
       </Field>
 
       <div className="mgis-tool-grid">
@@ -559,9 +569,9 @@ interface MosaicResult {
   maxzoom: number
 }
 
-function MosaicForm({ rasters, onAddService, notify }: FormProps) {
+function MosaicForm({ roots, onAddService, notify }: FormProps) {
   const [picked, setPicked] = useState<string[]>([])
-  const [choose, setChoose] = useState(rasters[0]?.path ?? '')
+  const [choose, setChoose] = useState('')
   const [dest, setDest] = useState('')
   const [name, setName] = useState('')
   const [overwrite, setOverwrite] = useState(false)
@@ -608,13 +618,8 @@ function MosaicForm({ rasters, onAddService, notify }: FormProps) {
     <div className="mgis-tool-form">
       <Field label="加入源" issues={issuesOf(check, 'paths')} wide>
         <div className="mgis-tool-row">
-          <input className="mgis-tool-input" value={choose} list="mgis-mosaic-src"
-                 spellCheck={false} aria-label="候选源"
-                 placeholder="从目录里挑，或直接写路径"
-                 onChange={(event) => setChoose(event.target.value)} />
-          <datalist id="mgis-mosaic-src">
-            {rasters.map((item) => <option key={item.path} value={item.path}>{item.name}</option>)}
-          </datalist>
+          <PathField value={choose} onChange={setChoose} roots={roots}
+                     ariaLabel="候选源" placeholder="选一块 COG，再点加入" />
           <button className="mgis-tool-go is-small" disabled={!choose} onClick={add}>加入</button>
         </div>
       </Field>
@@ -681,8 +686,10 @@ function MosaicForm({ rasters, onAddService, notify }: FormProps) {
 /* -------------------------------------------------------------- 波段表达式
  *
  * 源 + 公式 + 色带。波段清单从校验的 detail 里来（序号与描述），点一下插进
- * 公式——不用记 Sentinel 的 b4 是红还是近红外。试算 = 一次作业，出预览图与
- * 公式自己的 p2/p98；发布把这份渲染参数挂到服务上。
+ * 公式——不用记 Sentinel 的 b4 是红还是近红外。
+ *
+ * 一次点击就走到底：算完（p2/p98 + 渲染档）立刻发布成服务并加进地图。
+ * 中间那张小预览已经去掉——"试算看一眼再发布"是两步，用户要的是直接出图。
  */
 
 const RAMPS = ['rdylgn', 'spectral', 'viridis', 'magma', 'terrain', 'gray']
@@ -698,8 +705,8 @@ interface ExpressionResult {
   preview: string
 }
 
-function ExpressionForm({ rasters, onAddService, notify }: FormProps) {
-  const [path, setPath] = useState(rasters[0]?.path ?? '')
+function ExpressionForm({ roots, onAddService, notify }: FormProps) {
+  const [path, setPath] = useState('')
   const [formula, setFormula] = useState('(b4-b3)/(b4+b3)')
   const [ramp, setRamp] = useState('rdylgn')
   const [published, setPublished] = useState<ServiceDto | null>(null)
@@ -707,7 +714,7 @@ function ExpressionForm({ rasters, onAddService, notify }: FormProps) {
 
   const form = { path, formula, ramp }
   const { check, checking } = useCheck('expression', form)
-  const { job, error, busy, run } = useJob('expression')
+  const { job, error, busy, run, reset } = useJob('expression')
   const done = job?.state === 'done' ? (job.result as unknown as ExpressionResult) : null
   const blocked = (check?.errors.length ?? 1) > 0
   const bands = Number((check?.detail.bands as number | undefined) ?? 0)
@@ -715,14 +722,14 @@ function ExpressionForm({ rasters, onAddService, notify }: FormProps) {
 
   const insert = (token: string) => setFormula((current) => current + token)
 
-  const publish = async () => {
-    if (!done) return
+  const publish = async (result: ExpressionResult) => {
     setPublishing(true)
     try {
-      const service = await api.publish(done.path, done.config, `表达式 ${shortName(done.path)}`)
+      const service = await api.publish(result.path, result.config,
+        `表达式 ${shortName(result.path)}`)
       setPublished(service)
       onAddService(service)
-      notify({ kind: 'ok', text: `已发布表达式服务：${service.name}` })
+      notify({ kind: 'ok', text: `已出图：${service.name}` })
     } catch (cause) {
       notify({ kind: 'error', text: (cause as Error).message })
     } finally {
@@ -730,18 +737,32 @@ function ExpressionForm({ rasters, onAddService, notify }: FormProps) {
     }
   }
 
+  // 作业一交差就自己发布：用 id 当触发键，重渲染不会重复发
+  const finishedId = job?.state === 'done' ? job.id : ''
+  useEffect(() => {
+    if (!finishedId) return
+    const result = job?.result as unknown as ExpressionResult | undefined
+    if (!result || published) return
+    void publish(result)
+    // publish 每次渲染都是新函数，靠 finishedId + published 两把锁
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finishedId, published])
+
+  /** 改任何一项都作废上一次的结果：不然图上是旧公式，表单是新公式 */
+  const touch = () => { reset(); setPublished(null) }
+
   return (
     <div className="mgis-tool-form">
       <Field label="数据" issues={issuesOf(check, 'path')} wide>
-        <PathInput value={path} onChange={(value) => { setPath(value); setPublished(null) }}
-                   rasters={rasters} listId="mgis-expr-src" ariaLabel="表达式数据"
-                   placeholder="写一个栅格路径，或从下拉里挑" />
+        <PathField value={path} onChange={(value) => { setPath(value); touch() }}
+                   roots={roots} ariaLabel="表达式数据"
+                   placeholder="写一个栅格路径，或点右边选" />
       </Field>
 
       <Field label="公式" issues={issuesOf(check, 'formula')} wide>
         <input className="mgis-tool-input is-mono" value={formula} spellCheck={false}
                aria-label="波段表达式"
-               onChange={(event) => { setFormula(event.target.value); setPublished(null) }} />
+               onChange={(event) => { setFormula(event.target.value); touch() }} />
         {bands > 0 && (
           <div className="mgis-tool-chips">
             {Array.from({ length: Math.min(bands, 12) }, (_, index) => index + 1).map((index) => (
@@ -758,17 +779,18 @@ function ExpressionForm({ rasters, onAddService, notify }: FormProps) {
       <div className="mgis-tool-grid">
         <Field label="色带" issues={issuesOf(check, 'ramp')}>
           <select className="mgis-tool-input" value={ramp} aria-label="色带"
-                  onChange={(event) => { setRamp(event.target.value); setPublished(null) }}>
+                  onChange={(event) => { setRamp(event.target.value); touch() }}>
             {RAMPS.map((item) => <option key={item} value={item}>{item}</option>)}
           </select>
         </Field>
       </div>
 
       <div className="mgis-tool-actions">
-        <button className="mgis-tool-go" disabled={blocked || busy || checking} onClick={() => void run(form)}>
-          {busy ? '正在算…' : '试算'}
+        <button className="mgis-tool-go" disabled={blocked || busy || checking}
+                onClick={() => void run(form)}>
+          {busy ? '正在出图…' : '出图'}
         </button>
-        <span className="mgis-tool-hint">一段出连续值（NDVI），三段用分号分隔出 RGB</span>
+        <span className="mgis-tool-hint">算完直接发布并加入地图；一段出连续值，三段用分号出 RGB</span>
       </div>
 
       {error && <span className="mgis-tool-line is-error">{error}</span>}
@@ -776,20 +798,19 @@ function ExpressionForm({ rasters, onAddService, notify }: FormProps) {
       {job?.state === 'error' && <span className="mgis-tool-line is-error">{job.error}</span>}
 
       {done && (
-        <div className="mgis-tool-result is-stack">
-          <img className="mgis-tool-shot" src={api.absolute(done.preview)} alt="表达式预览" />
+        <div className="mgis-tool-result">
           <div className="mgis-tool-result-head">
+            <span className="mgis-tool-name">{published?.name ?? shortName(done.path)}</span>
             <span className="mgis-tool-chip is-out">
               p2/p98 {done.span.filter(Boolean)
                 .map((item) => item!.map((value) => +value.toFixed(3)).join('~'))
                 .join(' / ') || '—'}
             </span>
-            <span className="mgis-tool-meta">引用 b{done.indexes.join(', b')}</span>
-            <button className="mgis-tool-link" disabled={publishing || !!published} onClick={publish}>
-              {published ? '已发布' : publishing ? '正在发布…' : '发布为服务'}
-            </button>
           </div>
-          {published && <span className="mgis-tool-meta">已加入地图：{published.name}</span>}
+          <span className="mgis-tool-meta">
+            引用 b{done.indexes.join(', b')}
+            {publishing ? ' · 正在发布…' : published ? ` · 已加入地图（v${published.rev}）` : ''}
+          </span>
         </div>
       )}
       <Loose issues={issuesLoose(check)} />
@@ -798,7 +819,7 @@ function ExpressionForm({ rasters, onAddService, notify }: FormProps) {
 }
 
 interface FormProps {
-  rasters: ResourceDto[]
+  roots: string[]
   onAddService: (service: ServiceDto) => void
   onRefresh: () => Promise<void>
   notify: (notice: { kind: 'ok' | 'error'; text: string }) => void

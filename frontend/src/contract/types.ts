@@ -243,12 +243,15 @@ export interface VectorDto {
   }
 }
 
-/** GET /api/catalog/browse 的返回：选文件夹用的目录树 */
+/** GET /api/catalog/browse 的返回：选文件夹/选数据集的目录树 */
 export interface BrowseEntry {
   name: string
   path: string
-  type: 'dir'
-  mounted: boolean
+  type: 'dir' | 'file'
+  /** 目录：这个目录已经在 catalog 里了；文件：白名单判出来的种类 */
+  mounted?: boolean
+  kind?: 'raster' | 'vector'
+  size?: number
 }
 
 export interface BrowseDto {

@@ -49,9 +49,10 @@ export const api = {
   /** 面板启动：已挂载根 + 计数 */
   catalog: () => request<{ roots: string[]; counts: Counts }>('/api/catalog'),
 
-  /** 目录树：path 留空 = 此电脑（盘符/根） */
-  browse: (path?: string | null) =>
-    request<BrowseDto>(`/api/catalog/browse${path ? `?path=${encodeURIComponent(path)}` : ''}`),
+  /** 目录树：path 留空 = 此电脑（盘符/根）；files=true 连白名单里的栅格/矢量一起列 */
+  browse: (path?: string | null, files = false) =>
+    request<BrowseDto>(`/api/catalog/browse?files=${files ? 'true' : 'false'}`
+      + (path ? `&path=${encodeURIComponent(path)}` : '')),
 
   view: (root?: string) =>
     request<ViewDto>(`/api/catalog/view${root ? `?root=${encodeURIComponent(root)}` : ''}`),

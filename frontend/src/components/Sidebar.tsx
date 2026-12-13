@@ -53,6 +53,8 @@ interface Props {
   onUnmount: (path: string) => void
   onSelect: (resource: ResourceDto) => void
   onPublish: (resource: ResourceDto) => void
+  /** 删真源（连带旁车与服务）：放在文件行右边，不在属性浮层的底栏 */
+  onDelete: (resource: ResourceDto) => void
   onAddService: (service: ServiceDto) => void
   onOpenService: (service: ServiceDto) => void
   onDeleteService: (service: ServiceDto) => void
@@ -226,6 +228,11 @@ export function Sidebar(props: Props & {
                   aria-label={`发布：${resource.name}`}
                   onClick={(event) => { event.stopPropagation(); props.onPublish(resource) }}>
             <PublishIcon />
+          </button>
+          <button className="mgis-icon-btn is-danger" title="删除数据集（连带旁车与服务）"
+                  aria-label={`删除：${resource.name}`}
+                  onClick={(event) => { event.stopPropagation(); props.onDelete(resource) }}>
+            <TrashIcon />
           </button>
         </span>
         <span className="mgis-row-size">

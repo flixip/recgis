@@ -27,7 +27,6 @@ interface Props {
   onClose: () => void
   onPublish: () => void
   onConvert: (mode: 'auto' | 'external' | 'internal' | 'cog') => void
-  onDelete: () => void
   onPage: (offset: number) => void
 }
 
@@ -83,11 +82,9 @@ export function InfoDialog(props: Props) {
             </>
           )}
           <span className="mgis-spacer" />
-          <button className="mgis-btn mgis-btn-danger"
-                  disabled={busy === 'delete'}
-                  onClick={props.onDelete}>
-            删除
-          </button>
+          {/* 这里只有「关闭」：删除是危险动作，入口放在目录那一行的小垃圾桶上，
+              不放在"看完属性顺手点一下"的位置——底栏最右边曾经就是删除。 */}
+          <button className="mgis-btn" onClick={props.onClose}>关闭</button>
         </>
       }
     >

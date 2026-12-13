@@ -322,6 +322,7 @@ export function App() {
             onUnmount={onUnmount}
             onSelect={onSelect}
             onPublish={onPublish}
+            onDelete={onDelete}
             onAddService={onAddService}
             onOpenService={setServiceOpen}
             onDeleteService={onDeleteService}
@@ -425,7 +426,7 @@ export function App() {
             closed={prefs.dockClosed}
             onClosed={(dockClosed) => updatePrefs({ dockClosed })}
             cubeRef={dockCube}
-            rasters={view?.resources.filter((item) => item.kind === 'raster') ?? []}
+            roots={roots}
             onAddService={onAddService}
             onRefresh={refresh}
             notify={notify}
@@ -450,6 +451,7 @@ export function App() {
           onUnmount={onUnmount}
           onSelect={onSelect}
           onPublish={onPublish}
+          onDelete={onDelete}
           onAddService={onAddService}
           onOpenService={setServiceOpen}
           onDeleteService={onDeleteService}
@@ -475,7 +477,6 @@ export function App() {
           onClose={closeInfo}
           onPublish={() => onPublish(selected)}
           onConvert={onConvert}
-          onDelete={() => onDelete(selected)}
           onPage={onTablePage}
         />
       )}
