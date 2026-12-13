@@ -569,7 +569,7 @@ interface MosaicResult {
   maxzoom: number
 }
 
-function MosaicForm({ roots, onAddService, notify }: FormProps) {
+function MosaicForm({ roots, onAddService, onRefresh, notify }: FormProps) {
   const [picked, setPicked] = useState<string[]>([])
   const [choose, setChoose] = useState('')
   const [dest, setDest] = useState('')
@@ -607,6 +607,7 @@ function MosaicForm({ roots, onAddService, notify }: FormProps) {
       const service = await api.publish(done.path, null, done.name)
       onAddService(service)
       setJoined(true)
+      void onRefresh()          // 新写的 .mosjson 顺手在目录里亮出来
     } catch (cause) {
       notify({ kind: 'error', text: (cause as Error).message })
     } finally {
@@ -672,9 +673,9 @@ function MosaicForm({ roots, onAddService, notify }: FormProps) {
           </div>
           <div className="mgis-tool-actions">
             <button className="mgis-tool-link" disabled={working || joined} onClick={join}>
-              {joined ? '已加入' : working ? '正在发布…' : '加入地图'}
+              {joined ? '已发布' : working ? '正在发布…' : '发布并加入地图'}
             </button>
-            <span className="mgis-tool-hint">加入地图时会发布成服务</span>
+            <span className="mgis-tool-hint">发布后服务列表里就能看到它</span>
           </div>
         </div>
       )}
@@ -689,7 +690,8 @@ function MosaicForm({ roots, onAddService, notify }: FormProps) {
  * 公式——不用记 Sentinel 的 b4 是红还是近红外。
  *
  * 一次点击就走到底：算完（p2/p98 + 渲染档）立刻发布成服务并加进地图。
- * 中间那张小预览已经去掉——"试算看一眼再发布"是两步，用户要的是直接出图。
+ * 中间那张小预览已经去掉——"试算看一眼再发布"是两步，用户要的是点一下就用上。
+ * 它不落任何文件，产出的是一份渲染参数，所以按钮叫「发布」不叫「出图」。
  */
 
 const RAMPS = ['rdylgn', 'spectral', 'viridis', 'magma', 'terrain', 'gray']
@@ -729,7 +731,7 @@ function ExpressionForm({ roots, onAddService, notify }: FormProps) {
         `表达式 ${shortName(result.path)}`)
       setPublished(service)
       onAddService(service)
-      notify({ kind: 'ok', text: `已出图：${service.name}` })
+      notify({ kind: 'ok', text: `已发布：${service.name}` })
     } catch (cause) {
       notify({ kind: 'error', text: (cause as Error).message })
     } finally {
@@ -788,9 +790,9 @@ function ExpressionForm({ roots, onAddService, notify }: FormProps) {
       <div className="mgis-tool-actions">
         <button className="mgis-tool-go" disabled={blocked || busy || checking}
                 onClick={() => void run(form)}>
-          {busy ? '正在出图…' : '出图'}
+          {busy ? '正在发布…' : '发布'}
         </button>
-        <span className="mgis-tool-hint">算完直接发布并加入地图；一段出连续值，三段用分号出 RGB</span>
+        <span className="mgis-tool-hint">不落文件：只把渲染参数存成服务，发布完直接进服务列表和地图；一段出连续值，三段用分号出 RGB</span>
       </div>
 
       {error && <span className="mgis-tool-line is-error">{error}</span>}

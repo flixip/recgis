@@ -161,8 +161,13 @@ export function App() {
       ? service.url
       : api.tileUrl(service.id, service.rev)
 
+  /** 刚发布出来的服务要立刻进列表：以前得手动刷新目录才看得见自己刚发的东西 */
+  const register = (service: ServiceDto) => setServices((current) =>
+    current.some((item) => item.id === service.id) ? current : [...current, service])
+
   /** 服务入图：本地栅格要 spec（图例+meta），本地矢量要要素页，外部服务什么都没有 */
   const onAddService = (service: ServiceDto) => run('add', async () => {
+    register(service)
     if (service.source === 'external') {
       addLayer({
         id: service.id, service, kind: 'raster', visible: true, opacity: 1,
