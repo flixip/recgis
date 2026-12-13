@@ -12,6 +12,7 @@ import { LegendBox } from './components/legend/LegendBox'
 import { OperationDock } from './components/OperationDock'
 import { Sidebar, NavBar } from './components/Sidebar'
 import { CatalogButton } from './components/CatalogButton'
+import { Showcase, ChartOnBoard } from './components/Showcase'
 import { ToolIcon, StackIcon } from './icons'
 import { PreferenceDialog } from './components/PreferenceDialog'
 import { InfoDialog } from './components/info/InfoDialog'
@@ -20,6 +21,7 @@ import { applyTheme, initialTheme, type Theme } from './state/theme'
 import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
 import { useLayers } from './state/useLayers'
+import { useWorkspace } from './state/useWorkspace'
 import { initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
 import type {
   CogStateDto, Layer, RasterInfoDto, ResourceDto, ServiceDto, TableDto,
@@ -43,6 +45,14 @@ export function App() {
     add: addLayer, toggle, setOpacity, move, reorder, keep, remove: removeLayer, clear: clearLayers,
     patch: patchLayer,
   } = useLayers()
+  /** 工作区那张文档：图挂在这儿，和图层无关——可以一张图层都没有、只有图 */
+  const ws = useWorkspace()
+  /** 两条展示区开合。收起时只剩一个小方块，和工作台其它角件一个语言 */
+  /* 两条展示区：左边是主展示位（表服务默认落这里），所以默认开着；
+     右边是副位，只在屏幕够宽时才占地方——浏览器窗口窄的时候两条一起开，
+     中间那张图就没地方了 */
+  const [leftOpen, setLeftOpen] = useState(true)
+  const [rightOpen, setRightOpen] = useState(() => window.innerWidth >= 1280)
 
   const [selected, setSelected] = useState<ResourceDto | null>(null)
   const [infoOpen, setInfoOpen] = useState(false)
@@ -191,8 +201,8 @@ export function App() {
     register(service)
     if (service.kind === 'table') {
       // 表不是地理数据：没有范围、没有瓦片，加不进地图。它不是失败，
-      // 只是走另一条线（图表源），这一步会由「图表」那一批接上。
-      notify({ kind: 'ok', text: `表不进地图：${service.name} 是数据源，留给图表用` })
+      // 只是走另一条线——图表源，落点在展示区里挑。
+      notify({ kind: 'ok', text: `表不进地图，去「${'可视化'}」页签里放成图` })
       return
     }
     if (service.source === 'external') {
@@ -239,11 +249,27 @@ export function App() {
   })
 
   /** 发布真源为服务：栅格/矢量发布成功就顺手入图，省一次点击；
-   *  表发布完只进服务列表——它进不了地图（onAddService 里会说清为什么）。 */
+   *  表发布完直接放一张建议图到左侧展示区——它进不了地图，但有个默认去处，
+   *  "发一个表"这件事到此就有结果，不用再连翻三个面板。 */
   const onPublish = (resource: ResourceDto) => run('publish', async () => {
     const service = await api.publish(resource.path)
     await refreshServices()
     setInfoOpen(false)
+    if (service.kind === 'table') {
+      register(service)
+      const suggestion = await api.tableSuggest(service.path as string)
+      if (!suggestion.by) {
+        notify({ kind: 'ok', text: `已发布 ${service.name}；这张表没有能当维度的列，去「可视化」里挑` })
+        return
+      }
+      await ws.attach(service.id, {
+        by: suggestion.by, measure: suggestion.measure, agg: suggestion.agg,
+        series_by: null, kind: suggestion.kind, limit: suggestion.limit, title: '',
+      }, 'left')
+      setLeftOpen(true)
+      notify({ kind: 'ok', text: `已发布并放到左侧展示区：${service.name}` })
+      return
+    }
     await onAddService(service)
   })
 
@@ -332,6 +358,9 @@ export function App() {
   }
 
   const base = BASEMAPS.find((item) => item.id === baseId) ?? null
+  const board = ws.doc?.charts ?? []
+  /** 落点是 dock 的图：像图例那样浮在地图右下，不占展示区的宽度 */
+  const dockCharts = board.filter((chart) => chart.slot === 'dock')
 
   return (
     <div className="mgis-app">
@@ -366,7 +395,14 @@ export function App() {
           />
         )}
 
-        <div className="mgis-stage">
+        <div className="mgis-stage"
+             style={{
+               // 展示区的宽度和"被推开的距离"是同一个数，写在变量里免得两处对不上。
+               // 栏一开，四角的东西往里让——这就是"侧栏把控件推出来"的那一步
+               ['--mgis-showcase-w' as string]: 'clamp(176px, 19vw, 268px)',
+               ['--mgis-tray-l' as string]: leftOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
+               ['--mgis-tray-r' as string]: rightOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
+             }}>
         {notice && (
           <div className={`mgis-toast mgis-toast--${notice.kind}`}>{notice.text}</div>
         )}
@@ -377,6 +413,27 @@ export function App() {
                        ? { in: () => map.zoomIn(), out: () => map.zoomOut() }
                        : null
                    }} />
+
+        {/* 两条展示区：放的是"作品"（图），不是资源。表服务发布完默认落左边 */}
+        <Showcase side="left" charts={board} services={services}
+                  open={leftOpen} onToggle={() => setLeftOpen((value) => !value)}
+                  onRemove={(id) => { void ws.detach(id) }}
+                  onMove={(id, slot) => { void ws.move(id, slot) }} />
+        <Showcase side="right" charts={board} services={services}
+                  open={rightOpen} onToggle={() => setRightOpen((value) => !value)}
+                  onRemove={(id) => { void ws.detach(id) }}
+                  onMove={(id, slot) => { void ws.move(id, slot) }} />
+
+        {/* dock 落点：不占展示区，像图例一样贴在地图角上，换个更轻的样式 */}
+        {dockCharts.length > 0 && (
+          <div className="mgis-chart-dock">
+            {dockCharts.map((chart) => (
+              <ChartOnBoard key={chart.id} chart={chart} services={services}
+                            onRemove={(id) => { void ws.detach(id) }}
+                            onMove={(id, slot) => { void ws.move(id, slot) }} />
+            ))}
+          </div>
+        )}
 
         {/* 四角一列一个队列：先入队的贴角，谁被关掉后面的自动补位 */}
         <CornerStack items={[
@@ -524,6 +581,9 @@ export function App() {
           onClose={() => setServiceOpen(null)}
           onSaved={onServiceSaved}
           onAddToMap={(service) => { setServiceOpen(null); void onAddService(service) }}
+          charts={board}
+          onAttachChart={ws.attach}
+          onDetachChart={ws.detach}
         />
       )}
 

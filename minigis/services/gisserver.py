@@ -1441,6 +1441,25 @@ def api_table_chart(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         raise _catalog_failure(exc) from exc
 
 
+@app.post("/api/chart")
+def api_chart(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """按服务出数：给工作台展示区用。
+
+    和分享页走同一个 _chart_data——前端手里只有 service id 和 spec，
+    不该为了画一张图再去查服务的 path（那是服务表的事，不是图表的事）。
+    算不出来时 data 里带 error，不抛：展示区少一张图，别把整个工作台打红。
+    """
+    raw = {"service": body.get("service"), "spec": body.get("spec") or {}}
+    if not raw["service"]:
+        raise HTTPException(422, "要指定 service（表服务 id）")
+    try:
+        chart = parse_map_charts([raw])[0]
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+    spec, data = _chart_data(chart)
+    return {"spec": spec, "data": data}
+
+
 @app.get("/")
 def index() -> FileResponse:
     built = DIST / "index.html"

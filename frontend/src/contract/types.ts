@@ -276,8 +276,9 @@ export interface ShareViewDto {
  */
 export type ChartKindDto = 'bar' | 'hbar' | 'line' | 'pie'
 export type ChartAggDto = 'sum' | 'mean' | 'count' | 'min' | 'max'
-/** 大屏四角。图的位置是"摆在哪儿"，不是"盖在谁上面" */
-export type ChartSlotDto = 'left-top' | 'left-bottom' | 'right-top' | 'right-bottom'
+/** 图摆在哪儿：左右两条展示区，或者像图例那样浮在地图角上。
+ *  位置只记"挂在哪一侧"，像素由前端算——文档不该知道屏幕多宽 */
+export type ChartSlotDto = 'left' | 'right' | 'dock'
 
 export interface ChartSpecDto {
   by: string

@@ -35,10 +35,10 @@ MAX_LAYERS: Final = 64
 MAX_CHARTS: Final = 8
 MIN_ZOOM: Final = 0
 MAX_ZOOM: Final = 22
-# 大屏四个角。图不是图层，它的位置是"摆在哪儿"，不是"盖在谁上面"，
-# 所以格位是四个固定点，不做自由拖拽（自由坐标要另存一份布局，那是另一个对象）
-CHART_SLOTS: Final = ("left-top", "left-bottom", "right-top", "right-bottom")
-DEFAULT_SLOT: Final = "right-top"
+# 图摆在哪儿：左右两条展示区（showcase），或者像图例那样浮在地图角上。
+# 这里不写死像素位置——位置是前端的事，文档只记"挂在哪一侧"。
+CHART_SLOTS: Final = ("left", "right", "dock")
+DEFAULT_SLOT: Final = "left"
 # Web 墨卡托在 ±85.05 之外画不出来：宁可在这里拒，也别让前端 fit 到一个空屏
 MAX_LAT: Final = 85.05
 

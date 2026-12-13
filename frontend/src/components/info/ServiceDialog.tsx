@@ -10,8 +10,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../contract/api'
 import type {
-  LegendConfigDto, RasterInfoDto, ServiceDto, SpecDto, TableDto, TablePageDto,
-  TableStateDto, VectorInfoDto,
+  ChartDto, ChartSlotDto, ChartSpecDto, LegendConfigDto, RasterInfoDto, ServiceDto, SpecDto,
+  TableDto, TablePageDto, TableStateDto, VectorInfoDto,
 } from '../../contract/types'
 import { TABLE_LIMIT } from '../../domain/table'
 import { Modal } from '../Modal'
@@ -31,13 +31,19 @@ interface Props {
   onClose: () => void
   onSaved: (service: ServiceDto) => void
   onAddToMap: (service: ServiceDto) => void
+  /** 展示区里已经有的图 + 两个写口：表服务的「可视化」页靠这三个把图挂上/取下 */
+  charts: ChartDto[]
+  onAttachChart: (service: string, spec: ChartSpecDto, slot: ChartSlotDto) => Promise<void>
+  onDetachChart: (chartId: string) => Promise<void>
 }
 
 const MODE_LABEL: Record<string, string> = {
   rgb: 'RGB', continuous: '连续', unique: '唯一值', classes: '分级',
 }
 
-export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) {
+export function ServiceDialog({
+  service, onClose, onSaved, onAddToMap, charts, onAttachChart, onDetachChart,
+}: Props) {
   const isExternal = service.source === 'external'
   const isVector = service.kind === 'vector'
   /** 表服务：和矢量一样"属性从真源继承"，但它连渲染页都没有（图表是文档的事） */
@@ -211,7 +217,8 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
         {tab === 'render' && (
           isTable ? (
             tableState
-              ? <ChartTab service={service} table={tableState} />
+              ? <ChartTab service={service} table={tableState} charts={charts}
+                          onAttach={onAttachChart} onRemove={onDetachChart} />
               : <div className="mgis-muted">{error ?? '读取表结构…'}</div>
           ) : isVector ? (
             <>

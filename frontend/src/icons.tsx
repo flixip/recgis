@@ -94,6 +94,19 @@ export const ChevronDownIcon = ({ size = 10, className }: IconProps) => (
   </svg>
 )
 
+/** 左右小箭头：展示区里"把这张图挪到另一侧"用 */
+export const ChevronLeftIcon = ({ size = 12, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M15 5.5 8.5 12 15 18.5" />
+  </svg>
+)
+
+export const ChevronRightIcon = ({ size = 12, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M9 5.5 15.5 12 9 18.5" />
+  </svg>
+)
+
 export const SunIcon = ({ size = 14, className }: IconProps) => (
   <svg {...base(size)} className={className}>
     <circle cx="12" cy="12" r="4" />

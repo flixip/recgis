@@ -140,11 +140,11 @@ def test_map_keeps_charts_and_share_exposes_data(root, services, maps):
     sid = publish(root / "cat" / "各市.csv")["id"]
     made = client.post("/api/maps", json={
         "name": "带图的地图", "layers": [],
-        "charts": [{"service": sid, "slot": "left-top",
+        "charts": [{"service": sid, "slot": "left",
                     "spec": {"by": "城市", "measure": "人口", "agg": "sum",
                              "title": "各市人口"}}],
     }).json()
-    assert made["charts"][0]["slot"] == "left-top"
+    assert made["charts"][0]["slot"] == "left"
     assert made["charts"][0]["id"]                      # 没给 id 就发一个
 
     token = client.post(f"/api/maps/{made['id']}/share").json()["token"]
@@ -176,4 +176,4 @@ def test_bad_slot_falls_back_to_default(root, services, maps):
     made = client.post("/api/maps", json={
         "charts": [{"service": sid, "slot": "middle",
                     "spec": {"by": "城市", "agg": "count"}}]}).json()
-    assert made["charts"][0]["slot"] == "right-top"
+    assert made["charts"][0]["slot"] == "left"

@@ -940,11 +940,13 @@ body {
 }
 .mgis-corner > * { pointer-events: auto; min-height: 0; }
 /* 格子自己带着行号和列号（见 CornerStack），这里只决定这块从哪个角长出来：
-   下角靠行号翻转贴底，右角靠列号翻转贴右，所以四个角不用各写一套 flex 方向 */
-.mgis-corner--tl { left: 10px; top: 10px; }
-.mgis-corner--tr { right: 10px; top: 10px; }
-.mgis-corner--bl { left: 10px; bottom: 10px; }
-.mgis-corner--br { right: 10px; bottom: 10px; }
+   下角靠行号翻转贴底，右角靠列号翻转贴右，所以四个角不用各写一套 flex 方向。
+   --mgis-tray-l/-r 由 stage 上的展示区开合给：栏一开，四角这些控件往里让一让，
+   不压在"图 / 栏"中间那条缝上——这就是"侧栏把控件推出来"的那一步 */
+.mgis-corner--tl { left: calc(10px + var(--mgis-tray-l, 0px)); top: 10px; }
+.mgis-corner--tr { right: calc(10px + var(--mgis-tray-r, 0px)); top: 10px; }
+.mgis-corner--bl { left: calc(10px + var(--mgis-tray-l, 0px)); bottom: 10px; }
+.mgis-corner--br { right: calc(10px + var(--mgis-tray-r, 0px)); bottom: 10px; }
 /* 格子只负责站好位置：里面的按钮多大就多大，不跟着行高拉长也不居中 */
 .mgis-corner-cell { display: flex; align-items: flex-start; justify-content: flex-start; min-height: 0; }
 
@@ -986,10 +988,10 @@ body {
   animation: mgis-side-pop .16s ease-out both;
 }
 /* 与按钮同角、让开整个角队列（角有几件就让多深），面板就不会盖住自己那个按钮 */
-.mgis-layer-panel--tl { left: 10px; top: calc(var(--mgis-corner-tl, 42px) + 8px); }
-.mgis-layer-panel--tr { right: 10px; top: calc(var(--mgis-corner-tr, 42px) + 8px); }
-.mgis-layer-panel--bl { left: 10px; bottom: calc(var(--mgis-corner-bl, 42px) + 8px); }
-.mgis-layer-panel--br { right: 10px; bottom: calc(var(--mgis-corner-br, 42px) + 8px); }
+.mgis-layer-panel--tl { left: calc(10px + var(--mgis-tray-l, 0px)); top: calc(var(--mgis-corner-tl, 42px) + 8px); }
+.mgis-layer-panel--tr { right: calc(10px + var(--mgis-tray-r, 0px)); top: calc(var(--mgis-corner-tr, 42px) + 8px); }
+.mgis-layer-panel--bl { left: calc(10px + var(--mgis-tray-l, 0px)); bottom: calc(var(--mgis-corner-bl, 42px) + 8px); }
+.mgis-layer-panel--br { right: calc(10px + var(--mgis-tray-r, 0px)); bottom: calc(var(--mgis-corner-br, 42px) + 8px); }
 
 .mgis-layer-head {
   display: flex; align-items: center; gap: 6px; flex: none;
@@ -1654,5 +1656,113 @@ body {
   .mgis-chart-grid { grid-template-columns: 1fr; }
   .mgis-chart-preview { padding: 6px 8px; }
 }
+
+/* ---------------------------------------------------------- 展示区（showcase） */
+/* 左右两条，专门放图。和侧栏的区别：侧栏放"资源"，会把地图推窄；
+   这里放"作品"，浮在地图边上，地图宽度不变。
+   栏本身不画底板——它就是一层很淡的托，框在卡片上。 */
+.mgis-showcase {
+  position: absolute; top: 10px; bottom: 10px;
+  /* 宽度跟着窗口走：大屏给足 268，浏览器窄下来自己缩，别把中间那张图挤没了 */
+  width: var(--mgis-showcase-w, 268px);
+  display: flex; flex-direction: column; gap: 8px;
+  z-index: 1026; pointer-events: none;
+}
+.mgis-showcase.is-left { left: 10px; }
+.mgis-showcase.is-right { right: 10px; }
+.mgis-showcase > * { pointer-events: auto; }
+
+.mgis-showcase-head {
+  display: flex; align-items: center; gap: 6px; padding: 0 2px 4px;
+  font-size: var(--mgis-fs-xs);
+  /* 栏头就压在地图上：浅色配暗描边，亮底暗底都认得出 */
+  color: rgba(236, 245, 255, .78);
+  text-shadow: 0 1px 3px rgba(4, 10, 18, .8);
+  border-bottom: 1px dashed rgba(255, 255, 255, .16);
+}
+.mgis-showcase-head b {
+  font-weight: 600; letter-spacing: .02em; color: rgba(255, 255, 255, .94);
+}
+.mgis-showcase-count {
+  font-variant-numeric: tabular-nums; color: rgba(236, 245, 255, .62);
+}
+.mgis-showcase-body {
+  display: flex; flex-direction: column; gap: 8px;
+  overflow-y: auto; scrollbar-width: none; min-height: 0;
+}
+.mgis-showcase-body::-webkit-scrollbar { width: 0; }
+
+.mgis-showcase-empty {
+  padding: 10px 4px; font-size: var(--mgis-fs-xs); line-height: 1.6;
+  color: rgba(232, 242, 255, .72); text-shadow: 0 1px 3px rgba(4, 10, 18, .8);
+}
+.mgis-showcase-empty em {
+  display: block; margin-top: 2px; font-style: normal;
+  color: rgba(232, 242, 255, .55);
+}
+
+/* 卡片：底板全透明。图本身谁都不挡，靠标题条分块——和工作台其它浮层不是一路 */
+.mgis-showcase-card { position: relative; }
+.mgis-showcase .mgis-chart-card,
+.mgis-chart-dock .mgis-chart-card {
+  background: none; border: 0; border-radius: 0; box-shadow: none;
+  overflow: visible; backdrop-filter: none;
+}
+/* 标题条是这张图唯一的边界：一条深蓝向右淡出，左边一根亮线起头。
+   没有它，图压在底图上就散成一片分不出哪张是哪张 */
+.mgis-showcase .mgis-chart-card-head,
+.mgis-chart-dock .mgis-chart-card-head {
+  position: relative; padding: 5px 10px 5px 9px; border: 0;
+  border-left: 2px solid rgba(95, 155, 250, .92);
+  background: linear-gradient(90deg,
+    rgba(28, 68, 118, .62) 0%, rgba(28, 68, 118, .14) 46%, rgba(28, 68, 118, 0) 78%);
+}
+.mgis-showcase .mgis-chart-card-head b,
+.mgis-chart-dock .mgis-chart-card-head b { color: #f0f5fc; }
+.mgis-showcase .mgis-chart-card-body,
+.mgis-chart-dock .mgis-chart-card-body {
+  padding: 2px 8px 4px;
+  /* 只把图区往下压一点点：底板仍然透，柱子和刻度才不至于糊在底图的纹理里 */
+  background: linear-gradient(180deg, rgba(5, 10, 17, 0) 0%, rgba(5, 10, 17, .18) 100%);
+}
+/* 底图是亮的，浅色字得带一圈暗描边才读得出：paint-order 让描边画在字下面 */
+.mgis-showcase .mgis-chart-label,
+.mgis-chart-dock .mgis-chart-label {
+  fill: #eef5ff; stroke: rgba(6, 14, 24, .55); stroke-width: 2.2; paint-order: stroke;
+}
+.mgis-showcase .mgis-chart-tick,
+.mgis-chart-dock .mgis-chart-tick {
+  fill: #dce8f7; stroke: rgba(6, 14, 24, .5); stroke-width: 2; paint-order: stroke;
+}
+.mgis-showcase .mgis-chart-grid,
+.mgis-chart-dock .mgis-chart-grid { stroke: rgba(150, 190, 235, .26); }
+
+/* 卡上的两个小按钮：平时淡着，指上去才亮，别抢图的注意力 */
+.mgis-showcase-tools {
+  position: absolute; top: 1px; right: 0; display: flex; gap: 2px;
+  opacity: 0; transition: opacity .12s;
+}
+.mgis-showcase-card:hover .mgis-showcase-tools,
+.mgis-chart-dock .mgis-showcase-card:hover .mgis-showcase-tools { opacity: 1; }
+
+/* 收起态：一个小方块，贴着原来那条栏的位置 */
+.mgis-showcase-cube { position: absolute; z-index: 1026; }
+.mgis-showcase-cube.is-left { left: 10px; top: 10px; }
+.mgis-showcase-cube.is-right { right: 10px; top: 10px; }
+
+/* dock 落点：像图例那样浮在地图角上。它和展示区不是一路——展示区没有底板（图直接
+   压在地图上），dock 是一块很薄的玻璃：有边界，才分得清"这是浮在我地图上的东西"。
+   所以它比展示区轻、比图层面板薄，宽度也窄一档。 */
+.mgis-chart-dock {
+  position: absolute; right: 10px; bottom: 24px; z-index: 1025;
+  width: 264px; max-height: 68%;
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px; overflow-y: auto; scrollbar-width: none;
+  background: rgba(9, 17, 29, .42);
+  backdrop-filter: blur(7px) saturate(1.1);
+  border: 1px solid rgba(126, 172, 232, .2);
+  border-radius: var(--mgis-radius-sm);
+}
+.mgis-chart-dock::-webkit-scrollbar { width: 0; }
 
 

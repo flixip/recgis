@@ -216,6 +216,12 @@ export const api = {
   tableChart: (path: string, sheet: string | null | undefined, spec: Partial<ChartSpecDto>) =>
     request<ChartDataDto>('/api/table/chart', json({ path, sheet: sheet ?? null, spec })),
 
+  /** 按服务出数：展示区手里只有 service 和 spec，不去查 path。
+   *  算不出来时 data 里是 {error}，前端照着写原因，不当成请求失败 */
+  chartFor: (service: string, spec: Partial<ChartSpecDto>) =>
+    request<{ spec: ChartSpecDto; data: ChartDataDto | { error: string } | null }>(
+      '/api/chart', json({ service, spec })),
+
   /* -------------------------------------------------------------- 工具层 */
   /* check 立刻校（errors 阻断、warnings 提醒，按字段回）；run 起作业；
      jobs 轮询阶段与真实百分比。发布服务仍走上面的 publish。 */

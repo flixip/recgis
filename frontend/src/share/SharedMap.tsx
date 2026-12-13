@@ -153,9 +153,7 @@ export function SharedMap({ token }: { token: string }) {
             整列 pointer-events 关掉，只有卡片自己接鼠标，中间的空隙还能拖地图。
             图例归左列：右列要给图层让位，三样挤一起谁都得让；左下角本来就是图例的老位置。 */}
         <aside className="mgis-share-side is-left" aria-label="左列">
-          {chartsAt('left-top').map(chartCard)}
-          <span className="mgis-share-gap" />
-          {chartsAt('left-bottom').map(chartCard)}
+          {chartsAt('left').map(chartCard)}
           {/* 图例：跟着显隐走，和图层管理器里那几块同一份色标 */}
           <div className="mgis-share-legends">
             {rows.filter((row) => row.visible && row.dto.legend?.visible).map((row) => (
@@ -180,7 +178,7 @@ export function SharedMap({ token }: { token: string }) {
         </aside>
 
         <aside className="mgis-share-side is-right" aria-label="右列">
-          {chartsAt('right-top').map(chartCard)}
+          {chartsAt('right').map(chartCard)}
 
           {panelOpen ? (
             <section className="mgis-share-layers" aria-label="图层">
@@ -244,7 +242,9 @@ export function SharedMap({ token }: { token: string }) {
             </button>
           )}
 
-          {chartsAt('right-bottom').map(chartCard)}
+          {/* 落点选了 dock 的图：分享页本来就是一列浮层，跟着右列排到底就行，
+              不另开一层，免得右下角三样东西抢同一块地 */}
+          {chartsAt('dock').map(chartCard)}
         </aside>
       </div>
     </div>
