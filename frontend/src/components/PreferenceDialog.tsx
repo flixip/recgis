@@ -19,6 +19,11 @@ interface Props {
   prefs: Prefs
   onChange: (patch: Partial<Prefs>) => void
   onClose: () => void
+  /** 两条展示区的开关：和顶栏那对是同一个状态，两处点哪处都一样 */
+  leftOpen: boolean
+  rightOpen: boolean
+  onLeft: () => void
+  onRight: () => void
 }
 
 interface ChoiceProps {
@@ -60,7 +65,9 @@ function CornerRow({ value, allowed, disabled, onPick }: {
   )
 }
 
-export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
+export function PreferenceDialog({
+  prefs, onChange, onClose, leftOpen, rightOpen, onLeft, onRight,
+}: Props) {
   const showX = prefs.dockAxis === 'v'   // 竖条：左右定它贴哪边
   const showY = prefs.dockAxis === 'h'   // 横条：上下定它贴哪边
   return (
@@ -116,6 +123,34 @@ export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
           </div>
           <p className="mgis-pref-note">
             开关是整条显不显示；右边这对是展开还是收成角落方块。收起的方块也进角队列，跟别的控件一起排队。
+          </p>
+        </div>
+
+        <div className="mgis-pref-block">
+          <div className="mgis-pref-head">
+            <Switch on={leftOpen} label="左侧展示区"
+                    onToggle={onLeft} />
+            <span className="mgis-pref-label">左侧展示区</span>
+            <div className="mgis-seg" role="group" aria-label="左侧展示区状态">
+              <button className={`mgis-seg-btn${leftOpen ? ' is-on' : ''}`}
+                      aria-pressed={leftOpen} onClick={() => { if (!leftOpen) onLeft() }}>展开</button>
+              <button className={`mgis-seg-btn${leftOpen ? '' : ' is-on'}`}
+                      aria-pressed={!leftOpen} onClick={() => { if (leftOpen) onLeft() }}>收起</button>
+            </div>
+          </div>
+          <div className="mgis-pref-head">
+            <Switch on={rightOpen} label="右侧展示区" onToggle={onRight} />
+            <span className="mgis-pref-label">右侧展示区</span>
+            <div className="mgis-seg" role="group" aria-label="右侧展示区状态">
+              <button className={`mgis-seg-btn${rightOpen ? ' is-on' : ''}`}
+                      aria-pressed={rightOpen} onClick={() => { if (!rightOpen) onRight() }}>展开</button>
+              <button className={`mgis-seg-btn${rightOpen ? '' : ' is-on'}`}
+                      aria-pressed={!rightOpen} onClick={() => { if (rightOpen) onRight() }}>收起</button>
+            </div>
+          </div>
+          <p className="mgis-pref-note">
+            放图的那两条。它们只浮着，不推地图；栏开得越宽，四角控件和工具条往里让得越多。
+            顶栏那对小开关跟这里是同一个状态。
           </p>
         </div>
 

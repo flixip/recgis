@@ -417,13 +417,14 @@ export function App() {
                        : null
                    }} />
 
-        {/* 两条展示区：放的是"作品"（图），不是资源。表服务发布完默认落左边 */}
+        {/* 两条展示区：放的是"作品"（图），不是资源。表服务发布完默认落左边。
+            开关只在顶栏和界面偏好里，栏自己不画任何按钮 */}
         <Showcase side="left" charts={board} services={services}
-                  open={leftOpen} onToggle={() => setLeftOpen((value) => !value)}
+                  open={leftOpen}
                   onRemove={(id) => { void ws.detach(id) }}
                   onMove={(id, slot) => { void ws.move(id, slot) }} />
         <Showcase side="right" charts={board} services={services}
-                  open={rightOpen} onToggle={() => setRightOpen((value) => !value)}
+                  open={rightOpen}
                   onRemove={(id) => { void ws.detach(id) }}
                   onMove={(id, slot) => { void ws.move(id, slot) }} />
 
@@ -591,7 +592,10 @@ export function App() {
       )}
 
       {prefsOpen && (
-        <PreferenceDialog prefs={prefs} onChange={updatePrefs} onClose={() => setPrefsOpen(false)} />
+        <PreferenceDialog prefs={prefs} onChange={updatePrefs} onClose={() => setPrefsOpen(false)}
+                          leftOpen={leftOpen} rightOpen={rightOpen}
+                          onLeft={() => setLeftOpen((value) => !value)}
+                          onRight={() => setRightOpen((value) => !value)} />
       )}
     </div>
   )

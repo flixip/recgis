@@ -1790,10 +1790,7 @@ body {
 .mgis-showcase-card:hover .mgis-showcase-tools,
 .mgis-chart-dock .mgis-showcase-card:hover .mgis-showcase-tools { opacity: 1; }
 
-/* 收起态：一个小方块，贴着原来那条栏的位置 */
-.mgis-showcase-cube { position: absolute; z-index: 1026; }
-.mgis-showcase-cube.is-left { left: 10px; top: 10px; }
-.mgis-showcase-cube.is-right { right: 10px; top: 10px; }
+/* 收起态不留方块：开关在顶栏和界面偏好里，位置固定，不跟着栏一起消失 */
 
 /* dock 落点：像图例那样浮在地图角上。它和展示区不是一路——展示区是齐边齐顶的
    一条栏，dock 是一小块自己长出来的玻璃：有边界，才分得清"这是浮在我地图上的东西"。

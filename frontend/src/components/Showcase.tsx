@@ -11,14 +11,13 @@ import { useEffect, useState } from 'react'
 import { api } from '../contract/api'
 import type { ChartDataDto, ChartDto, ChartSlotDto, ServiceDto } from '../contract/types'
 import { ChartCard } from './chart/ChartCard'
-import { ChevronLeftIcon, ChevronRightIcon, StackIcon, XIcon } from '../icons'
+import { ChevronLeftIcon, ChevronRightIcon, XIcon } from '../icons'
 
 interface Props {
   side: 'left' | 'right'
   charts: ChartDto[]
   services: ServiceDto[]
   open: boolean
-  onToggle: () => void
   onRemove: (chartId: string) => void
   onMove: (chartId: string, slot: ChartSlotDto) => void
 }
@@ -81,19 +80,12 @@ export function ChartOnBoard({ chart, services, onRemove, onMove }: {
   )
 }
 
-export function Showcase({ side, charts, services, open, onToggle, onRemove, onMove }: Props) {
+export function Showcase({ side, charts, services, open, onRemove, onMove }: Props) {
   const here = charts.filter((chart) => chart.slot === side)
 
-  if (!open) {
-    return (
-      <button className={`mgis-cube mgis-showcase-cube is-${side}`}
-              title={`展开${side === 'left' ? '左' : '右'}侧展示区`}
-              aria-label={`展开${side === 'left' ? '左' : '右'}侧展示区`}
-              onClick={onToggle}>
-        <StackIcon size={16} />
-      </button>
-    )
-  }
+  /* 收起来就是收起来：不在这个位置留一个方块。开关在顶栏，收起来之后点那里回来，
+     这里再摆一枚图标，角上就有两个长得差不多的方块（图层管理器的那个也在附近）。 */
+  if (!open) return null
 
   return (
     <aside className={`mgis-showcase is-${side}`} aria-label={`${side === 'left' ? '左' : '右'}侧展示区`}>

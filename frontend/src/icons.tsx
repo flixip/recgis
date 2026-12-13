@@ -185,19 +185,23 @@ export const XIcon = ({ size = 12, className }: IconProps) => (
   </svg>
 )
 
-/** 展示区开关：一个框，靠边那根竖线。左右各一枚，形状本身就说"这一侧的那块"，
- *  用不着文字，也不必挤在栏头上跟别的按钮抢地方。 */
+/** 展示区：一块贴着边的栏，一边是实心的。不用层叠图形——那是图层管理器的身份，
+ *  两者混在一起就分不清点哪个是哪个了。 */
 export const BoardLeftIcon = ({ size = 15, className }: IconProps) => (
   <svg {...base(size)} className={className}>
-    <rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2.2" />
-    <path d="M9.2 4.6v14.8" />
+    <rect x="3.2" y="4.6" width="17.6" height="14.8" rx="2.4" />
+    <path d="M8.8 4.6v14.8" />
+    <rect x="4.6" y="6.6" width="2.6" height="10.8" rx="0.8"
+          fill="currentColor" stroke="none" opacity="0.55" />
   </svg>
 )
 
 export const BoardRightIcon = ({ size = 15, className }: IconProps) => (
   <svg {...base(size)} className={className}>
-    <rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2.2" />
-    <path d="M14.8 4.6v14.8" />
+    <rect x="3.2" y="4.6" width="17.6" height="14.8" rx="2.4" />
+    <path d="M15.2 4.6v14.8" />
+    <rect x="16.8" y="6.6" width="2.6" height="10.8" rx="0.8"
+          fill="currentColor" stroke="none" opacity="0.55" />
   </svg>
 )
 
