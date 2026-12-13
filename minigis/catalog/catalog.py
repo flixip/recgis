@@ -9,13 +9,16 @@ from itertools import chain
 from pathlib import Path
 from typing import ClassVar
 
+from minigis.catalog.chart import data as chart_data
+from minigis.catalog.chart import parse_spec as chart_spec
+from minigis.catalog.chart import suggest as chart_suggest
 from minigis.catalog.cog import FACTORS, MODES, RESAMPLING, check, convert
 from minigis.catalog.info import (
     TABLE_LIMIT, TABLE_MAX, attribute_page, expression_info, raster_info, vector_info,
 )
 from minigis.catalog.model import (
-    AttributePage, CogState, Conversion, ConversionMode, Deletion,
-    FeaturePage, RasterInfo, Resource, TablePage, TableState, VectorInfo,
+    AttributePage, ChartData, ChartSuggestion, CogState, Conversion, ConversionMode,
+    Deletion, FeaturePage, RasterInfo, Resource, TablePage, TableState, VectorInfo,
     VectorState, View,
 )
 from minigis.catalog.mosaic import MosaicError as mosaic_error
@@ -155,6 +158,15 @@ class Catalog:
                    offset: int = 0, limit: int = TABLE_PAGE_LIMIT) -> TablePage:
         '''表的一页：offset/limit 分页，列定义跟第一页同一份。'''
         return table_page(path, sheet=sheet, offset=offset, limit=limit)
+
+    def table_suggest(self, path, sheet: str | None = None) -> ChartSuggestion:
+        '''这张表能怎么画：一个默认组合 + 维度/度量候选。'''
+        return chart_suggest(self.table(path, sheet))
+
+    def table_chart(self, path, spec, *, sheet: str | None = None) -> ChartData:
+        '''按 spec 聚合出一张图的数据。聚合在服务端算，前端只画。'''
+        state = self.table(path, sheet)
+        return chart_data(state, chart_spec(spec), sheet=state.sheet)
 
     def convert(self, path, *, mode: ConversionMode = "auto",
                 factors: tuple[int, ...] | None = None,

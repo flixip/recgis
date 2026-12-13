@@ -227,6 +227,8 @@ export interface MapDto {
   id: string
   name: string
   layers: MapLayerDto[]
+  /** 图不是图层，但跟着文档走：摆在大屏四角的图表面板 */
+  charts: ChartDto[]
   view: MapViewDto
   basemap: string | null
   created_at: number
@@ -259,10 +261,84 @@ export interface ShareViewDto {
   token: string
   map: { id: string; name: string; view: MapViewDto; basemap: string | null }
   layers: ShareLayerDto[]
+  /** 图表面板：数据已在服务端聚合好，观看者不碰表也不碰 catalog */
+  charts: ShareChartDto[]
   /** 地图引用了、但服务已不在的层数（前端据此提示"有图层失效"） */
   missing: number
   allow: { toggle: boolean; opacity: boolean }
   created_at: number
+}
+
+/** 图表的画法：一个维度、一个度量、一种聚合、一种图型。
+ *
+ * measure 可空，但只在 agg=count 时合法（数行不用度量）。
+ * series_by 是第二分组（堆叠/多线），名字带 _by 是为了给"系列数据"让路。
+ */
+export type ChartKindDto = 'bar' | 'hbar' | 'line' | 'pie'
+export type ChartAggDto = 'sum' | 'mean' | 'count' | 'min' | 'max'
+/** 大屏四角。图的位置是"摆在哪儿"，不是"盖在谁上面" */
+export type ChartSlotDto = 'left-top' | 'left-bottom' | 'right-top' | 'right-bottom'
+
+export interface ChartSpecDto {
+  by: string
+  measure: string | null
+  agg: ChartAggDto
+  series_by: string | null
+  kind: ChartKindDto
+  limit: number
+  title: string
+}
+
+/** 文档里的一块图：引用一个表服务 + 一份画法 + 摆在哪 */
+export interface ChartDto {
+  id: string
+  service: string
+  spec: ChartSpecDto
+  slot: ChartSlotDto
+}
+
+export interface ChartSeriesDto {
+  name: string
+  values: number[]
+}
+
+/** POST /api/table/chart：聚合结果。groups 是截断前的组数，truncated 说明不是全部。 */
+export interface ChartDataDto {
+  by: string
+  measure: string | null
+  agg: ChartAggDto
+  series_by: string | null
+  kind: ChartKindDto
+  title: string
+  categories: string[]
+  series: ChartSeriesDto[]
+  groups: number
+  truncated: boolean
+  rows: number
+  dropped: number
+}
+
+/** 分享页的一份图：spec + 已经算好的数据（算不出来时 data 里带 error） */
+export interface ShareChartDto {
+  id: string
+  slot: ChartSlotDto
+  service: string
+  name: string
+  spec: ChartSpecDto
+  data: (ChartDataDto & { error?: undefined }) | { error: string } | null
+}
+
+/** GET /api/table/suggest：这张表能怎么画（起手用的建议，不是约束） */
+export interface ChartSuggestionDto {
+  by: string | null
+  measure: string | null
+  agg: ChartAggDto
+  series_by: string | null
+  kind: ChartKindDto
+  limit: number
+  dimensions: string[]
+  measures: string[]
+  reason: string
 }
 
 /** GeoJSON 的最小形状：前端只用 Leaflet 关心的那点结构。 */

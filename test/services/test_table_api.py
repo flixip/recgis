@@ -107,3 +107,73 @@ def test_inspect_points_at_table_state(root):
 def test_non_table_is_refused(root):
     response = client.get("/api/table/state", params={"path": str(root / "cat" / "各市.tif")})
     assert response.status_code in (400, 404)
+
+
+# ---------------------------------------------------------------- 图表
+#
+# 表不进地图，但图可以挂在文档上。这一组守的是"图从表来、数据在服务端算"。
+
+
+def test_suggest_and_chart_endpoints(root):
+    path = str(root / "cat" / "各市.csv")
+    suggest = client.get("/api/table/suggest", params={"path": path}).json()
+    assert suggest["by"] == "城市" and suggest["measure"] == "人口"
+
+    made = client.post("/api/table/chart", json={
+        "path": path,
+        "spec": {"by": "城市", "measure": "人口", "agg": "sum"},
+    }).json()
+    assert made["categories"][0] == "郑州"
+    assert made["series"][0]["values"][0] == 1282.3
+
+
+def test_chart_endpoint_reports_bad_column(root):
+    response = client.post("/api/table/chart", json={
+        "path": str(root / "cat" / "各市.csv"),
+        "spec": {"by": "不存在", "agg": "count"},
+    })
+    assert response.status_code == 422
+    assert "没有「不存在」这一列" in response.json()["detail"]
+
+
+def test_map_keeps_charts_and_share_exposes_data(root, services, maps):
+    sid = publish(root / "cat" / "各市.csv")["id"]
+    made = client.post("/api/maps", json={
+        "name": "带图的地图", "layers": [],
+        "charts": [{"service": sid, "slot": "left-top",
+                    "spec": {"by": "城市", "measure": "人口", "agg": "sum",
+                             "title": "各市人口"}}],
+    }).json()
+    assert made["charts"][0]["slot"] == "left-top"
+    assert made["charts"][0]["id"]                      # 没给 id 就发一个
+
+    token = client.post(f"/api/maps/{made['id']}/share").json()["token"]
+    payload = client.get(f"/api/share/{token}").json()
+    one = payload["charts"][0]
+    assert one["name"] == "各市"
+    assert one["data"]["categories"][0] == "郑州"
+    assert one["data"]["series"][0]["name"] == "人口"
+
+
+def test_chart_must_point_at_a_table_service(root, services, maps):
+    response = client.post("/api/maps", json={
+        "charts": [{"service": "nosuch", "spec": {"by": "城市", "agg": "count"}}]})
+    assert response.status_code == 422
+    assert "没有这个服务" in response.json()["detail"]
+
+
+def test_chart_with_unknown_column_is_refused_before_saving(root, services, maps):
+    sid = publish(root / "cat" / "各市.csv")["id"]
+    response = client.post("/api/maps", json={
+        "charts": [{"service": sid, "spec": {"by": "没有这列", "agg": "count"}}]})
+    assert response.status_code == 422
+    assert "画不出来" in response.json()["detail"]
+    assert client.get("/api/maps").json()["maps"] == []
+
+
+def test_bad_slot_falls_back_to_default(root, services, maps):
+    sid = publish(root / "cat" / "各市.csv")["id"]
+    made = client.post("/api/maps", json={
+        "charts": [{"service": sid, "slot": "middle",
+                    "spec": {"by": "城市", "agg": "count"}}]}).json()
+    assert made["charts"][0]["slot"] == "right-top"

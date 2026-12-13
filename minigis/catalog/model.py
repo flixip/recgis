@@ -595,3 +595,104 @@ class TablePage:
                 "rows": [list(row) for row in self.rows],
                 "offset": self.offset, "limit": self.limit,
                 "total": self.total, "truncated": self.truncated}
+
+
+# ---------------------------------------------------------------- 图表
+#
+# 表的第三块（general / 属性表 / 可视化）。口径仍然是"表不是地理数据"：
+# 图表不是一个图层，它是**文档里的一块面板**——挂在地图旁边，不改变地图。
+#
+# 一个表可能被画成很多张图，所以图不是表的状态，而是 MapDoc.charts 里的条目：
+# {表服务, 维度, 度量, 聚合, 图型, 格位}。这样同一张表可以既画柱状又画饼图，
+# 也不用给 TableState 塞一份"当前画法"。
+
+ChartKind = Literal["bar", "hbar", "line", "pie"]
+ChartAgg = Literal["sum", "mean", "count", "min", "max"]
+
+
+@dataclass(frozen=True, slots=True)
+class ChartSpec:
+    '''"这张表怎么画"：一个维度、一个度量、一种聚合、一种图型。
+
+    count 不需要度量（数行就是），其余四种必须给数值列——所以 measure 可空，
+    但只在 agg=count 时合法。series_by 是第二分组（堆叠/多线），可选。
+    limit 是"最多画几组"，按值降序截断；不是采样，截了会在数据里说清楚。
+
+    字段叫 series_by 而不是 series，是为了给 ChartData.series（数据本身）让路：
+    "按哪列分系列"和"系列数据"是两件事，同名会写出读不懂的 spec。
+    '''
+    by: str
+    measure: str | None = None
+    agg: ChartAgg = "sum"
+    series_by: str | None = None
+    kind: ChartKind = "bar"
+    limit: int = 12
+    title: str = ""
+
+    def to_dict(self) -> dict:
+        return {"by": self.by, "measure": self.measure, "agg": self.agg,
+                "series_by": self.series_by, "kind": self.kind,
+                "limit": self.limit, "title": self.title}
+
+
+@dataclass(frozen=True, slots=True)
+class ChartSeries:
+    '''一条系列：名字 + 每个类目一个值（顺序与 categories 对齐）。'''
+    name: str
+    values: tuple[float, ...] = ()
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "values": list(self.values)}
+
+
+@dataclass(frozen=True, slots=True)
+class ChartData:
+    '''画一张图需要的全部数字：类目 + 一到多条系列。
+
+    groups 是**聚合后**的组数（截断前），truncated 说明 categories 不是全部；
+    rows 是参与聚合的行数，dropped 是被 (by/measure 为空) 丢掉的行数——
+    这两个数放在响应里，比在界面上写"数据已清洗"有用得多。
+    '''
+    by: str
+    measure: str | None
+    agg: ChartAgg
+    series_by: str | None
+    kind: ChartKind
+    title: str
+    categories: tuple[str, ...] = ()
+    series: tuple[ChartSeries, ...] = ()
+    groups: int = 0
+    truncated: bool = False
+    rows: int = 0
+    dropped: int = 0
+
+    def to_dict(self) -> dict:
+        return {"by": self.by, "measure": self.measure, "agg": self.agg,
+                "series_by": self.series_by, "kind": self.kind, "title": self.title,
+                "categories": list(self.categories),
+                "series": [item.to_dict() for item in self.series],
+                "groups": self.groups, "truncated": self.truncated,
+                "rows": self.rows, "dropped": self.dropped}
+
+
+@dataclass(frozen=True, slots=True)
+class ChartSuggestion:
+    '''"这张表能怎么画"：一个能直接用的默认组合，加两份候选列清单。
+
+    建议只给一次，用户改过之后就以文档里的 spec 为准——不追着数据变。
+    '''
+    by: str | None = None
+    measure: str | None = None
+    agg: ChartAgg = "sum"
+    series_by: str | None = None
+    kind: ChartKind = "bar"
+    limit: int = 12
+    dimensions: tuple[str, ...] = ()
+    measures: tuple[str, ...] = ()
+    reason: str = ""
+
+    def to_dict(self) -> dict:
+        return {"by": self.by, "measure": self.measure, "agg": self.agg,
+                "series_by": self.series_by, "kind": self.kind, "limit": self.limit,
+                "dimensions": list(self.dimensions),
+                "measures": list(self.measures), "reason": self.reason}

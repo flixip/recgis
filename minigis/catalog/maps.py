@@ -32,8 +32,13 @@ _HOME: Final = Path(__file__).resolve().parents[2] / ".minigis"
 
 MAX_NAME: Final = 120
 MAX_LAYERS: Final = 64
+MAX_CHARTS: Final = 8
 MIN_ZOOM: Final = 0
 MAX_ZOOM: Final = 22
+# 大屏四个角。图不是图层，它的位置是"摆在哪儿"，不是"盖在谁上面"，
+# 所以格位是四个固定点，不做自由拖拽（自由坐标要另存一份布局，那是另一个对象）
+CHART_SLOTS: Final = ("left-top", "left-bottom", "right-top", "right-bottom")
+DEFAULT_SLOT: Final = "right-top"
 # Web 墨卡托在 ±85.05 之外画不出来：宁可在这里拒，也别让前端 fit 到一个空屏
 MAX_LAT: Final = 85.05
 
@@ -76,18 +81,71 @@ class MapView:
 
 
 @dataclass(frozen=True, slots=True)
+class Chart:
+    """文档里的一块图表面板：引用一个表服务 + 一份画法 + 摆在大屏哪个角。
+
+    spec 存成 dict 而不是 ChartSpec：maps 只负责"这张图引用谁"，不懂列的意思。
+    列的存在性、量纲这些留给出数时查（表改了列，图给错误，别把文档搞坏）。
+    """
+    id: str
+    service: str
+    spec: dict[str, Any]
+    slot: str = DEFAULT_SLOT
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"id": self.id, "service": self.service,
+                "spec": self.spec, "slot": self.slot}
+
+
+def parse_charts(raw: Any) -> tuple[Chart, ...]:
+    """图表面板数组：id 缺了就发一个（前端新建时不必自己编 id）。"""
+    if raw is None:
+        return ()
+    if not isinstance(raw, (list, tuple)):
+        raise MapError("charts 要是数组")
+    if len(raw) > MAX_CHARTS:
+        raise MapError(f"一张地图最多挂 {MAX_CHARTS} 张图")
+
+    out: list[Chart] = []
+    seen: set[str] = set()
+    for item in raw:
+        if isinstance(item, Chart):
+            made = item
+        elif isinstance(item, dict):
+            service = str(item.get("service") or "").strip()
+            if not service:
+                raise MapError("每张图都要有 service（表服务 id）")
+            spec = item.get("spec")
+            if not isinstance(spec, dict) or not str(spec.get("by") or "").strip():
+                raise MapError("每张图都要有 spec.by（按哪一列分组）")
+            slot = str(item.get("slot") or DEFAULT_SLOT).strip()
+            made = Chart(id=str(item.get("id") or uuid.uuid4().hex[:8]),
+                         service=service, spec=dict(spec),
+                         slot=slot if slot in CHART_SLOTS else DEFAULT_SLOT)
+        else:
+            raise MapError("每一张图要是 {service, spec, slot}")
+        if made.id in seen:
+            raise MapError(f"图的 id 重复了：{made.id}")
+        seen.add(made.id)
+        out.append(made)
+    return tuple(out)
+
+
+@dataclass(frozen=True, slots=True)
 class MapDoc:
     id: str
     name: str
     layers: tuple[MapLayer, ...]
     view: MapView
     basemap: str | None
+    charts: tuple[Chart, ...] = ()
     created_at: float = 0.0
     updated_at: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name,
                 "layers": [layer.to_dict() for layer in self.layers],
+                "charts": [chart.to_dict() for chart in self.charts],
                 "view": self.view.to_dict(), "basemap": self.basemap,
                 "created_at": self.created_at, "updated_at": self.updated_at}
 
@@ -193,6 +251,7 @@ class MapStore:
                         layers=parse_layers(row.get("layers")),
                         view=parse_view(row.get("view")),
                         basemap=_basemap(row.get("basemap")),
+                        charts=parse_charts(row.get("charts")),
                         created_at=float(row.get("created_at") or 0),
                         updated_at=float(row.get("updated_at") or 0),
                     )
@@ -226,7 +285,8 @@ class MapStore:
         return f"{base} v{index}"
 
     def create(self, *, name: str | None = None, layers: Any = None,
-               view: Any = None, basemap: Any = None) -> MapDoc:
+               view: Any = None, basemap: Any = None,
+               charts: Any = None) -> MapDoc:
         with self._lock:
             items = self._load()
             now = time.time()
@@ -237,6 +297,7 @@ class MapStore:
                 layers=parse_layers(layers),
                 view=parse_view(view),
                 basemap=_basemap(basemap),
+                charts=parse_charts(charts),
                 created_at=now, updated_at=now,
             )
             items[made.id] = made
@@ -244,7 +305,8 @@ class MapStore:
             return made
 
     def update(self, mid: str, *, name: Any = UNSET, layers: Any = UNSET,
-               view: Any = UNSET, basemap: Any = UNSET) -> MapDoc:
+               view: Any = UNSET, basemap: Any = UNSET,
+               charts: Any = UNSET) -> MapDoc:
         with self._lock:
             items = self._load()
             doc = items.get(mid)
@@ -257,6 +319,8 @@ class MapStore:
                     changed = replace(changed, name=text)
             if layers is not UNSET:
                 changed = replace(changed, layers=parse_layers(layers))
+            if charts is not UNSET:
+                changed = replace(changed, charts=parse_charts(charts))
             if view is not UNSET:
                 changed = replace(changed, view=parse_view(view))
             if basemap is not UNSET:
@@ -378,9 +442,10 @@ class ShareStore:
 
 
 __all__ = [
-    'MAX_LAYERS', 'MAX_LAT', 'MAX_NAME', 'MAX_ZOOM', 'MIN_ZOOM',
+    'CHART_SLOTS', 'Chart', 'DEFAULT_SLOT', 'MAX_CHARTS', 'MAX_LAYERS', 'MAX_LAT',
+    'MAX_NAME', 'MAX_ZOOM', 'MIN_ZOOM',
     'MapDoc', 'MapError', 'MapLayer', 'MapStore', 'MapView', 'UNSET',
-    'Share', 'ShareStore', 'parse_layers', 'parse_view',
+    'Share', 'ShareStore', 'parse_charts', 'parse_layers', 'parse_view',
 ]
 
 

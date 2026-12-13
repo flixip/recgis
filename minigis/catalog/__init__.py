@@ -31,16 +31,22 @@ from minigis.catalog.cog import FACTORS, MODES, RESAMPLING, check, convert
 from minigis.catalog.info import (
     TABLE_LIMIT, TABLE_MAX, attribute_page, raster_brief, raster_info, vector_info,
 )
+from minigis.catalog.chart import ChartError
+from minigis.catalog.chart import data as table_chart
+from minigis.catalog.chart import parse_spec as parse_chart_spec
+from minigis.catalog.chart import suggest as table_suggest
 from minigis.catalog.model import (
-    AttributePage, BandStat, ClassBucket, CogState, ColumnSpec, Conversion,
-    ConversionMode, Deletion, FeaturePage, FieldSpec, GeometryCount,
-    OverviewSource, RasterInfo, ResidenceMode, Resource, ResourceKind, Sidecar,
-    SidecarRole, SkipReason, Skipped, TablePage, TableState, VectorInfo,
-    VectorLayer, VectorState, View,
+    AttributePage, BandStat, ChartData, ChartSeries, ChartSpec, ChartSuggestion,
+    ClassBucket, CogState, ColumnSpec, Conversion, ConversionMode, Deletion,
+    FeaturePage, FieldSpec, GeometryCount, OverviewSource, RasterInfo,
+    ResidenceMode, Resource, ResourceKind, Sidecar, SidecarRole, SkipReason,
+    Skipped, TablePage, TableState, VectorInfo, VectorLayer, VectorState, View,
 )
 from minigis.catalog.maps import (
+    CHART_SLOTS, Chart, DEFAULT_SLOT, MAX_CHARTS,
     MapDoc, MapError, MapLayer, MapStore, MapView, Share, ShareStore,
     UNSET as MAP_UNSET,
+    parse_charts as parse_map_charts,
     parse_layers as parse_map_layers, parse_view as parse_map_view,
 )
 from minigis.catalog.publish import (
@@ -64,11 +70,14 @@ __all__ = [
     'RasterInfo', 'BandStat', 'ClassBucket', 'VectorInfo', 'FieldSpec',
     'GeometryCount', 'AttributePage',
     'ColumnSpec', 'TableState', 'TablePage',
+    'ChartSpec', 'ChartSeries', 'ChartData', 'ChartSuggestion', 'ChartError',
+    'parse_chart_spec', 'table_chart', 'table_suggest',
     'TABLE_LIMIT', 'TABLE_MAX', 'attribute_page', 'raster_brief', 'raster_info', 'vector_info',
     'VECTOR_LIMIT', 'VECTOR_MAX', 'vector_check', 'vector_features',
     'table_state', 'table_page', 'TableFileError',
     'Service', 'ServiceStore', 'ServiceError', 'MODE_LABEL', 'DEFAULT_HOME', 'UNSET',
     'MapDoc', 'MapLayer', 'MapView', 'MapStore', 'MapError', 'MAP_UNSET',
+    'CHART_SLOTS', 'MAX_CHARTS', 'DEFAULT_SLOT', 'Chart', 'parse_map_charts',
     'Share', 'ShareStore', 'parse_map_layers', 'parse_map_view',
 ]
 

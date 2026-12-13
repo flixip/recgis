@@ -114,10 +114,21 @@ def load(path: str | Path, sheet: str | None = None, *, refresh: bool = False):
             _CACHE.move_to_end(key)
             return hit
     made = _read_one(target, fmt, sheet)
+    # 列名在这里就洗干净：state / page / chart 三处都按列名取列，
+    # 留一个 "Unnamed: 0" 在 DataFrame 里，界面上叫"列1"、聚合时又找不到，就是自找麻烦
+    made = (made[0], made[1], _named(made[2]))
     _CACHE[key] = made
     while len(_CACHE) > _CACHE_MAX:
         _CACHE.popitem(last=False)
     return made
+
+
+def _named(frame):
+    '''列名清洗（幂等：已经是"列1"的再洗一遍不变）。'''
+    names = _clean_names(frame.columns)
+    if tuple(frame.columns) != names:
+        frame.columns = list(names)
+    return frame
 
 
 def detect(path: str | Path, sheet: str | None = None) -> TableMeta:

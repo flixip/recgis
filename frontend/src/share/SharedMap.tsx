@@ -10,9 +10,12 @@ import { BASEMAPS } from '../domain/basemap'
 import { LAYER_COLORS } from '../domain/layers'
 import { MapCanvas, type CanvasLayer } from '../components/MapCanvas'
 import { ZoomPad } from '../components/ZoomPad'
+import { ChartCard } from '../components/chart/ChartCard'
 import { Legend } from '../components/legend/Legend'
 import { EyeIcon, EyeOffIcon, RasterIcon, StackIcon, VectorIcon, XIcon } from '../icons'
-import type { FeatureCollection, ShareLayerDto, ShareViewDto } from '../contract/types'
+import type {
+  ChartSlotDto, FeatureCollection, ShareChartDto, ShareLayerDto, ShareViewDto,
+} from '../contract/types'
 
 /** 一行 = 投影里的一层 + 观看者本地改的两个开关 */
 interface Row {
@@ -110,6 +113,17 @@ export function SharedMap({ token }: { token: string }) {
   /** 显示顺序上 → 下（叠放顺序是 0 在最下，和图层管理器同一套口径） */
   const topFirst = [...rows].reverse()
 
+  /** 四角的图：同一格位可以挂多张，按文档里的顺序往下排 */
+  const chartsAt = (slot: ChartSlotDto) =>
+    doc.charts.filter((chart) => chart.slot === slot)
+
+  /** 一张图卡片：标题优先用图自己的标题，没有就用表服务名 */
+  const chartCard = (chart: ShareChartDto) => (
+    <ChartCard key={chart.id}
+               title={chart.spec.title || chart.name || chart.spec.by}
+               data={chart.data} />
+  )
+
   return (
     <div className="mgis-share">
       <header className="mgis-share-bar">
@@ -134,93 +148,104 @@ export function SharedMap({ token }: { token: string }) {
           }}
         />
 
-        {/* 图层：默认只占一行（眼睛·图标·名字·类型），点开那一行才给透明度。
-            理由和工作台一样——两行都摊开时，一眼看不出"哪一层是哪一层"。
-            这栏比工作台窄：行里没有行尾那排按钮，名字又都短，258 只留空 */}
-        {panelOpen ? (
-          <section className="mgis-share-layers" aria-label="图层">
-            <header className="mgis-layer-head">
-              <b>图层</b>
-              <span className="mgis-layer-count">{rows.length}</span>
-              <span className="mgis-spacer" />
-              <button className="mgis-icon-btn" title="收起图层" aria-label="收起图层"
-                      onClick={() => setPanelOpen(false)}>
-                <XIcon size={12} />
-              </button>
-            </header>
-            <div className="mgis-share-list">
-              {topFirst.length === 0 && <div className="mgis-layer-empty">这张图还没有图层</div>}
-              {topFirst.map((row) => {
-                const open = selected === row.dto.service
-                return (
-                  <div className={`mgis-layer-item${open ? ' is-active' : ''}`} key={row.dto.service}>
-                    <div className="mgis-layer-row"
-                         title={open ? '收起透明度' : '调这一层的不透明度'}
-                         onClick={() => setSelected(open ? null : row.dto.service)}>
-                      <button className={`mgis-eye${row.visible ? ' is-on' : ''}`}
-                              title={row.visible ? '隐藏' : '显示'}
-                              aria-pressed={row.visible}
-                              onClick={(event) => {
-                                event.stopPropagation()    // 点眼睛只切显隐，别顺带把行展开
-                                flip(row.dto.service)
-                              }}>
-                        {row.visible ? <EyeIcon /> : <EyeOffIcon />}
-                      </button>
-                      <span className="mgis-layer-glyph" style={{ color: row.color }}>
-                        {row.dto.kind === 'vector' ? <VectorIcon size={13} /> : <RasterIcon size={13} />}
-                      </span>
-                      <span className="mgis-layer-name" title={row.dto.name}>{row.dto.name}</span>
-                      <span className={`mgis-layer-kind mgis-kind--${row.dto.kind}`}>
-                        {KIND_LABEL[row.dto.kind]}
-                      </span>
-                    </div>
-                    {open && (
-                      <div className="mgis-layer-op">
-                        <span>不透明度</span>
-                        <input type="range" min={0} max={100} value={Math.round(row.opacity * 100)}
-                               onChange={(event) => dim(row.dto.service, Number(event.target.value) / 100)} />
-                        <em>{Math.round(row.opacity * 100)}%</em>
+        {/* 左右两列 dock：图、图层、图例、缩放按列排，谁也不盖谁。
+            以前各自 absolute 定位在四角，加一列图就会打架——大屏本来就是一列一列的东西。
+            整列 pointer-events 关掉，只有卡片自己接鼠标，中间的空隙还能拖地图。
+            图例归左列：右列要给图层让位，三样挤一起谁都得让；左下角本来就是图例的老位置。 */}
+        <aside className="mgis-share-side is-left" aria-label="左列">
+          {chartsAt('left-top').map(chartCard)}
+          <span className="mgis-share-gap" />
+          {chartsAt('left-bottom').map(chartCard)}
+          {/* 图例：跟着显隐走，和图层管理器里那几块同一份色标 */}
+          <div className="mgis-share-legends">
+            {rows.filter((row) => row.visible && row.dto.legend?.visible).map((row) => (
+              <div className="mgis-legend-box" key={`legend-${row.dto.service}`}>
+                <div className="mgis-legend-head">
+                  {row.dto.legend.title || row.dto.name}
+                  <em>{row.dto.kind === 'vector' ? '矢量'
+                    : row.dto.source === 'external' ? '外部服务' : '服务渲染'}</em>
+                </div>
+                {row.dto.legend_spec
+                  ? <Legend legend={row.dto.legend_spec} config={row.dto.legend} />
+                  : <div className="mgis-legend-meta">这一层没有色标</div>}
+              </div>
+            ))}
+          </div>
+          <div className="mgis-share-zoom">
+            <ZoomPad onZoom={(delta) => {
+              if (delta > 0) zoomApi.current?.in()
+              else zoomApi.current?.out()
+            }} />
+          </div>
+        </aside>
+
+        <aside className="mgis-share-side is-right" aria-label="右列">
+          {chartsAt('right-top').map(chartCard)}
+
+          {panelOpen ? (
+            <section className="mgis-share-layers" aria-label="图层">
+              <header className="mgis-layer-head">
+                <b>图层</b>
+                <span className="mgis-layer-count">{rows.length}</span>
+                <span className="mgis-spacer" />
+                <button className="mgis-icon-btn" title="收起图层" aria-label="收起图层"
+                        onClick={() => setPanelOpen(false)}>
+                  <XIcon size={12} />
+                </button>
+              </header>
+              <div className="mgis-share-list">
+                {topFirst.length === 0 && <div className="mgis-layer-empty">这张图还没有图层</div>}
+                {topFirst.map((row) => {
+                  const open = selected === row.dto.service
+                  return (
+                    <div className={`mgis-layer-item${open ? ' is-active' : ''}`} key={row.dto.service}>
+                      <div className="mgis-layer-row"
+                           title={open ? '收起透明度' : '调这一层的不透明度'}
+                           onClick={() => setSelected(open ? null : row.dto.service)}>
+                        <button className={`mgis-eye${row.visible ? ' is-on' : ''}`}
+                                title={row.visible ? '隐藏' : '显示'}
+                                aria-pressed={row.visible}
+                                onClick={(event) => {
+                                  event.stopPropagation()    // 点眼睛只切显隐，别顺带把行展开
+                                  flip(row.dto.service)
+                                }}>
+                          {row.visible ? <EyeIcon /> : <EyeOffIcon />}
+                        </button>
+                        <span className="mgis-layer-glyph" style={{ color: row.color }}>
+                          {row.dto.kind === 'vector' ? <VectorIcon size={13} /> : <RasterIcon size={13} />}
+                        </span>
+                        <span className="mgis-layer-name" title={row.dto.name}>{row.dto.name}</span>
+                        <span className={`mgis-layer-kind mgis-kind--${row.dto.kind}`}>
+                          {KIND_LABEL[row.dto.kind]}
+                        </span>
                       </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
-            <footer className="mgis-layer-foot">
-              <div className="mgis-layer-hint">
-                点一层调透明度 · 底图 {base ? base.name : '无'}
+                      {open && (
+                        <div className="mgis-layer-op">
+                          <span>不透明度</span>
+                          <input type="range" min={0} max={100} value={Math.round(row.opacity * 100)}
+                                 onChange={(event) => dim(row.dto.service, Number(event.target.value) / 100)} />
+                          <em>{Math.round(row.opacity * 100)}%</em>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })}
               </div>
-            </footer>
-          </section>
-        ) : (
-          <button className="mgis-cube mgis-share-layers-cube" title="展开图层" aria-label="展开图层"
-                  onClick={() => setPanelOpen(true)}>
-            <StackIcon size={16} />
-          </button>
-        )}
+              <footer className="mgis-layer-foot">
+                <div className="mgis-layer-hint">
+                  点一层调透明度 · 底图 {base ? base.name : '无'}
+                </div>
+              </footer>
+            </section>
+          ) : (
+            <button className="mgis-cube mgis-share-layers-cube" title="展开图层" aria-label="展开图层"
+                    onClick={() => setPanelOpen(true)}>
+              <StackIcon size={16} />
+            </button>
+          )}
 
-        <div className="mgis-share-zoom">
-          <ZoomPad onZoom={(delta) => {
-            if (delta > 0) zoomApi.current?.in()
-            else zoomApi.current?.out()
-          }} />
-        </div>
-
-        {/* 图例：跟着显隐走，和图层管理器里那几块同一份色标 */}
-        <div className="mgis-share-legends">
-          {rows.filter((row) => row.visible && row.dto.legend?.visible).map((row) => (
-            <div className="mgis-legend-box" key={`legend-${row.dto.service}`}>
-              <div className="mgis-legend-head">
-                {row.dto.legend.title || row.dto.name}
-                <em>{row.dto.kind === 'vector' ? '矢量'
-                  : row.dto.source === 'external' ? '外部服务' : '服务渲染'}</em>
-              </div>
-              {row.dto.legend_spec
-                ? <Legend legend={row.dto.legend_spec} config={row.dto.legend} />
-                : <div className="mgis-legend-meta">这一层没有色标</div>}
-            </div>
-          ))}
-        </div>
+          {chartsAt('right-bottom').map(chartCard)}
+        </aside>
       </div>
     </div>
   )

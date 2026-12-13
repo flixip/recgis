@@ -16,6 +16,7 @@ import type {
 import { TABLE_LIMIT } from '../../domain/table'
 import { Modal } from '../Modal'
 import { AttributeTab } from './AttributeTab'
+import { ChartTab } from './ChartTab'
 import { LegendOnlyForm } from '../legend/LegendOnlyForm'
 import { RasterGeneral } from './RasterGeneral'
 import { Row, Section } from './parts'
@@ -136,11 +137,12 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: 'general', label: 'General' },
-    // 表没有渲染参数可调：它不上地图，图的形态是文档里图表的事
+    // 表的顺序按用户的说法：general / 属性表 / 可视化——先看数据，再决定怎么画
     ...(!isExternal && !isTable ? [{ id: 'render' as Tab, label: '可视化' }] : []),
     ...(!isExternal && (isVector || isTable)
       ? [{ id: 'table' as Tab, label: '属性表', count: table?.total }]
       : []),
+    ...(!isExternal && isTable ? [{ id: 'render' as Tab, label: '可视化' }] : []),
   ]
 
   const subtitle = (
@@ -207,7 +209,11 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
         )}
 
         {tab === 'render' && (
-          isVector ? (
+          isTable ? (
+            tableState
+              ? <ChartTab service={service} table={tableState} />
+              : <div className="mgis-muted">{error ?? '读取表结构…'}</div>
+          ) : isVector ? (
             <>
               {notice && <div className="mgis-note mgis-note--ok">{notice}</div>}
               <LegendOnlyForm

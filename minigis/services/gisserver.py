@@ -48,8 +48,9 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 
 from minigis.catalog import (
-    Catalog, MAP_UNSET, MapError, MapStore, ServiceError, ServiceStore, ShareStore, UNSET,
-    parse_map_layers, raster_brief,
+    Catalog, MAP_UNSET, MapError, MapStore,
+    ServiceError, ServiceStore, ShareStore, UNSET, parse_chart_spec,
+    parse_map_charts, parse_map_layers, raster_brief,
 )
 from minigis.catalog.scan import Rule
 from minigis import render, tools
@@ -741,6 +742,41 @@ def _check_new_layers(doc, layers) -> None:
             raise HTTPException(422, f"表不是图层：{service.name} 没有范围，不进地图（图表走另一条线）")
 
 
+def _chart_table(chart) -> str:
+    """图表引用的表服务 -> 真源路径。图只能从表来：别的服务没有"列"这件事。"""
+    service = SERVICES.get(chart.service)
+    if service is None:
+        raise HTTPException(422, f"没有这个服务：{chart.service}（先发布，再挂图）")
+    if service.kind != "table":
+        raise HTTPException(422, f"图只能挂在表服务上：{service.name} 是{service.kind}")
+    if service.path is None or service.stale:
+        raise HTTPException(422, f"表服务「{service.name}」的真源不在了，图没法出数")
+    return service.path.as_posix()
+
+
+def _chart_data(chart) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """算一张图的数据。返回 (spec, data|None)：算不出来时 data 里带 error，不炸整张图。"""
+    try:
+        spec = parse_chart_spec(chart.spec).to_dict()
+        made = CATALOG.table_chart(_chart_table(chart), chart.spec)
+    except HTTPException as exc:
+        return dict(chart.spec), {"error": exc.detail}
+    except Exception as exc:                       # noqa: BLE001
+        return dict(chart.spec), {"error": str(exc)}
+    return spec, made.to_dict()
+
+
+def _check_charts(charts) -> None:
+    """保存前先算一遍：列不存在的图不该被存进文档（存了也只是每次打开都报错）。"""
+    for chart in charts:
+        try:
+            CATALOG.table_chart(_chart_table(chart), chart.spec)
+        except HTTPException:
+            raise
+        except Exception as exc:                   # noqa: BLE001
+            raise HTTPException(422, f"这张图画不出来：{exc}") from exc
+
+
 def _layer_bounds(service) -> list[list[float]] | None:
     """给 Leaflet 的 bounds：视野外那几格不发请求。算不出来就 null，不拦渲染。"""
     if service.path is None:
@@ -767,8 +803,11 @@ def api_maps() -> dict[str, Any]:
 def api_map_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     layers = parse_map_layers(body.get("layers"))
     _check_new_layers(None, layers)
+    charts = parse_map_charts(body.get("charts"))
+    _check_charts(charts)
     doc = MAPS.create(name=body.get("name"), layers=layers,
-                      view=body.get("view"), basemap=body.get("basemap"))
+                      view=body.get("view"), basemap=body.get("basemap"),
+                      charts=charts)
     return {**doc.to_dict(), "shares": []}
 
 
@@ -785,10 +824,15 @@ def api_map_update(mid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]
     if "layers" in body:
         layers = parse_map_layers(body["layers"])
         _check_new_layers(doc, layers)
+    charts = MAP_UNSET
+    if "charts" in body:
+        charts = parse_map_charts(body["charts"])
+        _check_charts(charts)
     changed = MAPS.update(
         mid,
         name=body["name"] if "name" in body else MAP_UNSET,
         layers=layers,
+        charts=charts,
         view=body["view"] if "view" in body else MAP_UNSET,
         basemap=body["basemap"] if "basemap" in body else MAP_UNSET,
     )
@@ -867,10 +911,20 @@ def _share_payload(share) -> dict[str, Any]:
             entry["features"] = None
         layers.append(entry)
 
+    # 图不是图层，但它跟着地图走：数据在服务端一次算好，观看者不碰表、不碰 catalog
+    charts: list[dict[str, Any]] = []
+    for chart in doc.charts:
+        spec, data = _chart_data(chart)
+        service = SERVICES.get(chart.service)
+        charts.append({"id": chart.id, "slot": chart.slot,
+                       "service": chart.service,
+                       "name": service.name if service else "",
+                       "spec": spec, "data": data})
+
     return {"token": share.token,
             "map": {"id": doc.id, "name": doc.name,
                     "view": doc.view.to_dict(), "basemap": doc.basemap},
-            "layers": layers, "missing": missing,
+            "layers": layers, "missing": missing, "charts": charts,
             "allow": {"toggle": True, "opacity": True},
             "created_at": share.created_at}
 
@@ -1353,6 +1407,36 @@ def api_table_page(path: str | None = None, sheet: str | None = None,
     try:
         return CATALOG.table_page(target, sheet=sheet,
                                   offset=offset, limit=limit).to_dict()
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+
+
+@app.get("/api/table/suggest")
+def api_table_suggest(path: str | None = None, sheet: str | None = None) -> dict[str, Any]:
+    """这张表能怎么画：一个能直接用的默认组合 + 维度/度量候选。
+
+    建议只用来"起手"，用户改过之后就以文档里的 spec 为准——不追着数据自动改。
+    """
+    target = path or str(DEMO_TABLE)
+    _need_table(target)
+    try:
+        return CATALOG.table_suggest(target, sheet).to_dict()
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+
+
+@app.post("/api/table/chart")
+def api_table_chart(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """按 spec 聚合出图的数据：类目 + 系列。
+
+    聚合在服务端算（pandas），前端只画——和属性表分页同一个理由：
+    大表不该被拉进浏览器再 groupby。表不进地图，图挂在文档的 charts 上。
+    """
+    target = str(body.get("path") or DEMO_TABLE)
+    sheet = body.get("sheet")
+    _need_table(target)
+    try:
+        return CATALOG.table_chart(target, body.get("spec") or {}, sheet=sheet).to_dict()
     except Exception as exc:                       # noqa: BLE001
         raise _catalog_failure(exc) from exc
 

@@ -4,7 +4,8 @@
  * 注入方式：`window.__MGIS_BASE__ = 'http://127.0.0.1:端口'`，或构建期 VITE_MGIS_BASE。
  */
 import type {
-  BrowseDto, ClassifyDto, CogStateDto, ConversionDto, Counts, DeletionDto, ExpressionDto,
+  BrowseDto, ChartDataDto, ChartSpecDto, ChartSuggestionDto, ClassifyDto, CogStateDto,
+  ConversionDto, Counts, DeletionDto, ExpressionDto,
   LegendConfigDto, LegendDto, MapDto, MosaicDto, RampDto, RasterInfoDto, ServiceDto,
   ShareViewDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto, ToolInfoDto,
   ToolJobDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
@@ -115,7 +116,7 @@ export const api = {
 
   maps: () => request<{ maps: MapDto[]; home: string }>('/api/maps'),
 
-  mapCreate: (body: { name?: string; layers?: unknown[]; view?: unknown; basemap?: string | null }) =>
+  mapCreate: (body: { name?: string; layers?: unknown[]; charts?: unknown[]; view?: unknown; basemap?: string | null }) =>
     request<MapDto>('/api/maps', json(body)),
 
   mapUpdate: (id: string, patch: Record<string, unknown>) =>
@@ -205,6 +206,15 @@ export const api = {
   tablePage: (path: string, sheet: string | null | undefined, offset: number, limit: number) =>
     request<TablePageDto>(`/api/table/page?path=${encodeURIComponent(path)}&offset=${offset}&limit=${limit}`
       + (sheet ? `&sheet=${encodeURIComponent(sheet)}` : '')),
+
+  /** 这张表能怎么画：默认组合 + 维度/度量候选（起手建议，不是约束） */
+  tableSuggest: (path: string, sheet?: string | null) =>
+    request<ChartSuggestionDto>(`/api/table/suggest?path=${encodeURIComponent(path)}`
+      + (sheet ? `&sheet=${encodeURIComponent(sheet)}` : '')),
+
+  /** 按 spec 聚合出图：聚合在服务端算（pandas），前端只负责画 */
+  tableChart: (path: string, sheet: string | null | undefined, spec: Partial<ChartSpecDto>) =>
+    request<ChartDataDto>('/api/table/chart', json({ path, sheet: sheet ?? null, spec })),
 
   /* -------------------------------------------------------------- 工具层 */
   /* check 立刻校（errors 阻断、warnings 提醒，按字段回）；run 起作业；

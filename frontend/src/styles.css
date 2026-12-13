@@ -84,6 +84,13 @@
   --mgis-kind-raster: var(--mgis-accent);
   --mgis-kind-vector: #17a06d;
   --mgis-kind-table: #8a7ec8;
+  /* 图表系列色：一张图最多 6 个系列，第 7 个回头用第 1 个 */
+  --mgis-chart-1: #3f7fe0;
+  --mgis-chart-2: #17a06d;
+  --mgis-chart-3: #e0a03a;
+  --mgis-chart-4: #c4638f;
+  --mgis-chart-5: #4f9fb0;
+  --mgis-chart-6: #8a7ec8;
   --mgis-tag-text: #7a5af8;
   --mgis-tag-bg: #f1edff;
   --mgis-icon-dir: #d9a33c;
@@ -162,6 +169,13 @@
   --mgis-kind-raster: #4a8cf7;
   --mgis-kind-vector: #3ecf8e;
   --mgis-kind-table: #a99cf0;
+  /* 暗色下把系列色提亮一档，压在 #12171d 上才分得开 */
+  --mgis-chart-1: #5f9bfa;
+  --mgis-chart-2: #3ecf8e;
+  --mgis-chart-3: #eab65a;
+  --mgis-chart-4: #e084ac;
+  --mgis-chart-5: #6cbccb;
+  --mgis-chart-6: #a99cf0;
   --mgis-tag-text: #b4a4ff;
   --mgis-tag-bg: rgba(122, 90, 248, .18);
   --mgis-icon-dir: #e0b552;
@@ -1552,6 +1566,92 @@ body {
   .mgis-legend-block-fields #mgis-legend-pos,
   .mgis-legend-block-fields #mgis-legend-cols { width: 100%; flex: 1 1 auto; }
   .mgis-legend-preview { padding-left: 10px; }
+}
+
+/* ---------------------------------------------------------- 图表 */
+/* 卡片：标题一行、图一块、注脚一行。高度不跟着内容跑——
+   一排 dock 里卡片忽高忽低最难看，所以图固定 180 的比高。 */
+.mgis-chart-card {
+  display: flex; flex-direction: column;
+  background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius); box-shadow: 0 6px 20px rgba(0, 0, 0, .28);
+  overflow: hidden;
+}
+.mgis-chart-card-head {
+  display: flex; align-items: center; padding: 6px 9px 4px;
+}
+.mgis-chart-card-head b {
+  font-size: var(--mgis-fs-sm); font-weight: 600; color: var(--mgis-text-title);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mgis-chart-card-body { padding: 0 6px 4px; }
+.mgis-chart-card-foot {
+  padding: 3px 9px 6px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+  border-top: 1px dashed var(--mgis-line-soft);
+}
+.mgis-chart-error {
+  padding: 8px; font-size: var(--mgis-fs-xs); line-height: 1.45;
+  color: var(--mgis-danger-text); background: var(--mgis-danger-text-bg);
+  border-radius: var(--mgis-radius-xs);
+}
+
+/* 图形本身：viewBox 撑满容器宽度，字小一号 */
+.mgis-chart { display: block; width: 100%; height: auto; }
+.mgis-chart-grid { stroke: var(--mgis-line-soft); stroke-width: 1; shape-rendering: crispEdges; }
+.mgis-chart-tick { fill: var(--mgis-text-faint); font-size: 9px; }
+.mgis-chart-label { fill: var(--mgis-text-mid); font-size: 9.5px; }
+.mgis-chart-bar { opacity: .92; }
+.mgis-chart-bar:hover { opacity: 1; }
+.mgis-chart-line { fill: none; stroke-width: 1.8; stroke-linejoin: round; }
+.mgis-chart-slice { stroke: var(--mgis-panel); stroke-width: 1; }
+
+/* 「可视化」页：左边一条配置、右边实时预览。改一个控件就重算，预览跟着走 */
+.mgis-chart-grid {
+  display: grid; grid-template-columns: 1fr 1.1fr; gap: 10px; align-items: start;
+}
+.mgis-chart-form { display: flex; flex-direction: column; gap: 6px; }
+.mgis-chart-field { display: flex; align-items: center; gap: 8px; }
+.mgis-chart-field > span {
+  flex: none; width: 54px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+}
+.mgis-chart-field .mgis-input { flex: 1 1 auto; min-width: 0; }
+.mgis-chart-preview {
+  border: 1px solid var(--mgis-line-soft); border-radius: var(--mgis-radius-sm);
+  padding: 6px; background: var(--mgis-surface-3);
+}
+.mgis-chart-caption {
+  margin-top: 4px; font-size: var(--mgis-fs-xs); line-height: 1.5; color: var(--mgis-text-faint);
+}
+
+/* 挂载那一条：目标地图 + 摆在哪 + 按钮，挤在一行，放不下就折 */
+.mgis-chart-attach {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--mgis-line-soft);
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+}
+.mgis-chart-attach .mgis-input { width: auto; min-width: 96px; flex: 0 1 auto; }
+.mgis-chart-notice { font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-kind-vector); }
+
+/* 已经挂上去的那几张：一行一张，能当场取下 */
+.mgis-chart-mine { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.mgis-chart-mine-head { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+.mgis-chart-mine-row {
+  display: flex; align-items: center; gap: 8px; padding: 4px 6px;
+  font-size: var(--mgis-fs-sm); color: var(--mgis-text-mid);
+  background: var(--mgis-surface-3); border: 1px solid var(--mgis-line-faint);
+  border-radius: var(--mgis-radius-xs);
+}
+.mgis-chart-mine-row em { font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-accent); }
+.mgis-chart-mine-title {
+  flex: 1 1 auto; min-width: 0; color: var(--mgis-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* 426 的面板放不下左右分栏：退回"上面配、下面看"。
+   这条必须排在 .mgis-chart-grid 的默认值之后——同在 @container 里也有先后。 */
+@container panel (max-width: 520px) {
+  .mgis-chart-grid { grid-template-columns: 1fr; }
+  .mgis-chart-preview { padding: 6px 8px; }
 }
 
 
