@@ -150,10 +150,8 @@
   border-top: 1px solid rgba(104, 156, 220, .14);
   letter-spacing: .02em;
 }
-/* 柱/条上的类目名和刻度：暗带上用 faint/weak 太虚，提一档到正文色 */
-.mgis-share .mgis-chart-label { fill: var(--mgis-text); }
-.mgis-share .mgis-chart-tick { fill: var(--mgis-text-mid); }
-.mgis-share .mgis-chart-grid { stroke: rgba(120, 170, 230, .22); }
+/* 饼和柱的字色不在这里写：画布上的字是 canvas 画的，CSS 管不到。
+   分享页没有压在影像上，ChartView 读页面变量就是一套深色字。 */
 
 /* 收起态的方块还留一小块底：它是按钮，得看得出能点 */
 .mgis-share .mgis-cube {

@@ -32,7 +32,9 @@ const FALLBACK_PALETTE = [
  *  这里跟着取同一组亮色，卡片里的图和图例才是一致的。
  */
 function readTheme(host: HTMLElement | null): ChartTheme {
-  const overImage = !!host?.closest('.mgis-showcase, .mgis-chart-dock')
+  // 压在影像或渐隐暗带上的卡片一律走"深底浅字 + 暗描边"：展示区、浮窗、
+  // 分享页左右那两条列都是这种底，跟 CSS 里同一处写的字色是一套
+  const overImage = !!host?.closest('.mgis-showcase, .mgis-chart-dock, .mgis-share-side')
   const style = host ? getComputedStyle(host) : null
   const pick = (name: string, fallback: string) =>
     style?.getPropertyValue(name).trim() || fallback

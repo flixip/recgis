@@ -407,9 +407,7 @@ export const chartJsAdapter: ChartAdapter = {
     const canvas = document.createElement('canvas')
     host.appendChild(canvas)
     let chart = new Chart(canvas, build(input))
-    // 自己记着当前画的是哪一类：config.type 在 Chart.js 的类型里是可选的，
-    // 而且 kind→type 本来就是我们自己的映射，拿自己的更准
-    let drawn = typeOf(input.data.kind)
+    let last = input
     const hidden = new Set<number>()
     const spread = () => (chart.data.labels ?? []).length
 
@@ -421,23 +419,25 @@ export const chartJsAdapter: ChartAdapter = {
       })
     }
 
+    /** 重建：数据和配色一变，最省心的做法就是从头来一遍。
+     *  代价是入场动画会再播一次——而换数据、换主题本来就该有这一下。
+     *  不去就地改 chart.config：Chart.js 的内部解析器是构造时建好的，
+     *  把 config.options 整个替换掉之后，比例尺会算出一堆 NaN，整张图**空白**。 */
+    const rebuild = (next: ChartInput) => {
+      chart.destroy()
+      chart = new Chart(canvas, build(next))
+      last = next
+      replay()
+    }
+
     return {
       update(next: ChartInput) {
-        // type 变了 Chart.js 不肯就地换（元素和比例尺都不是一套），只能重建
-        if (typeOf(next.data.kind) !== drawn) {
-          chart.destroy()
-          chart = new Chart(canvas, build(next))
-          drawn = typeOf(next.data.kind)
-          replay()
-          return
-        }
-        // 其余情况就地换一份配置再 update：动画从当前状态补过去，
-        // 不会像重建那样从零播一遍，拖窗口改尺寸时才不闪
-        const config = build(next)
-        chart.config.data = config.data
-        chart.config.options = config.options
-        chart.update()
-        replay()
+        // 纯尺寸变化什么都不用做：Chart.js 自己盯着容器的尺寸，
+        // 我们把 config 换一遍反而会把它的内部状态弄坏
+        const onlyResized = next.data === last.data && next.theme === last.theme
+        last = next
+        if (onlyResized) return
+        rebuild(next)
       },
       setItemVisible(index: number, visible: boolean) {
         if (!Number.isInteger(index) || index < 0 || index >= spread()) return
