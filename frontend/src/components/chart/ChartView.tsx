@@ -7,15 +7,50 @@
  * 库的默认主题跟 mgis 的变量体系对不上，改到"不打架"比自己画还费事。
  * 目前只画四种：竖柱、横条、折线、饼。够用，不够再加。
  *
+ * 坐标系跟着容器走，不用固定 viewBox：固定 320×180 再等比缩放，在 176 宽的
+ * 展示区里字会被缩到 4px 多，看着是一团灰的糊字。现在量出真实宽度当 viewBox，
+ * 图上每个 px 等于屏幕一个 px，字号写多少就是多少，缩放不再碰字。
+ *
  * 颜色全部走 CSS 变量（--mgis-chart-1..6），暗色主题下自动换一套。
  */
+import { useEffect, useRef, useState } from 'react'
 import type { ChartDataDto } from '../../contract/types'
 
-const W = 320
-const H = 180
-const PAD = { left: 10, right: 10, top: 12, bottom: 26 }
 const COLORS = ['var(--mgis-chart-1)', 'var(--mgis-chart-2)', 'var(--mgis-chart-3)',
   'var(--mgis-chart-4)', 'var(--mgis-chart-5)', 'var(--mgis-chart-6)']
+
+/** 内容框：左边留给刻度数字，下边留给类目名 */
+const PAD = { left: 34, right: 10, top: 12, bottom: 22 }
+const LABEL_FS = 10.5
+const TICK_FS = 10
+/** 一个类目名要占多宽才不至于和隔壁打架（4 个汉字 + 一点空隙） */
+const LABEL_ROOM = 46
+
+/** 量容器宽度。首帧还没量到时按 320 估一版，量到就换成真的 */
+function useWidth() {
+  const ref = useRef<HTMLDivElement | null>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    const host = ref.current
+    if (!host) return
+    const read = () => {
+      const next = Math.round(host.getBoundingClientRect().width)
+      setWidth((was) => (Math.abs(was - next) > 1 ? next : was))
+    }
+    read()
+    const observer = new ResizeObserver(read)
+    observer.observe(host)
+    return () => observer.disconnect()
+  }, [])
+  return { ref, width }
+}
+
+/** 窄栏（176 的展示区）给接近方形的高，否则一两行柱子被压成一条缝；
+ *  宽的地方按 16:9 偏矮一点走，封顶 240——预览在配置面板里，太高就得滚屏才看得到下面 */
+function heightFor(width: number): number {
+  if (width < 240) return Math.max(148, Math.round(width * 0.94))
+  return Math.min(240, Math.round(width * 0.46))
+}
 
 /** 顶部留一点余量：柱子顶到框线会显得很挤 */
 function ceiling(max: number): number {
@@ -34,9 +69,15 @@ function totals(data: ChartDataDto): number[] {
     data.series.reduce((sum, item) => sum + (item.values[index] ?? 0), 0))
 }
 
-function Cartesian({ data }: { data: ChartDataDto }) {
-  const innerW = W - PAD.left - PAD.right
-  const innerH = H - PAD.top - PAD.bottom
+interface BodyProps {
+  data: ChartDataDto
+  w: number
+  h: number
+}
+
+function Cartesian({ data, w, h }: BodyProps) {
+  const innerW = Math.max(w - PAD.left - PAD.right, 10)
+  const innerH = Math.max(h - PAD.top - PAD.bottom, 10)
   const base = PAD.top + innerH
   const count = data.categories.length
   const sums = totals(data)
@@ -47,6 +88,13 @@ function Cartesian({ data }: { data: ChartDataDto }) {
     y: base - innerH * part,
     label: Math.round(top * part).toLocaleString('zh-CN'),
   }))
+  const grid = ticks.map((tick) => (
+    <g key={tick.y}>
+      <line className="mgis-chart-grid" x1={PAD.left} x2={w - PAD.right} y1={tick.y} y2={tick.y} />
+      <text className="mgis-chart-tick" x={PAD.left - 6} y={tick.y + 3}
+            textAnchor="end" fontSize={TICK_FS}>{tick.label}</text>
+    </g>
+  ))
 
   if (data.kind === 'line') {
     const step = count > 1 ? innerW / (count - 1) : 0
@@ -58,40 +106,33 @@ function Cartesian({ data }: { data: ChartDataDto }) {
       }).join(' ')
       return { path, color: COLORS[index % COLORS.length], name: item.name }
     })
+    const every = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(innerW / LABEL_ROOM))))
     return (
       <>
-        {ticks.map((tick) => (
-          <g key={tick.y}>
-            <line className="mgis-chart-grid" x1={PAD.left} x2={W - PAD.right} y1={tick.y} y2={tick.y} />
-            <text className="mgis-chart-tick" x={PAD.left - 2} y={tick.y - 2}>{tick.label}</text>
-          </g>
-        ))}
+        {grid}
         {points.map((line) => (
           <path key={line.name} className="mgis-chart-line" d={line.path}
                 style={{ stroke: line.color }} />
         ))}
-        {data.categories.map((name, at) => (
+        {data.categories.map((name, at) => (at % every === 0 ? (
           <text key={name} className="mgis-chart-label" x={PAD.left + step * at}
-                y={base + 12} textAnchor="middle">{clip(name, 5)}</text>
-        ))}
+                y={base + 14} textAnchor="middle" fontSize={LABEL_FS}>
+            {clip(name, Math.max(2, Math.floor((step * every) / 11)))}
+          </text>
+        ) : null))}
       </>
     )
   }
 
   // 竖柱：多系列时堆叠（城市里很少有 3 个以上系列，堆叠比分组省地方）
   const slot = innerW / Math.max(count, 1)
-  const barW = Math.min(slot * 0.62, 34)
-  // 一格能放几个字，就截几个字：8 个类目时一格只有 37px，
-  // 再按 4 字写就会互相压住，看起来像一排噪点
-  const perLabel = Math.max(2, Math.floor(slot / 11))
+  const barW = Math.max(3, Math.min(slot * 0.66, 46))
+  // 一格放不下一个类目名就别硬塞：隔几个才标一个，字不打架才读得出是什么
+  const every = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(innerW / LABEL_ROOM))))
+  const roomChars = Math.max(2, Math.floor((slot * every - 2) / 11))
   return (
     <>
-      {ticks.map((tick) => (
-        <g key={tick.y}>
-          <line className="mgis-chart-grid" x1={PAD.left} x2={W - PAD.right} y1={tick.y} y2={tick.y} />
-          <text className="mgis-chart-tick" x={PAD.left - 2} y={tick.y - 2}>{tick.label}</text>
-        </g>
-      ))}
+      {grid}
       {data.categories.map((name, at) => {
         const center = PAD.left + slot * at + slot / 2
         let cursor = 0
@@ -109,9 +150,9 @@ function Cartesian({ data }: { data: ChartDataDto }) {
                       rx={1.5} style={{ fill: COLORS[index % COLORS.length] }} />
               )
             })}
-            {(count <= 10 || at % Math.ceil(count / 10) === 0) && (
-              <text className="mgis-chart-label" x={center} y={base + 12}
-                    textAnchor="middle">{clip(name, perLabel)}</text>
+            {at % every === 0 && (
+              <text className="mgis-chart-label" x={center} y={base + 14}
+                    textAnchor="middle" fontSize={LABEL_FS}>{clip(name, roomChars)}</text>
             )}
           </g>
         )
@@ -121,31 +162,35 @@ function Cartesian({ data }: { data: ChartDataDto }) {
 }
 
 /** 横条：中文类目名长，横着排比竖着挤着读得清 */
-function HorizontalBars({ data }: { data: ChartDataDto }) {
-  const labelW = 46
-  const innerW = W - PAD.left - PAD.right - labelW
+function HorizontalBars({ data, w, h }: BodyProps) {
+  const labelW = w < 240 ? 38 : 54
+  const innerW = Math.max(w - PAD.right - labelW, 10)
   // 条只吃 82%：右边要留出"26,509"这种五六位数的位置，
-  // 不然最长的条会把数字顶出 viewBox，卡片里看就是被切掉半截
-  const barMax = innerW * 0.82
-  const rowH = Math.min(22, (H - 16) / Math.max(data.categories.length, 1))
+  // 不然最长的条会把数字顶出画幅，卡片里看就是被切掉半截
+  const barMax = innerW * 0.8
+  const count = Math.max(data.categories.length, 1)
+  const rowH = Math.min(26, (h - 8) / count)
+  const barH = Math.max(rowH * 0.54, 4)
+  const fs = Math.min(LABEL_FS, Math.max(9, rowH * 0.76))
   const sums = totals(data)
   const top = ceiling(Math.max(...sums, 0))
 
   return (
     <>
       {data.categories.map((name, at) => {
-        const y = 10 + at * rowH
+        const y = 4 + at * rowH
         const width = (barMax * (sums[at] ?? 0)) / top
         return (
           <g key={name}>
             <title>{`${name}：${sums[at]}`}</title>
-            <text className="mgis-chart-label" x={PAD.left} y={y + rowH * 0.62}>{clip(name, 5)}</text>
-            <rect className="mgis-chart-bar" x={PAD.left + labelW} y={y + 2}
-                  width={Math.max(width, 1)} height={Math.max(rowH * 0.56, 4)} rx={2}
+            <text className="mgis-chart-label" x={2} y={y + rowH * 0.5 + fs * 0.36}
+                  fontSize={fs}>{clip(name, w < 240 ? 3 : 5)}</text>
+            <rect className="mgis-chart-bar" x={labelW} y={y + (rowH - barH) / 2}
+                  width={Math.max(width, 1)} height={barH} rx={2}
                   style={{ fill: COLORS[0] }} />
-            <text className="mgis-chart-tick"
-                  x={Math.min(PAD.left + labelW + width + 3, W - PAD.right - 34)}
-                  y={y + rowH * 0.62}>{(sums[at] ?? 0).toLocaleString('zh-CN')}</text>
+            <text className="mgis-chart-tick" fontSize={fs}
+                  x={Math.min(labelW + width + 4, w - PAD.right - 28)}
+                  y={y + rowH * 0.5 + fs * 0.36}>{(sums[at] ?? 0).toLocaleString('zh-CN')}</text>
           </g>
         )
       })}
@@ -154,14 +199,20 @@ function HorizontalBars({ data }: { data: ChartDataDto }) {
 }
 
 /** 饼：只用第一条系列；每块一个 title，鼠标停上去能看到数和占比 */
-function Pie({ data }: { data: ChartDataDto }) {
+function Pie({ data, w, h }: BodyProps) {
   const values = data.series[0]?.values ?? []
   const sum = values.reduce((total, value) => total + value, 0)
-  if (sum <= 0) return <text className="mgis-chart-label" x={W / 2} y={H / 2} textAnchor="middle">数值全是 0</text>
+  if (sum <= 0) {
+    return (
+      <text className="mgis-chart-label" x={w / 2} y={h / 2} textAnchor="middle" fontSize={LABEL_FS}>
+        数值全是 0
+      </text>
+    )
+  }
 
-  const cx = W * 0.34
-  const cy = H / 2
-  const r = Math.min(H / 2 - 12, W * 0.28)
+  const cx = w * 0.32
+  const cy = h / 2
+  const r = Math.min(h / 2 - 14, w * 0.3)
   let angle = -Math.PI / 2
   const slices = values.map((value, index) => {
     const part = (value / sum) * Math.PI * 2
@@ -179,6 +230,11 @@ function Pie({ data }: { data: ChartDataDto }) {
     return { d, value, color: COLORS[index % COLORS.length] }
   })
 
+  // 图例按可用高度排：项多了行距自己缩，别顶出画幅
+  const legendAt = w * 0.62
+  const shows = Math.min(data.categories.length, 6)
+  const gap = Math.min(15, (h - 24) / Math.max(shows, 1))
+
   return (
     <>
       {slices.map((slice, index) => (
@@ -187,12 +243,13 @@ function Pie({ data }: { data: ChartDataDto }) {
           <title>{`${data.categories[index]}：${slice.value}（${((slice.value / sum) * 100).toFixed(1)}%）`}</title>
         </path>
       ))}
-      {data.categories.slice(0, 6).map((name, index) => (
+      {data.categories.slice(0, shows).map((name, index) => (
         <g key={name}>
-          <rect x={W * 0.62} y={16 + index * 15} width={7} height={7} rx={1.5}
+          <rect x={legendAt} y={12 + index * gap} width={7} height={7} rx={1.5}
                 style={{ fill: COLORS[index % COLORS.length] }} />
-          <text className="mgis-chart-label" x={W * 0.62 + 11} y={16 + index * 15 + 6.5}>
-            {clip(name, 7)}
+          <text className="mgis-chart-label" x={legendAt + 11} y={12 + index * gap + 6.8}
+                fontSize={LABEL_FS}>
+            {clip(name, w < 240 ? 4 : 7)}
           </text>
         </g>
       ))}
@@ -201,17 +258,23 @@ function Pie({ data }: { data: ChartDataDto }) {
 }
 
 export function ChartView({ data, className }: { data: ChartDataDto; className?: string }) {
+  const { ref, width } = useWidth()
+  // 首帧还没量到就是 0：先按 320 画，量到之后重画一版清楚的
+  const w = width > 0 ? width : 320
+  const h = heightFor(w)
+
   const body = data.kind === 'pie'
-    ? <Pie data={data} />
+    ? <Pie data={data} w={w} h={h} />
     : data.kind === 'hbar'
-      ? <HorizontalBars data={data} />
-      : <Cartesian data={data} />
+      ? <HorizontalBars data={data} w={w} h={h} />
+      : <Cartesian data={data} w={w} h={h} />
 
   return (
-    <svg className={`mgis-chart ${className ?? ''}`} viewBox={`0 0 ${W} ${H}`}
-         preserveAspectRatio="xMidYMid meet" role="img"
-         aria-label={`${data.by} 的图`}>
-      {body}
-    </svg>
+    <div ref={ref} className="mgis-chart-wrap">
+      <svg className={`mgis-chart ${className ?? ''}`} viewBox={`0 0 ${w} ${h}`}
+           width={w} height={h} role="img" aria-label={`${data.by} 的图`}>
+        {body}
+      </svg>
+    </div>
   )
 }

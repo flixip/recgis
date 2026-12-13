@@ -196,6 +196,10 @@ export function ChartTab({ service, table, charts, onAttach, onRemove }: Props) 
         </div>
 
         <div className="mgis-chart-preview">
+          <div className="mgis-chart-preview-head">
+            <span>预览</span>
+            <b>{KIND_LABEL[spec.kind]}</b>
+          </div>
           {error ? (
             <div className="mgis-chart-error">{error}</div>
           ) : busy && !data ? (

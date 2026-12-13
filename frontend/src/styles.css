@@ -327,10 +327,12 @@ body {
 .mgis-dock--v-right {
   right: calc(10px + var(--mgis-tray-r, 0px)); top: 50%; transform: translateY(-50%);
   flex-direction: row; align-items: center;
+  transition: right .26s cubic-bezier(.4, 0, .2, 1);
 }
 .mgis-dock--v-left {
   left: calc(10px + var(--mgis-tray-l, 0px)); top: 50%; transform: translateY(-50%);
   flex-direction: row-reverse; align-items: center;
+  transition: left .26s cubic-bezier(.4, 0, .2, 1);
 }
 
 /* 到站才淡进来：位移那一段由 ghost 演 */
@@ -867,9 +869,11 @@ body {
 }
 .mgis-stats th, .mgis-stats td,
 .mgis-table th, .mgis-table td {
-  padding: 3px 7px; white-space: nowrap;
+  padding: 4px 8px; white-space: nowrap;
   border-bottom: 1px solid var(--mgis-line-faint);
 }
+/* 数据表比统计块多一档字号：一行行读数字，11px 的中文看着发虚 */
+.mgis-table { font-size: var(--mgis-fs); }
 .mgis-stats th, .mgis-stats td { text-align: right; }
 .mgis-table th, .mgis-table td { text-align: left; }
 .mgis-stats th, .mgis-table th {
@@ -950,6 +954,8 @@ body {
    下角就从"贴底"变成"贴顶"了。上角靠 top 生根，下角靠 bottom 生根 */
 .mgis-corner {
   position: absolute; display: grid; gap: 8px;
+  /* 展示区开合时整块跟着栏滑出来/缩回去，而不是瞬移——这就是"被推出来"的动感 */
+  transition: left .26s cubic-bezier(.4, 0, .2, 1), right .26s cubic-bezier(.4, 0, .2, 1);
 }
 .mgis-corner > * { pointer-events: auto; min-height: 0; }
 /* 格子自己带着行号和列号（见 CornerStack），这里只决定这块从哪个角长出来：
@@ -993,6 +999,7 @@ body {
 /* 图层浮层也挂在地图区里：侧栏挤占后它跟着右移，不会压到侧栏上 */
 .mgis-layer-panel {
   position: absolute; z-index: 1028; width: 286px;
+  transition: left .26s cubic-bezier(.4, 0, .2, 1), right .26s cubic-bezier(.4, 0, .2, 1);
   max-height: calc(100% - 76px);
   display: flex; flex-direction: column;
   background: var(--mgis-overlay); border: 1px solid var(--mgis-line);
@@ -1620,39 +1627,58 @@ body {
   border-radius: var(--mgis-radius-xs);
 }
 
-/* 图形本身：viewBox 撑满容器宽度，字小一号。
+/* 图形本身：尺寸由组件按容器实测宽度算好写进 svg 属性，这里不再二次缩放——
+   一缩放字就糊。用属性当画布，屏幕上 1 个单位就是 1 个 px，字锐利。
    刻度用 weak 不用 faint：玻璃底上山川纹理透上来，faint 直接被吃掉。 */
-.mgis-chart { display: block; width: 100%; height: auto; }
+.mgis-chart-wrap { width: 100%; }
+.mgis-chart { display: block; max-width: 100%; }
 .mgis-chart-grid { stroke: var(--mgis-line-soft); stroke-width: 1; shape-rendering: crispEdges; }
-.mgis-chart-tick { fill: var(--mgis-text-weak); font-size: 9px; }
-.mgis-chart-label { fill: var(--mgis-text-mid); font-size: 9.5px; }
+.mgis-chart-tick { fill: var(--mgis-text-weak); font-size: 10px; }
+.mgis-chart-label { fill: var(--mgis-text-mid); font-size: 10.5px; }
 .mgis-chart-bar { opacity: .92; }
 .mgis-chart-bar:hover { opacity: 1; }
 .mgis-chart-line { fill: none; stroke-width: 1.8; stroke-linejoin: round; }
 .mgis-chart-slice { stroke: var(--mgis-panel); stroke-width: 1; }
 
-/* 「可视化」页：左边一条配置、右边实时预览。改一个控件就重算，预览跟着走 */
+/* 「可视化」页：左边一条配置、右边实时预览。改一个控件就重算，预览跟着走。
+   字段是"标签在上、控件在下"的两列——一行一个标签再往右拉控件，
+   六行排下来像一张设置清单，改起来得来回找。 */
 .mgis-chart-grid {
-  display: grid; grid-template-columns: 1fr 1.1fr; gap: 10px; align-items: start;
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 12px; align-items: start;
 }
-.mgis-chart-form { display: flex; flex-direction: column; gap: 6px; }
-.mgis-chart-field { display: flex; align-items: center; gap: 8px; }
+.mgis-chart-form {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9px 10px;
+}
+.mgis-chart-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .mgis-chart-field > span {
-  flex: none; width: 54px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+  font-size: 11px; letter-spacing: .03em; color: var(--mgis-text-faint);
 }
-.mgis-chart-field .mgis-input { flex: 1 1 auto; min-width: 0; }
+.mgis-chart-field .mgis-input { width: 100%; min-width: 0; padding: 5px 7px; }
+
+/* 预览：给它一个自己的底，和左边那张表单分开——不然图和控件挤在同一片深灰上，
+   看起来像表单里嵌了个报错框 */
 .mgis-chart-preview {
-  border: 1px solid var(--mgis-line-soft); border-radius: var(--mgis-radius-sm);
-  padding: 6px; background: var(--mgis-surface-3);
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px 6px; border-radius: var(--mgis-radius-sm);
+  border: 1px solid var(--mgis-line-soft);
+  background: linear-gradient(180deg, var(--mgis-surface-3), var(--mgis-overlay));
+  min-height: 168px;
 }
+.mgis-chart-preview-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  font-size: 11px; letter-spacing: .04em; color: var(--mgis-text-faint);
+}
+.mgis-chart-preview-head b { font-weight: 600; color: var(--mgis-text-mid); }
 .mgis-chart-caption {
-  margin-top: 4px; font-size: var(--mgis-fs-xs); line-height: 1.5; color: var(--mgis-text-faint);
+  margin-top: auto; font-size: var(--mgis-fs-xs); line-height: 1.5; color: var(--mgis-text-faint);
 }
 
 /* 挂载那一条：目标地图 + 摆在哪 + 按钮，挤在一行，放不下就折 */
 .mgis-chart-attach {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--mgis-line-soft);
+  margin-top: 12px; padding: 9px 10px; border: 1px solid var(--mgis-line-faint);
+  border-radius: var(--mgis-radius-sm); background: var(--mgis-surface-3);
   font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
 }
 .mgis-chart-attach .mgis-input { width: auto; min-width: 96px; flex: 0 1 auto; }
@@ -1676,8 +1702,12 @@ body {
 /* 426 的面板放不下左右分栏：退回"上面配、下面看"。
    这条必须排在 .mgis-chart-grid 的默认值之后——同在 @container 里也有先后。 */
 @container panel (max-width: 520px) {
-  .mgis-chart-grid { grid-template-columns: 1fr; }
-  .mgis-chart-preview { padding: 6px 8px; }
+  .mgis-chart-grid { grid-template-columns: minmax(0, 1fr); }
+  .mgis-chart-preview { padding: 8px; }
+}
+/* 再窄一档（窄屏上的信息面板）：两列字段各剩不到 140，下拉里的列名会被截成 "人…" */
+@container panel (max-width: 400px) {
+  .mgis-chart-form { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ---------------------------------------------------------- 展示区（showcase） */
@@ -1687,15 +1717,29 @@ body {
    知道展开没展开），但不切硬边——中间那张图才是主角。透明的是栏里的图卡。 */
 .mgis-showcase {
   position: absolute; top: 10px; bottom: 10px;
-  /* 宽度跟着窗口走：大屏给足 268，浏览器窄下来自己缩，别把中间那张图挤没了 */
+  /* 宽度跟着窗口走：大屏给足 268，浏览器窄下来自己缩，别把中间那张图挤没了。
+     下限给到 200：再窄，图里的城市名就只能截两个字了 */
   width: var(--mgis-showcase-w, 268px);
-  display: flex; flex-direction: column; gap: 8px;
-  box-sizing: border-box; padding: 8px;
+  box-sizing: border-box;
+  /* 收起 = 宽度收到 0。内容层定死栏宽，动画过场里卡片不会被挤成一团 */
+  overflow: hidden;
+  padding: 0;
+  transition: width .26s cubic-bezier(.4, 0, .2, 1);
   z-index: 1026;
   /* 暗带只在没内容的地方挡手：渐隐到 0 的那半边照样能拖地图 */
   pointer-events: none;
 }
-.mgis-showcase > * { position: relative; z-index: 1; pointer-events: auto; }
+.mgis-showcase.is-closed { width: 0; pointer-events: none; }
+.mgis-showcase-inner {
+  display: flex; flex-direction: column; gap: 8px;
+  width: var(--mgis-showcase-w, 268px); height: 100%;
+  box-sizing: border-box; padding: 8px;
+  transition: opacity .18s ease .02s, transform .26s cubic-bezier(.4, 0, .2, 1);
+}
+.mgis-showcase.is-closed .mgis-showcase-inner { opacity: 0; transform: translateX(-10px); }
+.mgis-showcase.is-closed .mgis-showcase-inner > * { pointer-events: none; }
+.mgis-showcase.is-right.is-closed .mgis-showcase-inner { transform: translateX(10px); }
+.mgis-showcase-inner > * { position: relative; z-index: 1; pointer-events: auto; }
 .mgis-showcase.is-left { left: 0; }
 .mgis-showcase.is-right { right: 0; }
 
@@ -1768,7 +1812,7 @@ body {
 .mgis-showcase .mgis-chart-card-body,
 .mgis-chart-dock .mgis-chart-card-body {
   /* 图区不垫任何东西：托在下面的是栏，不是这张卡 */
-  padding: 2px 8px 4px; background: none;
+  padding: 2px 4px 4px; background: none;
 }
 /* 底图是亮的，浅色字得带一圈暗描边才读得出：paint-order 让描边画在字下面 */
 .mgis-showcase .mgis-chart-label,
@@ -1799,6 +1843,7 @@ body {
   /* 跟上四角同一条规矩：哪一侧的展示区开着，就把它往里让一让，
      不然它正好落在右栏里，像栏里多出一块东西 */
   position: absolute; right: calc(10px + var(--mgis-tray-r, 0px)); bottom: 24px; z-index: 1025;
+  transition: right .26s cubic-bezier(.4, 0, .2, 1);
   width: 264px; max-height: 68%;
   display: flex; flex-direction: column; gap: 6px;
   padding: 8px; overflow-y: auto; scrollbar-width: none;

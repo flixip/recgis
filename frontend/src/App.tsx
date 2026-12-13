@@ -402,7 +402,7 @@ export function App() {
              style={{
                // 展示区的宽度和"被推开的距离"是同一个数，写在变量里免得两处对不上。
                // 栏一开，四角的东西往里让——这就是"侧栏把控件推出来"的那一步
-               ['--mgis-showcase-w' as string]: 'clamp(176px, 19vw, 268px)',
+               ['--mgis-showcase-w' as string]: 'clamp(200px, 19vw, 268px)',
                ['--mgis-tray-l' as string]: leftOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
                ['--mgis-tray-r' as string]: rightOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
              }}>

@@ -83,29 +83,32 @@ export function ChartOnBoard({ chart, services, onRemove, onMove }: {
 export function Showcase({ side, charts, services, open, onRemove, onMove }: Props) {
   const here = charts.filter((chart) => chart.slot === side)
 
-  /* 收起来就是收起来：不在这个位置留一个方块。开关在顶栏，收起来之后点那里回来，
-     这里再摆一枚图标，角上就有两个长得差不多的方块（图层管理器的那个也在附近）。 */
-  if (!open) return null
-
+  /* 收起时不是"不渲染"而是"宽度收成 0"：留着节点，宽度才有得过渡。
+     里面那层固定成栏宽，这样动画过程中卡片不会先被挤扁再消失。
+     收起之后不留方块——开关在顶栏和界面偏好里，位置固定，不跟着栏一起消失。 */
   return (
-    <aside className={`mgis-showcase is-${side}`} aria-label={`${side === 'left' ? '左' : '右'}侧展示区`}>
-      <header className="mgis-showcase-head">
-        <b>{side === 'left' ? '左侧展示区' : '右侧展示区'}</b>
-        <span className="mgis-showcase-count">{here.length}</span>
-        {/* 关掉这块的入口在顶栏（一对小开关）：栏头再放个叉，就变成
-            "收起来之后找不着地方再展开"，而且它贴着图层面板，容易被当成本层的东西 */}
-      </header>
-      <div className="mgis-showcase-body">
-        {here.length === 0 && (
-          <div className="mgis-showcase-empty">
-            还没有图
-            <em>发布表服务会自动落到这里</em>
-          </div>
-        )}
-        {here.map((chart) => (
-          <ChartOnBoard key={chart.id} chart={chart} services={services}
-                        onRemove={onRemove} onMove={onMove} />
-        ))}
+    <aside className={`mgis-showcase is-${side} ${open ? 'is-open' : 'is-closed'}`}
+           aria-label={`${side === 'left' ? '左' : '右'}侧展示区`}
+           aria-hidden={!open}>
+      <div className="mgis-showcase-inner">
+        <header className="mgis-showcase-head">
+          <b>{side === 'left' ? '左侧展示区' : '右侧展示区'}</b>
+          <span className="mgis-showcase-count">{here.length}</span>
+          {/* 关掉这块的入口在顶栏（一对小开关）：栏头再放个叉，就变成
+              "收起来之后找不着地方再展开"，而且它贴着图层面板，容易被当成本层的东西 */}
+        </header>
+        <div className="mgis-showcase-body">
+          {here.length === 0 && (
+            <div className="mgis-showcase-empty">
+              还没有图
+              <em>发布表服务会自动落到这里</em>
+            </div>
+          )}
+          {here.map((chart) => (
+            <ChartOnBoard key={chart.id} chart={chart} services={services}
+                          onRemove={onRemove} onMove={onMove} />
+          ))}
+        </div>
       </div>
     </aside>
   )
