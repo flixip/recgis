@@ -11,8 +11,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, ClassVar, Final, Literal, NewType
 
-from minigis.render import nodata
 from minigis.render.errors import GeoError
+from minigis.render.expression import indexes as expression_bands
 from minigis.render.stats import expr_span, snapshot_span, unique_values
 Mode = Literal["rgb", "continuous", "unique", "classes"]
 MODES: Final[tuple[Mode, ...]] = ("rgb", "continuous", "unique", "classes")
@@ -34,8 +34,8 @@ Hex = NewType("Hex", str)
 Span = tuple[float, float]              # (low, high)，线上写成 "low:high"
 
 RampName = str                          # 取值域随 rio-tiler 版本变，别写死 Literal
-# ttserver 里注册的算法名：把 mask_cond 命中的像元挖成透明（见 core/nodata.py）
-MASK_ALGORITHM: Final = nodata.ALGORITHM_NAME
+# ttserver 里注册的算法名：出图前算公式 + 把空值挖成透明（见 minigis/render/titiler.py）
+MATH_ALGORITHM: Final = "bandmath"
 CATEGORICAL_RAMPS: Final[frozenset[str]] = frozenset({
     "tab20", "tab20b", "tab20c", "set1", "set2", "set3",
     "paired", "accent", "dark2", "pastel1", "pastel2",
@@ -378,21 +378,18 @@ class Render:
         if expr and self.MODE == "unique":
             raise GeoError("表达式输出是连续浮点，唯一值从根上不可用")
         params: list[tuple[str, str]] = [("url", source)]
-        # expression 与 bidx 互斥：传了公式，读哪些波段由公式里的 bN 决定
-        params += ([("expression", expr)] if expr
-                   else [("bidx", str(b)) for b in self.base.bands])
+        # 公式与 bidx 互斥：传了公式，读哪些波段由公式里的 bN 决定。
+        # 注意顺序——ttserver 的 BandMath 按 indexes(formula) 的顺序认 bN。
+        params += [("bidx", str(index))
+                   for index in (expression_bands(expr) if expr else self.base.bands)]
         if row and row.get("nodata") is not None:      # 0 是合法 nodata，别按真值判
             params.append(("nodata", str(row["nodata"])))
-        if self.base.mask:
-            # 一串值没法用单个 `nodata=` 表达，交给 ttserver 注册的 maskcond 算法
-            params += [("algorithm", MASK_ALGORITHM),
-                       ("algorithm_params",
-                        json.dumps({"cond": self.base.mask}, separators=(",", ":")))]
-        else:
-            # 没列 nodata 也带上算法：它顺手把 NaN 挖成透明，
-            # 否则没声明 nodata 的数据（L2A 就是）满屏黑边
-            params += [("algorithm", MASK_ALGORITHM),
-                       ("algorithm_params", json.dumps({"cond": ""}, separators=(",", ":")))]
+        # 公式不交给 titiler 的 `?expression=`：它内部 nan_to_num 会把分母为 0
+        # 算出的 NaN 压成 0，NDVI 于是多出一大片"中间色"。自己算才留得住掩膜。
+        params += [("algorithm", MATH_ALGORITHM),
+                   ("algorithm_params",
+                    json.dumps({"formula": expr, "cond": self.base.mask},
+                               separators=(",", ":")))]
         return params
 
     @staticmethod
@@ -636,7 +633,7 @@ __all__ = [
     'Hex',
     'Span',
     'RampName',
-    'MASK_ALGORITHM',
+    'MATH_ALGORITHM',
     'CATEGORICAL_RAMPS',
     'rgba',
     'hex_color',

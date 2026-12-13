@@ -77,6 +77,39 @@ def test_raster_info_reports_overviews_and_cog(catalog, with_ovr):
     assert info.layout is None
 
 
+def test_expression_info_counts_the_formula_not_the_source(catalog, make_tif):
+    '''表达式服务不落文件：General 页该显示公式那一段，不是源文件那几个波段。'''
+    import numpy as np
+
+    # b1 全 10、b2 全 20 -> (b2-b1)/(b2+b1) 恒等于 1/3
+    values = np.full((2, 64, 64), 10, dtype="float32")
+    values[1] = 20
+    path = make_tif("expr.tif", bands=2, dtype="float32", values=values)
+
+    info = catalog.expression_info(path, "(b2-b1)/(b2+b1)")
+    assert info.bands == 1 and info.dtypes == ("float64",)
+    assert info.band_names == ("(b2-b1)/(b2+b1)",)
+    assert info.nodata is None and info.classes == ()
+    stat = info.stats[0]
+    assert stat.mean == pytest.approx(1 / 3, abs=1e-5)
+    assert stat.valid == stat.total == 64 * 64
+    # 常数结果：p2/p98 相同，前端拉伸会自己兜一个对称窗口
+    assert stat.p2 == pytest.approx(stat.p98)
+
+
+def test_expression_info_skips_invalid_pixels(catalog, make_tif):
+    '''分母为 0 的像元算不出值：不能算进统计（否则 0 会把分布拉偏）。'''
+    import numpy as np
+
+    values = np.full((2, 8, 8), 4, dtype="float32")
+    values[:, :4] = 0                 # 上半：b1=b2=0 -> 0/0，算不出值
+    path = make_tif("expr_bad.tif", bands=2, dtype="float32", values=values)
+
+    stat = catalog.expression_info(path, "(b2-b1)/(b2+b1)").stats[0]
+    assert stat.valid == pytest.approx(stat.total / 2, rel=0.03)
+    assert stat.mean == pytest.approx(0, abs=1e-6)      # 有效值全是 (4-4)/(4+4)
+
+
 # ------------------------------------------------------------------ 矢量
 
 

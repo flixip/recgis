@@ -64,8 +64,11 @@ export function ServiceDialog({ service, onClose, onSaved, onAddToMap }: Props) 
           setTable(page)
           return
         }
+        // 表达式服务：服务不落文件，General 页该显示公式算出来的那一段，
+        // 不是源文件那几个波段（否则 12 行统计和图上单波段对不上）
+        const formula = service.render?.expression as string | undefined
         const [info, own] = await Promise.all([
-          api.rasterInfo(service.path as string),
+          api.rasterInfo(service.path as string, formula ?? null),
           api.serviceSpec(service.id),
         ])
         if (!alive) return

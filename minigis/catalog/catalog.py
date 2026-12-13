@@ -10,13 +10,17 @@ from pathlib import Path
 from typing import ClassVar
 
 from minigis.catalog.cog import FACTORS, MODES, RESAMPLING, check, convert
-from minigis.catalog.info import TABLE_LIMIT, TABLE_MAX, attribute_page, raster_info, vector_info
+from minigis.catalog.info import (
+    TABLE_LIMIT, TABLE_MAX, attribute_page, expression_info, raster_info, vector_info,
+)
 from minigis.catalog.model import (
     AttributePage, CogState, Conversion, ConversionMode, Deletion, FeaturePage,
     RasterInfo, Resource, VectorInfo, VectorState, View,
 )
+from minigis.catalog.mosaic import MosaicError as mosaic_error
 from minigis.catalog.mosaic import info as mosaic_info
 from minigis.catalog.mosaic import inspect as mosaic_inspect
+from minigis.catalog.mosaic import state as mosaic_state
 from minigis.catalog.scan import Rule, Scanner
 from minigis.catalog.vector import VECTOR_LIMIT
 from minigis.catalog.vector import check as vector_check
@@ -106,6 +110,17 @@ class Catalog:
         if Path(path).suffix.lower() in Rule.MOSAIC:
             return mosaic_info(path)
         return raster_info(path)
+
+    def expression_info(self, path, expression: str) -> RasterInfo:
+        '''表达式服务的属性：波数与统计按公式结果算（源文件只是它借的底）。
+        .mosjson 也一样：先换成首源，再套公式。'''
+        target = Path(path)
+        if target.suffix.lower() in Rule.MOSAIC:
+            made = mosaic_state(target)
+            if not made.sources:
+                raise mosaic_error(f'{target.name} 里一块源都没有')
+            return expression_info(made.sources[0], expression)
+        return expression_info(target, expression)
 
     def vector_info(self, path, layer: str | None = None) -> VectorInfo:
         '''矢量属性：基本信息 + 点/线/面构成 + 字段表（不读属性行）。'''

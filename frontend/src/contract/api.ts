@@ -151,9 +151,11 @@ export const api = {
     request<VectorDto>(`/api/vector?path=${encodeURIComponent(path)}`
       + (layer ? `&layer=${encodeURIComponent(layer)}` : '')),
 
-  /** 栅格属性：结构 + 抽样统计 + 取值画像 */
-  rasterInfo: (path: string) =>
-    request<RasterInfoDto>(`/api/raster/info?path=${encodeURIComponent(path)}`),
+  /** 栅格属性：结构 + 抽样统计 + 取值画像。
+   *  表达式服务带 expression：波数与统计按公式结果算，不是源文件那几波段。 */
+  rasterInfo: (path: string, expression?: string | null) =>
+    request<RasterInfoDto>(`/api/raster/info?path=${encodeURIComponent(path)}`
+      + (expression ? `&expression=${encodeURIComponent(expression)}` : '')),
 
   /** 矢量属性：基本信息 + 点/线/面构成 + 字段表 */
   vectorInfo: (path: string, layer?: string | null) =>

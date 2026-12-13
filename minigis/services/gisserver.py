@@ -700,6 +700,10 @@ def api_service_tile(sid: str, z: int, x: int, y: int) -> Response:
     """服务瓦片：rev 只当缓存键，永远按当前渲染出图（旧 rev 的 URL 不会再被请求）。"""
     service = _need_service(sid)
     path = _service_source(service)
+    if not _tile_covers(z, x, y, path.as_posix()):
+        return Response(content=BLANK_TILE, media_type="image/png",
+                        headers={"Cache-Control": f"public, max-age={TILE_TTL}, immutable",
+                                 "X-Minigis-Cache": "blank"})
     if service.kind == "mosaic":
         first, _count = _mosaic_first(path)
         spec = (render.parse_render(service.render, strict=True) if service.render
@@ -908,24 +912,70 @@ def api_bounds(path: str | None = None) -> dict[str, Any]:
     镶嵌（.mosjson）不是像素文件、rasterio 打不开，但索引里就写着 bounds；
     没有这一支前端 fit 会失败、停在很低层级，那一屏瓦片全落在扇出最大的一档。
     """
+    west, south, east, north = _wgs84_bounds(path or str(DEMO))
+    return {"bounds": [[south, west], [north, east]]}
+
+
+@lru_cache(maxsize=256)
+def _bounds_cached(path: str, stamp: tuple[float, int]) -> tuple[float, float, float, float]:
+    """(path, mtime, size) -> WGS84 四至；文件换了 key 就换，缓存自然失效。"""
     import rasterio
     from rasterio.crs import CRS
     from rasterio.warp import transform_bounds
 
-    path = path or str(DEMO)
     if Path(path).suffix.lower() in Rule.MOSAIC:
         from minigis.catalog import mosaic as mosaic_index
 
         made = mosaic_index.state(path)
         if not made.bounds:
             raise HTTPException(422, f"{Path(path).name} 里没有 bounds，定位不了")
-        west, south, east, north = made.bounds
-        return {"bounds": [[south, west], [north, east]]}
+        return made.bounds                       # type: ignore[return-value]
 
     with rasterio.open(path) as src:
-        west, south, east, north = transform_bounds(
+        return transform_bounds(
             src.crs, CRS.from_epsg(4326), *src.bounds, densify_pts=21)
-    return {"bounds": [[south, west], [north, east]]}
+
+
+def _wgs84_bounds(path: str) -> tuple[float, float, float, float]:
+    target = Path(path)
+    try:
+        stat = target.stat()
+        stamp = (stat.st_mtime, stat.st_size)
+    except OSError as exc:
+        raise HTTPException(404, f"读不到 {path}：{exc.strerror or exc}") from exc
+    return _bounds_cached(path, stamp)
+
+
+def _blank_tile() -> bytes:
+    """256×256 全透明 PNG：数据压根不在这块瓦片上时用它，别去麻烦 titiler。"""
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGBA", (256, 256), (0, 0, 0, 0)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+BLANK_TILE: Final = _blank_tile()
+
+
+def _tile_covers(z: int, x: int, y: int, path: str) -> bool:
+    """这块瓦片和数据的四至有没有交集。
+
+    rio-tiler 碰到完全不相交的瓦片是抛 `TileOutsideBounds`（titiler 转成 500），
+    前端只会看到一串报错、图层不画；这里提前给一张透明瓦片，
+    情况跟"瓦片在数据里但全是空值"长得一样，前端不必区分。
+    """
+    import morecantile
+
+    try:
+        west, south, east, north = _wgs84_bounds(path)
+    except HTTPException:
+        return True                              # 拿不到范围就按"有"处理，让下游报真错
+    tw, ts, te, tn = morecantile.tms.get("WebMercatorQuad").bounds(
+        morecantile.Tile(x=x, y=y, z=z))
+    return not (te <= west or tw >= east or tn <= south or ts >= north)
 
 
 @app.get("/api/preview")
@@ -942,6 +992,10 @@ def api_tile(z: int, x: int, y: int,
              path: str | None = None,
              render_raw: str | None = Query(None, alias="render")) -> Response:
     path = path or str(DEMO)
+    if not _tile_covers(z, x, y, path):
+        return Response(content=BLANK_TILE, media_type="image/png",
+                        headers={"Cache-Control": f"public, max-age={TILE_TTL}, immutable",
+                                 "X-Minigis-Cache": "blank"})
     spec, _helper = _spec(path, render_raw)
     suffix = f"/tiles/WebMercatorQuad/{z}/{x}/{y}.png"
     return _fetch(_titiler_url(path, spec, suffix))
@@ -979,15 +1033,20 @@ def api_vector(path: str | None = None,
 
 
 @app.get("/api/raster/info")
-def api_raster_info(path: str | None = None) -> dict[str, Any]:
+def api_raster_info(path: str | None = None,
+                    expression: str | None = None) -> dict[str, Any]:
     """栅格属性面板：网格/结构 + 每波段抽样统计 + 取值画像。
 
+    带 expression 时是"表达式服务"的属性：波数与统计换成公式结果自己的
+    （服务不落文件，用户看到的数据就是那一段），网格与路径照抄源文件。
     统计是抽样（最粗概览或长边约 512 的降采样），响应里带 sample_factor /
     sample_pixels；别把它当全量真值用。
     """
     target = path or str(DEMO)
     _need_raster_like(target)
     try:
+        if expression and expression.strip():
+            return CATALOG.expression_info(target, expression).to_dict()
         return CATALOG.raster_info(target).to_dict()
     except Exception as exc:                       # noqa: BLE001
         raise _catalog_failure(exc) from exc

@@ -290,15 +290,26 @@ class TestProjections:
         params = dict(R.parse_render({"mode": "classes", "bidx": [1], "breaks": [0, 1, 2],
                                       "colors": ["#000000", "#ffffff"], "mask_cond": "=0"})
                       .to_titiler(source="/x.tif"))
-        assert params["algorithm"] == "maskcond"
-        assert json.loads(params["algorithm_params"]) == {"cond": "=0"}
+        assert params["algorithm"] == "bandmath"
+        assert json.loads(params["algorithm_params"]) == {"formula": "", "cond": "=0"}
 
     def test_no_mask_cond_still_carries_algorithm(self):
-        """没列 nodata 也带 maskcond：它顺路挖 NaN，不然没声明 nodata 的数据满屏黑边。"""
+        """没列 nodata 也带算法：它顺路挖 NaN，不然没声明 nodata 的数据满屏黑边。"""
         params = dict(R.parse_render({"mode": "continuous", "bidx": [1]}).to_titiler(source="/x.tif"))
-        assert params["algorithm"] == "maskcond"
-        assert json.loads(params["algorithm_params"]) == {"cond": ""}
+        assert params["algorithm"] == "bandmath"
+        assert json.loads(params["algorithm_params"]) == {"formula": "", "cond": ""}
         assert "mask_cond" not in R.parse_render({"mode": "continuous", "bidx": [1]}).to_query()
+
+    def test_expression_goes_through_bandmath_not_titiler(self):
+        """公式自己算：titiler 的 `?expression=` 会 nan_to_num，把无效像元压成 0。"""
+        params = dict(R.parse_render({"mode": "continuous", "expression": "(b4-b3)/(b4+b3)"})
+                      .to_titiler(source="/x.tif"))
+        assert "expression" not in params
+        # bidx 就是公式引用的波段，顺序与 indexes() 一致（BandMath 靠它对号）
+        assert [key for key in params if key == "bidx"] == ["bidx"]
+        assert params["algorithm"] == "bandmath"
+        payload = json.loads(params["algorithm_params"])
+        assert payload["formula"] == "(b4-b3)/(b4+b3)"
 
     @pytest.mark.parametrize("raw", ["0", "<=0", ">=9999", "!=3", "=x"])
     def test_bad_mask_cond_is_geo_error(self, raw):

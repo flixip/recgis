@@ -228,6 +228,59 @@ def raster_info(path) -> RasterInfo:
     )
 
 
+def expression_info(path, expression: str) -> RasterInfo:
+    '''表达式服务的属性：统计按公式结果算，而不是源文件那几波段。
+
+    服务不落文件，用户能看到的"数据"就是公式算出来的那一段（三段公式就是三段）；
+    网格、结构、路径照抄源文件，波数与统计换成公式自己的。
+    抽样、求值器、掩膜口径都和出图那条链一致（render.expression.evaluate）。
+    '''
+    from dataclasses import replace
+
+    from minigis.render import GeoError
+    from minigis.render import expression as engine
+    from minigis.render.spec import Rule
+
+    Rule.expression(expression, ())
+    base = raster_info(path)
+    snap = snapshot(path)
+    used = engine.indexes(expression)
+    missing = [band for band in used if band > snap.bands]
+    if missing:
+        raise GeoError(f"公式用了 b{missing[0]}，这份数据只有 {snap.bands} 个波段")
+
+    stack = np.stack([snap.plane(band) for band in used]).astype(np.float64)
+    mask = np.zeros(stack.shape, dtype=bool)
+    if snap.meta.nodata is not None:
+        mask |= stack == snap.meta.nodata
+    values = engine.evaluate(np.ma.array(stack, mask=mask), expression)
+
+    total = int(values.shape[1] * values.shape[2])
+    stats: list[BandStat] = []
+    for index in range(values.shape[0]):
+        numbers = values[index].compressed()
+        if not numbers.size:
+            stats.append(BandStat(band=index + 1, total=total))
+            continue
+        p2, p50, p98 = (float(item) for item in np.percentile(numbers, (2, 50, 98)))
+        stats.append(BandStat(
+            band=index + 1,
+            min=float(numbers.min()), max=float(numbers.max()),
+            mean=float(numbers.mean()), std=float(numbers.std()),
+            p2=p2, p50=p50, p98=p98,
+            unique=int(np.unique(numbers).size),
+            valid=int(numbers.size), total=total,
+        ))
+
+    names = tuple(block.strip() or None for block in expression.split(';'))
+    count = int(values.shape[0])
+    return replace(
+        base, bands=count, dtypes=('float64',) * count, nodata=None, palette=False,
+        band_names=names[:count], stats=tuple(stats), classes=(),
+        sample_pixels=total,          # 公式只有一段：别把源文件的波段倍数报出去
+    )
+
+
 def kind_of(dtype) -> str:
     '''pandas dtype -> 前端排版用的大类（number / text / time / bool）。'''
     text = str(dtype).lower()
