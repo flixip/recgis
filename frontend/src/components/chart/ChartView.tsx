@@ -16,8 +16,18 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChartDataDto } from '../../contract/types'
 
-const COLORS = ['var(--mgis-chart-1)', 'var(--mgis-chart-2)', 'var(--mgis-chart-3)',
-  'var(--mgis-chart-4)', 'var(--mgis-chart-5)', 'var(--mgis-chart-6)']
+const COLORS = [
+  'var(--mgis-chart-1)', 'var(--mgis-chart-2)', 'var(--mgis-chart-3)',
+  'var(--mgis-chart-4)', 'var(--mgis-chart-5)', 'var(--mgis-chart-6)',
+  'var(--mgis-chart-7)', 'var(--mgis-chart-8)', 'var(--mgis-chart-9)',
+  'var(--mgis-chart-10)', 'var(--mgis-chart-11)', 'var(--mgis-chart-12)',
+]
+
+/** 第 n 块的颜色：十二色够一张饼摊开用了；再多就回到开头，
+ *  但至少不会出现"两块同色紧挨着"那种一眼看不下去的情况 */
+function colorAt(index: number): string {
+  return COLORS[index % COLORS.length]
+}
 
 /** 内容框：左边留给刻度数字，下边留给类目名 */
 const PAD = { left: 34, right: 10, top: 12, bottom: 22 }
@@ -107,7 +117,7 @@ function Cartesian({ data, w, h }: BodyProps) {
       const path = coords
         .map((one, at) => `${at === 0 ? 'M' : 'L'}${one.x.toFixed(1)},${one.y.toFixed(1)}`)
         .join(' ')
-      return { path, coords, color: COLORS[index % COLORS.length], name: item.name }
+      return { path, coords, color: colorAt(index), name: item.name }
     })
     const every = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(innerW / LABEL_ROOM))))
     return (
@@ -159,7 +169,7 @@ function Cartesian({ data, w, h }: BodyProps) {
               return (
                 <rect key={item.name} className="mgis-chart-bar"
                       x={center - barW / 2} y={y} width={barW} height={Math.max(height, 0)}
-                      rx={1.5} style={{ fill: COLORS[index % COLORS.length] }} />
+                      rx={1.5} style={{ fill: colorAt(index) }} />
               )
             })}
             {at % every === 0 && (
@@ -210,7 +220,17 @@ function HorizontalBars({ data, w, h }: BodyProps) {
   )
 }
 
-/** 饼：只用第一条系列；每块一个 title，鼠标停上去能看到数和占比 */
+/** 饼：只用第一条系列。
+ *
+ * 观感照 Chart.js 那一套，不是随手画个圆：
+ *   - 每块之间留一道**细的底色缝**，不是黑描边。黑边压在深色玻璃上像铅笔框的毛边，
+ *     一整张饼看着发脏。
+ *   - 悬停时这块**沿自己的角平分线往外挪**（不是原地放大）。挪出去的那块才叫"被选中"，
+ *     放大只会和隔壁挤在一起。
+ *   - 图例把块**全部列出来**（放不下就把尾巴合成"+N 项"）。图例和饼对不上是最伤的——
+ *     看了半天不知道那块黄的是谁。
+ *   - 占比够大的块，直接把百分比写在块上：小屏没有悬停的机会。
+ */
 function Pie({ data, w, h }: BodyProps) {
   const values = data.series[0]?.values ?? []
   const sum = values.reduce((total, value) => total + value, 0)
@@ -222,9 +242,12 @@ function Pie({ data, w, h }: BodyProps) {
     )
   }
 
-  const cx = w * 0.32
+  // 饼占左边一块见方，右边留给图例。小卡里 54% / 46% 是最不挤的分法
+  const box = Math.max(40, Math.min(w * 0.54, h - 4))
+  const r = box / 2
+  const cx = r + 2
   const cy = h / 2
-  const r = Math.min(h / 2 - 14, w * 0.3)
+
   let angle = -Math.PI / 2
   const slices = values.map((value, index) => {
     const part = (value / sum) * Math.PI * 2
@@ -239,32 +262,64 @@ function Pie({ data, w, h }: BodyProps) {
     const d = values.length === 1
       ? `M${cx - r},${cy} a${r},${r} 0 1,1 ${r * 2},0 a${r},${r} 0 1,1 ${-r * 2},0`
       : `M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} A${r},${r} 0 ${large},1 ${x2.toFixed(1)},${y2.toFixed(1)} Z`
-    return { d, value, color: COLORS[index % COLORS.length] }
+    // 悬停往哪挪：沿角平分线，四个像素——挪出边界才看得出来是哪一块
+    const mid = (start + end) / 2
+    const out = 4
+    return {
+      d, value, share: value / sum,
+      mid, color: colorAt(index),
+      dx: Math.cos(mid) * out, dy: Math.sin(mid) * out,
+    }
   })
 
-  // 图例按可用高度排：项多了行距自己缩，别顶出画幅
-  const legendAt = w * 0.62
-  const shows = Math.min(data.categories.length, 6)
-  const gap = Math.min(15, (h - 24) / Math.max(shows, 1))
+  // 图例：一行一项，行距固定 12.5，能放几行就列几项；尾巴合成"+N 项"
+  const legendAt = cx + r + 9
+  const legendW = Math.max(w - legendAt - 2, 24)
+  const gap = 12.5
+  const rows = Math.max(2, Math.floor((h - 4) / gap))
+  const listed = data.categories.length <= rows
+    ? data.categories.length
+    : Math.max(1, rows - 1)          // 留一行给"+N 项"
+  const nameChars = Math.max(2, Math.floor((legendW - 11) / 10.5))
+  const hidden = data.categories.length - listed
 
   return (
     <>
       {slices.map((slice, index) => (
         <path key={index} className="mgis-chart-slice" d={slice.d}
-              style={{ fill: slice.color }}>
-          <title>{`${data.categories[index]}：${slice.value}（${((slice.value / sum) * 100).toFixed(1)}%）`}</title>
+              style={{
+                fill: slice.color,
+                ['--mgis-dx' as string]: `${slice.dx.toFixed(1)}px`,
+                ['--mgis-dy' as string]: `${slice.dy.toFixed(1)}px`,
+              }}>
+          <title>{`${data.categories[index]}：${slice.value}（${(slice.share * 100).toFixed(1)}%）`}</title>
         </path>
       ))}
-      {data.categories.slice(0, shows).map((name, index) => (
+      {/* 块上的百分比：只给放得下字的块，太小的地方写了也是糊 */}
+      {slices.map((slice, index) => (slice.share >= 0.08 ? (
+        <text key={`pct${index}`} className="mgis-chart-pct" pointerEvents="none"
+              x={cx + Math.cos(slice.mid) * r * 0.62}
+              y={cy + Math.sin(slice.mid) * r * 0.62 + 3.2}
+              textAnchor="middle" fontSize={9.5}>
+          {Math.round(slice.share * 100)}%
+        </text>
+      ) : null))}
+      {data.categories.slice(0, listed).map((name, index) => (
         <g key={name}>
-          <rect x={legendAt} y={12 + index * gap} width={7} height={7} rx={1.5}
-                style={{ fill: COLORS[index % COLORS.length] }} />
-          <text className="mgis-chart-label" x={legendAt + 11} y={12 + index * gap + 6.8}
+          <rect x={legendAt} y={2 + index * gap} width={7} height={7} rx={1.5}
+                style={{ fill: colorAt(index) }} />
+          <text className="mgis-chart-label" x={legendAt + 10} y={2 + index * gap + 6.6}
                 fontSize={LABEL_FS}>
-            {clip(name, w < 240 ? 4 : 7)}
+            {clip(name, nameChars)}
           </text>
         </g>
       ))}
+      {hidden > 0 && (
+        <text className="mgis-chart-tick" x={legendAt} y={2 + listed * gap + 6.6}
+              fontSize={LABEL_FS}>
+          {`+${hidden} 项`}
+        </text>
+      )}
     </>
   )
 }

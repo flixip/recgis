@@ -84,13 +84,21 @@
   --mgis-kind-raster: var(--mgis-accent);
   --mgis-kind-vector: #17a06d;
   --mgis-kind-table: #8a7ec8;
-  /* 图表系列色：一张图最多 6 个系列，第 7 个回头用第 1 个 */
+  /* 图表系列色。前六个给多系列图（堆叠柱、多线），够用；
+     后面六个是给饼准备的——饼会一次摊开十几块，只留六色就会"蓝-绿-黄-蓝-绿"
+     地绕圈，两块同色挨在一起，读者根本对不上图例 */
   --mgis-chart-1: #3f7fe0;
   --mgis-chart-2: #17a06d;
   --mgis-chart-3: #e0a03a;
   --mgis-chart-4: #c4638f;
   --mgis-chart-5: #4f9fb0;
   --mgis-chart-6: #8a7ec8;
+  --mgis-chart-7: #d2694a;
+  --mgis-chart-8: #2f9e8f;
+  --mgis-chart-9: #9a6bb8;
+  --mgis-chart-10: #b98b2e;
+  --mgis-chart-11: #4a76c9;
+  --mgis-chart-12: #a5566e;
   --mgis-tag-text: #7a5af8;
   --mgis-tag-bg: #f1edff;
   --mgis-icon-dir: #d9a33c;
@@ -187,6 +195,12 @@
   --mgis-chart-4: #e084ac;
   --mgis-chart-5: #6cbccb;
   --mgis-chart-6: #a99cf0;
+  --mgis-chart-7: #f0885f;
+  --mgis-chart-8: #57d3b8;
+  --mgis-chart-9: #c78be0;
+  --mgis-chart-10: #e2bd63;
+  --mgis-chart-11: #7f9ef0;
+  --mgis-chart-12: #e3899f;
   --mgis-tag-text: #b4a4ff;
   --mgis-tag-bg: rgba(122, 90, 248, .18);
   --mgis-icon-dir: #e0b552;
@@ -1656,13 +1670,23 @@ body {
   cursor: pointer;
 }
 .mgis-chart-dot:hover { transform: scale(1.9); filter: brightness(1.2); }
+/* 饼块：块与块之间是"一道缝"，不是一圈黑边——深色玻璃上黑描边看着像毛边。
+   悬停沿自己的角平分线往外挪 4px（位移值由组件按角度算好，塞进变量），
+   这才是"选中了这一块"，原地放大会和隔壁挤在一起。 */
 .mgis-chart-slice {
-  stroke: var(--mgis-panel); stroke-width: 1;
-  transform-box: fill-box; transform-origin: 50% 50%;
-  transition: transform .16s ease-out, filter .16s;
+  stroke: rgba(8, 16, 26, .55); stroke-width: 1.2; stroke-linejoin: round;
+  transition: transform .16s cubic-bezier(.4, 0, .2, 1), filter .16s;
 }
-/* 饼块往外"涨"一点：每块按自己的框心放大，看着像被指到的那一块被顶出来 */
-.mgis-chart-slice:hover { transform: scale(1.05); filter: brightness(1.14); }
+.mgis-chart-slice:hover {
+  transform: translate(var(--mgis-dx, 0), var(--mgis-dy, 0));
+  filter: brightness(1.12) saturate(1.05);
+  stroke: rgba(255, 255, 255, .22);
+}
+/* 块上的百分比：压在彩色上，得描一圈暗边才立得住 */
+.mgis-chart-pct {
+  fill: #fff; stroke: rgba(6, 14, 24, .5); stroke-width: 2.2; paint-order: stroke;
+  font-variant-numeric: tabular-nums;
+}
 
 /* 「可视化」页：左边一条配置、右边实时预览。改一个控件就重算，预览跟着走。
    字段是"标签在上、控件在下"的两列——一行一个标签再往右拉控件，
