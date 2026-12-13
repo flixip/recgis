@@ -940,6 +940,10 @@ body {
 
 .mgis-stage { flex: 1; position: relative; min-width: 0; order: 2; }
 .mgis-map { position: absolute; inset: 0; }
+/* leaflet 自带 .leaflet-container 的底是 #ddd。没设底图、或者瓦片还没到的时候，
+   那层浅灰就是整块"地图"——展示区那条压暗带一叠，立刻变成一根灰柱立在白板上，
+   图卡看着就像自己带了块黑底。跟页面同色就没事了：空地图是空，不是白纸。 */
+.mgis-map.leaflet-container { background: var(--mgis-bg); }
 
 /* leaflet 自带的控件是白底的，暗色下像贴了三块膏药 */
 :root[data-theme="dark"] .leaflet-control-zoom a,
