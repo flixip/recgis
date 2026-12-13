@@ -27,7 +27,9 @@ interface Props {
   /** 当前底图的 id，null = 不要底图 */
   baseId: string | null
   onBase: (id: string | null) => void
-  onActive: (id: string) => void
+  /** 点行 = 选中（露出透明度与行尾按钮）；再点一次 = 收起。
+      选中态能取消，是因为它不是"这层属于谁"，只是"现在在调哪层"。 */
+  onActive: (id: string | null) => void
   onToggle: (id: string) => void
   onOpacity: (id: string, value: number) => void
   onMove: (id: string, delta: number) => void   // delta 按叠放顺序：+1 往上盖
@@ -134,7 +136,7 @@ export function LayerPanel(props: Props) {
             <div className={classes} key={layer.id} data-layer-id={layer.id}>
               <div className="mgis-layer-row"
                    draggable
-                   onClick={() => props.onActive(layer.id)}
+                   onClick={() => props.onActive(active ? null : layer.id)}
                    onDragStart={(event) => {
                      setDragId(layer.id)
                      event.dataTransfer.effectAllowed = 'move'

@@ -11,7 +11,7 @@ import { LAYER_COLORS } from '../domain/layers'
 import { MapCanvas, type CanvasLayer } from '../components/MapCanvas'
 import { ZoomPad } from '../components/ZoomPad'
 import { Legend } from '../components/legend/Legend'
-import { EyeIcon, EyeOffIcon, RasterIcon, VectorIcon } from '../icons'
+import { EyeIcon, EyeOffIcon, RasterIcon, StackIcon, VectorIcon, XIcon } from '../icons'
 import type { FeatureCollection, ShareLayerDto, ShareViewDto } from '../contract/types'
 
 /** 一行 = 投影里的一层 + 观看者本地改的两个开关 */
@@ -27,6 +27,10 @@ const KIND_LABEL: Record<ShareLayerDto['kind'], string> = { raster: '栅', vecto
 export function SharedMap({ token }: { token: string }) {
   const [doc, setDoc] = useState<ShareViewDto | null>(null)
   const [rows, setRows] = useState<Row[]>([])
+  /** 展开着透明度的那一层：点开/再点收起，和工作台同一个语义（只是这里不涉及属性） */
+  const [selected, setSelected] = useState<string | null>(null)
+  /** 图层这块本身也能收：图看整屏时，一列图层行是纯占地方 */
+  const [panelOpen, setPanelOpen] = useState(true)
   const [features, setFeatures] = useState<Record<string, FeatureCollection>>({})
   const [error, setError] = useState<string | null>(null)
   /** 缩放按钮要摸到地图实例（Leaflet 自带控件关掉了，和 工作台同一条路） */
@@ -49,7 +53,9 @@ export function SharedMap({ token }: { token: string }) {
     return () => { alive = false }
   }, [token])
 
-  /** 矢量层要单独取要素（投影里给的是地址，不是几何）：一层读不到不影响别的层 */
+  /** 矢量层要单独取要素（投影里给的是地址，不是几何）：一层读不到不影响别的层。
+      端点回的是 FeaturePage（layer/returned/truncated/geojson），不是裸的 FeatureCollection
+      ——直接把整个包丢给 L.geoJSON 会炸 "Invalid GeoJSON object"，整页白掉。 */
   useEffect(() => {
     if (!doc) return
     let alive = true
@@ -57,10 +63,12 @@ export function SharedMap({ token }: { token: string }) {
       if (dto.kind !== 'vector' || !dto.features) continue
       fetch(api.absolute(dto.features))
         .then((response) => (response.ok
-          ? response.json() as Promise<FeatureCollection>
+          ? response.json() as Promise<{ geojson: FeatureCollection }>
           : Promise.reject(new Error(`HTTP ${response.status}`))))
-        .then((fc) => {
-          if (alive) setFeatures((current) => ({ ...current, [dto.service]: fc }))
+        .then((page) => {
+          if (alive && page.geojson) {
+            setFeatures((current) => ({ ...current, [dto.service]: page.geojson }))
+          }
         })
         .catch(() => { /* 这一层没要素就画不出，不拦整张图 */ })
     }
@@ -125,46 +133,70 @@ export function SharedMap({ token }: { token: string }) {
           }}
         />
 
-        {/* 图层：只留一眼看得懂的那几件——名字、类型、眼睛、透明度 */}
-        <section className="mgis-share-layers" aria-label="图层">
-          <header className="mgis-layer-head">
-            <b>图层</b>
-            <span className="mgis-layer-count">{rows.length}</span>
-            <span className="mgis-spacer" />
-            <em className="mgis-share-base">{base ? base.name : '无底图'}</em>
-          </header>
-          <div className="mgis-share-list">
-            {topFirst.length === 0 && <div className="mgis-layer-empty">这张图还没有图层</div>}
-            {topFirst.map((row) => (
-              <div className="mgis-layer-item is-active" key={row.dto.service}>
-                <div className="mgis-layer-row">
-                  <button className={`mgis-eye${row.visible ? ' is-on' : ''}`}
-                          title={row.visible ? '隐藏' : '显示'}
-                          aria-pressed={row.visible}
-                          onClick={() => flip(row.dto.service)}>
-                    {row.visible ? <EyeIcon /> : <EyeOffIcon />}
-                  </button>
-                  <span className="mgis-layer-glyph" style={{ color: row.color }}>
-                    {row.dto.kind === 'vector' ? <VectorIcon size={13} /> : <RasterIcon size={13} />}
-                  </span>
-                  <span className="mgis-layer-name" title={row.dto.name}>{row.dto.name}</span>
-                  <span className={`mgis-layer-kind mgis-kind--${row.dto.kind}`}>
-                    {KIND_LABEL[row.dto.kind]}
-                  </span>
-                </div>
-                <div className="mgis-layer-op">
-                  <span>不透明度</span>
-                  <input type="range" min={0} max={100} value={Math.round(row.opacity * 100)}
-                         onChange={(event) => dim(row.dto.service, Number(event.target.value) / 100)} />
-                  <em>{Math.round(row.opacity * 100)}%</em>
-                </div>
+        {/* 图层：默认只占一行（眼睛·图标·名字·类型），点开那一行才给透明度。
+            理由和工作台一样——两行都摊开时，一眼看不出"哪一层是哪一层"。
+            这栏比工作台窄：行里没有行尾那排按钮，名字又都短，258 只留空 */}
+        {panelOpen ? (
+          <section className="mgis-share-layers" aria-label="图层">
+            <header className="mgis-layer-head">
+              <b>图层</b>
+              <span className="mgis-layer-count">{rows.length}</span>
+              <span className="mgis-spacer" />
+              <button className="mgis-icon-btn" title="收起图层" aria-label="收起图层"
+                      onClick={() => setPanelOpen(false)}>
+                <XIcon size={12} />
+              </button>
+            </header>
+            <div className="mgis-share-list">
+              {topFirst.length === 0 && <div className="mgis-layer-empty">这张图还没有图层</div>}
+              {topFirst.map((row) => {
+                const open = selected === row.dto.service
+                return (
+                  <div className={`mgis-layer-item${open ? ' is-active' : ''}`} key={row.dto.service}>
+                    <div className="mgis-layer-row"
+                         title={open ? '收起透明度' : '调这一层的不透明度'}
+                         onClick={() => setSelected(open ? null : row.dto.service)}>
+                      <button className={`mgis-eye${row.visible ? ' is-on' : ''}`}
+                              title={row.visible ? '隐藏' : '显示'}
+                              aria-pressed={row.visible}
+                              onClick={(event) => {
+                                event.stopPropagation()    // 点眼睛只切显隐，别顺带把行展开
+                                flip(row.dto.service)
+                              }}>
+                        {row.visible ? <EyeIcon /> : <EyeOffIcon />}
+                      </button>
+                      <span className="mgis-layer-glyph" style={{ color: row.color }}>
+                        {row.dto.kind === 'vector' ? <VectorIcon size={13} /> : <RasterIcon size={13} />}
+                      </span>
+                      <span className="mgis-layer-name" title={row.dto.name}>{row.dto.name}</span>
+                      <span className={`mgis-layer-kind mgis-kind--${row.dto.kind}`}>
+                        {KIND_LABEL[row.dto.kind]}
+                      </span>
+                    </div>
+                    {open && (
+                      <div className="mgis-layer-op">
+                        <span>不透明度</span>
+                        <input type="range" min={0} max={100} value={Math.round(row.opacity * 100)}
+                               onChange={(event) => dim(row.dto.service, Number(event.target.value) / 100)} />
+                        <em>{Math.round(row.opacity * 100)}%</em>
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+            <footer className="mgis-layer-foot">
+              <div className="mgis-layer-hint">
+                点一层调透明度 · 底图 {base ? base.name : '无'}
               </div>
-            ))}
-          </div>
-          <footer className="mgis-layer-foot">
-            <div className="mgis-layer-hint">底图与配色跟着制图人，显隐与透明度可调</div>
-          </footer>
-        </section>
+            </footer>
+          </section>
+        ) : (
+          <button className="mgis-cube mgis-share-layers-cube" title="展开图层" aria-label="展开图层"
+                  onClick={() => setPanelOpen(true)}>
+            <StackIcon size={16} />
+          </button>
+        )}
 
         <div className="mgis-share-zoom">
           <ZoomPad onZoom={(delta) => {
