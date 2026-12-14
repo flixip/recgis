@@ -5,8 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "check": "node scripts/check-layers.mjs",
+    "build": "node scripts/check-layers.mjs && tsc --noEmit && vite build",
+    "build:embed": "node scripts/check-layers.mjs && tsc --noEmit && vite build --mode dsh",
+    "preview": "vite preview",
+    "preview:embed": "vite preview --outDir dist-embed"
   },
   "dependencies": {
     "chart.js": "^4.6.3",

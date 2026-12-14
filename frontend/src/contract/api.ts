@@ -11,10 +11,16 @@ import type {
   ToolJobDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
 } from './types'
 
-const BASE: string =
+/** 服务地址：构建期定的默认值，运行期还能被 setBase 改（插件页从 ?base= 拿）。 */
+let BASE: string =
   (globalThis as unknown as { __MGIS_BASE__?: string }).__MGIS_BASE__ ??
   (import.meta.env.VITE_MGIS_BASE as string | undefined) ??
   ''
+
+/** 运行期改服务地址。插件页挂在宿主源下，相对路径打不到 8001，只能外面告诉它。 */
+export function setBase(url: string): void {
+  BASE = url.replace(/\/+$/, '')
+}
 
 export class HttpError extends Error {
   status: number

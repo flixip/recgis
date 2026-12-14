@@ -2,29 +2,38 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
 /**
- * 开发期：/api 代理到本地 gisserver（8001），前端只用相对路径。
- * 构建期：产物直接落进 minigis/webui/dist，由 gisserver 的 `/` 托管。
+ * 一份源码、三种装配形态，用**入口**分开，不用运行期的 `if (mode)`：
  *
- * 一份构建两个入口：index.html 是工作台，share.html 是只读分享页。
- * 共享 src/，不维护两套前端——分享页只是"哪几个口子开着"不一样。
+ * - 默认（工作台）：index.html + share.html → `minigis/webui/dist`，由 gisserver 托管
+ *   （`/` 是工作台，`/s/<token>` 是只读页）；
+ * - `--mode dsh`（插件页）：只有 embed.html → `frontend/dist-embed`，再把产物拷进
+ *   dsh 插件的 `web-dist`。这一份编译期就到不了 editor/，所以"工程控制界面隐藏"
+ *   不是 CSS 遮出来的。
+ *
+ * 插件页必须 `base: './'`：宿主把页面挂在 `api/xxx/asset?name=` 这类前缀下，
+ * 绝对路径 `/assets/...` 会 404——这也是 dsh-vrms 那边非得改写 html 的原因，
+ * 相对路径省掉这一步。
  */
-export default defineConfig({
-  plugins: [react()],
-  build: {
-    outDir: '../minigis/webui/dist',
-    emptyOutDir: true,
-    // 两个入口共用 styles.css：按入口切 CSS 会把它判给工作台那个 chunk，
-    // 分享页就只剩自己的那点皮、基础样式全丢。合成一份，谁引谁拿全
-    cssCodeSplit: false,
-    rollupOptions: {
-      input: {
-        main: 'index.html',
-        share: 'share.html',
-      },
+export default defineConfig(({ mode }) => {
+  const embed = mode === 'dsh'
+  const input: Record<string, string> = embed
+    ? { embed: 'embed.html' }
+    : { main: 'index.html', share: 'share.html' }
+
+  return {
+    plugins: [react()],
+    base: embed ? './' : '/',
+    build: {
+      outDir: embed ? 'dist-embed' : '../minigis/webui/dist',
+      emptyOutDir: true,
+      // 三个入口共用 styles.css：按入口切 CSS 会把它判给其中一个 chunk，
+      // 别的入口就只剩自己的那点皮、基础样式全丢。合成一份，谁引谁拿全。
+      cssCodeSplit: false,
+      rollupOptions: { input },
     },
-  },
-  server: {
-    port: 5173,
-    proxy: { '/api': 'http://127.0.0.1:8001' },
-  },
+    server: {
+      port: 5173,
+      proxy: { '/api': 'http://127.0.0.1:8001' },
+    },
+  }
 })

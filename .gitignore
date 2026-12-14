@@ -21,3 +21,6 @@ run/demo_preview.png
 test_data/
 dist/
 node_modules/
+
+# 插件页单独构建的产物（拷进 dsh 插件的 web-dist，不进库）
+dist-embed/

@@ -1,0 +1,238 @@
+/* 只读分享页：只补工作台没有的那几块皮。
+   变量、按钮、图层行、图例盒全部沿用 styles.css，别再抄一份。
+   主题在这里恒定 dark（share.html 的 <html data-theme>），所以只按暗色取值。 */
+
+.mgis-share {
+  position: fixed; inset: 0; display: flex; flex-direction: column;
+  background: var(--mgis-bg); color: var(--mgis-text-mid);
+  /* 这一页的浮层不各自画底板：左右两条从边缘往中间渐隐的暗带，东西都摆在上头。
+     工作台是干活的地方，面板要实、要挡得住底图；这里是看的地方，正相反——
+     边缘压暗、中间留亮，眼睛自然落在中间那幅图上。 */
+  --mgis-tray: rgba(4, 9, 16, .88);
+  --mgis-glass-line: rgba(104, 156, 220, .22);
+}
+
+/* 顶上留一条导航栏：只写"这是哪张图 + 这是只读"，没有主题开关、没有设置 */
+.mgis-share-bar {
+  display: flex; align-items: center; gap: 8px; flex: none;
+  height: 42px; padding: 0 12px;
+  background: linear-gradient(180deg, #0b1524 0%, #081120 100%);
+  border-bottom: 1px solid var(--mgis-glass-line);
+}
+.mgis-share-title {
+  font-size: var(--mgis-fs); font-weight: 600; color: var(--mgis-text-title);
+  max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mgis-share-badge {
+  font-size: var(--mgis-fs-xs); letter-spacing: .02em;
+  color: var(--mgis-accent); background: var(--mgis-accent-soft-bg, rgba(74, 140, 247, .14));
+  border: 1px solid var(--mgis-accent-soft-line, rgba(74, 140, 247, .32));
+  border-radius: var(--mgis-radius-pill); padding: 1px 7px;
+}
+.mgis-share-warn { font-size: var(--mgis-fs-xs); color: #e8a33d; }
+.mgis-share-brand {
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); letter-spacing: .06em;
+}
+
+.mgis-share-stage {
+  position: relative; flex: 1; min-height: 0;
+  /* 两侧列宽与 工作台展示区 同一个数：26vw，比例固定不夹上限，只留一个下限
+     给很窄的窗口兜底；暗带宽度也从这里来，两处永远对得上 */
+  --mgis-share-w: max(210px, 26vw);
+  /* 列把角落件往里推的距离。工作台那边是 --mgis-tray-l/r = 栏宽 + 10，
+     这儿多给 6px：分享页的列贴边 8px 起，卡片右缘在 8 + 栏宽，控件再贴上去会留
+     一条缝一样的间隙；16 让"被推出来"这件事看得出来。 */
+  --mgis-tray-l: calc(var(--mgis-share-w) + 16px);
+  --mgis-tray-r: calc(var(--mgis-share-w) + 16px);
+}
+
+/* 左右两条带：从屏幕边缘压暗，向中间渐隐到全透明。
+   参数（色阶、模糊、mask）全走 styles.css 里那套 --mgis-shade-*，
+   和工作台展示区的 .mgis-showcase::before 是同一份配方——这是全站侧栏的形态，
+   不是分享页的特例。曾经这里自己做过一条"整条均匀压深"的带，理由是文档没设
+   底图时白底压不暗；结果两列变成一条从顶到底一样深的灰柱，看着就是"侧栏带黑底"，
+   跟工作台完全不是一回事。底图的锅还给底图（.mgis-map 的底色已经跟页面同色了），
+   暗带只负责"贴边最深、往里散开"。
+   mask 是关键——不 mask 的话 backdrop-filter 会在整个矩形上生硬地糊一块。
+   z 序：地图 < 带(1010) < 列(1024) < 版权条(1030)。 */
+.mgis-share-stage::before,
+.mgis-share-stage::after {
+  content: ''; position: absolute; top: 0; bottom: 0;
+  /* 带比列宽多 8：工作台那边栏宽含 8px padding，带铺满整栏，卡片右缘也在
+     栏宽减 8 的位置——同一个倍数关系，两页的带和卡片是同一种对齐 */
+  width: calc(var(--mgis-share-w) + 8px);
+  pointer-events: none; z-index: 1010;
+  backdrop-filter: var(--mgis-shade-blur);
+  -webkit-backdrop-filter: var(--mgis-shade-blur);
+  mask-image: linear-gradient(90deg, var(--mgis-shade-stops));
+  -webkit-mask-image: linear-gradient(90deg, var(--mgis-shade-stops));
+}
+.mgis-share-stage::before {
+  left: 0;
+  background: linear-gradient(90deg,
+    var(--mgis-shade-strong) 0%, var(--mgis-shade-mid) 32%,
+    var(--mgis-shade-weak) 64%, transparent 100%);
+}
+/* 右带不能用 scaleX(-1) 复用左带：::after 是 right:0 定位，
+   镜像之后渐变方向和盒子基准对不上，会出现"靠中间深、贴边全透明"。
+   这里直接写 270deg（起点在右），最外沿最深、往中间渐隐，和左带对称。 */
+.mgis-share-stage::after {
+  right: 0;
+  background: linear-gradient(270deg,
+    var(--mgis-shade-strong) 0%, var(--mgis-shade-mid) 32%,
+    var(--mgis-shade-weak) 64%, transparent 100%);
+  mask-image: linear-gradient(270deg, var(--mgis-shade-stops));
+  -webkit-mask-image: linear-gradient(270deg, var(--mgis-shade-stops));
+}
+/* 版权条被压在带底下会看不清，抬到带上面 */
+.mgis-share-stage .leaflet-bottom { z-index: 1030; }
+
+/* 左右两列：只排图。图、块各归各列，控件不在这儿——
+   控件是被列推出来的角落件（下面 .mgis-share-tray），和 工作台 同一套关系。
+   整列不接鼠标：列里那些空隙要能透过去拖地图，只有卡片自己 pointer-events。 */
+.mgis-share-side {
+  position: absolute; top: 8px; bottom: 8px;
+  display: flex; flex-direction: column; gap: 8px;
+  pointer-events: none; z-index: 1024;
+  /* 窗口矮的时候一列装不下就自己滚，别把最后一张挤出屏外。
+     滚动条藏起来：大屏上出现一条灰杠比少看半张卡还难看 */
+  overflow-y: auto; scrollbar-width: none;
+}
+.mgis-share-side::-webkit-scrollbar { width: 0; height: 0; }
+.mgis-share-side.is-left { left: 8px; align-items: flex-start; width: var(--mgis-share-w); }
+.mgis-share-side.is-right { right: 8px; align-items: flex-end; width: var(--mgis-share-w); }
+.mgis-share-side > * { pointer-events: auto; }
+/* 中间的弹性空隙：把下半截的东西顶到列底 */
+.mgis-share-gap { flex: 1 1 auto; min-height: 0; pointer-events: none !important; }
+
+/* 角落件：缩放贴左上、图例垫左下、图层管理器贴右上——正好是工作台里
+   zoom / legends / layers 三个控件的默认角。列一摆上去，它们从屏幕角往里让
+   --mgis-tray-l/r，这就是"被侧栏推出来"。以前它们挂在列里顺排，缩放贴着
+   屏幕最左压在暗带上，图层面板长在暗带正中间，和工作台是两种语言。 */
+.mgis-share-tray {
+  position: absolute; z-index: 1024;
+  display: flex; flex-direction: column; gap: 8px;
+  pointer-events: none;
+}
+.mgis-share-tray > * { pointer-events: auto; }
+.mgis-share-tray.is-left-top {
+  top: 8px; left: var(--mgis-tray-l); align-items: flex-start;
+}
+.mgis-share-tray.is-left-bottom {
+  bottom: 8px; left: var(--mgis-tray-l); align-items: flex-start;
+  max-width: calc(100% - var(--mgis-tray-l) - 24px);
+  max-height: 46vh;
+}
+.mgis-share-tray.is-right-top {
+  top: 8px; right: var(--mgis-tray-r); align-items: flex-end;
+  max-width: calc(100% - var(--mgis-tray-r) - 24px);
+}
+
+/* 图层：皮肤直接吃工作台那一套 .mgis-layer-panel——背景、描边、圆角、阴影都在那边，
+   这里只说"在哪、多大"。以前这儿自己刷了一层半透明底，等于给分享页开了个特例：
+   同一块面板挪个地方就变透明，看着像没做完。控件主题以后统一排，这里先不搞特例。 */
+.mgis-share-tray .mgis-share-layers {
+  position: static;                  /* 托盘已经把它放好了，这块别再自己绝对一次 */
+  width: 286px; max-height: min(52vh, 420px);
+}
+/* 排进右列的那一版（工作台 layersForm=showcase）：宽度跟列走，别再冒出来一个 286 */
+.mgis-share-side .mgis-share-layers {
+  position: static;
+  width: 100%; max-height: min(38vh, 320px);
+}
+/* 收起后只剩一个方块，和工作台那块图层按钮同一个形状与位置语言 */
+.mgis-share-layers-cube { flex: none; }
+.mgis-share-list { overflow-y: auto; padding: 2px 0 6px; }
+/* hover 只是"鼠标在哪"，浅底就够；真正的选中是 is-active（底+左边），
+   两者用不同强度，才分得清"随手划过"和"我在这层上调" */
+.mgis-share-list .mgis-layer-row { cursor: pointer; }
+
+/* 缩放：位置归这里的托盘，皮归工作台的 .mgis-zoom（底色/描边/圆角/阴影都在那边）。
+   以前这儿自己刷了一层半透明底，等于给分享页开了第二个特例——同一排按钮挪个地方
+   就换了个人。控件主题以后统一排，这里先不搞特例。 */
+
+/* 图例：左下角一叠，不套盒子——它本来就是一堆色块，再加个框反而碎 */
+.mgis-share-legends {
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+  max-height: 46vh; overflow-y: auto;
+}
+.mgis-share-legends .mgis-legend-box {
+  background: none; border: 0; box-shadow: none; padding: 0;
+}
+
+/* 图：宽度跟着列走，别一张卡一个宽度；卡不要底板，底板是身后那条带。
+   这一条必须和 styles.css 里 .mgis-showcase/.mgis-chart-dock 的那条逐字对齐——
+   多留一个 overflow:hidden 或漏掉 backdrop-filter:none，卡在影像上就有了自己的
+   "玻璃面"，而工作台没有，同一张图挪个地方看着就变了。 */
+.mgis-share-side .mgis-chart-card { width: 100%; flex: none; }
+.mgis-share .mgis-chart-card {
+  background: none; border: 0; border-radius: 0; box-shadow: none;
+  overflow: visible; backdrop-filter: none;
+}
+
+/* 标题条：整条深蓝、向右淡出。这一条就是"一块图"的全部边界，
+   没有它，图就散在暗带里分不清哪张是哪张。左边那根亮线是它的起点。
+   淡出那一头再叠一层从右边打进来的柔光——和工作台展示区同一条理由：
+   字一长就排到最淡的位置，纯暗底上直接看不见了。 */
+.mgis-share .mgis-chart-card-head {
+  position: relative;
+  padding: 5px 10px 5px 9px;
+  border: 0;
+  border-left: 2px solid rgba(95, 155, 250, .92);
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0) 46%, rgba(150, 202, 255, .18) 82%,
+      rgba(120, 176, 240, .08) 100%),
+    linear-gradient(90deg,
+      rgba(28, 68, 118, .62) 0%, rgba(28, 68, 118, .14) 46%, rgba(28, 68, 118, 0) 78%);
+  box-shadow: inset 0 -1px 0 rgba(128, 180, 244, .22);
+}
+.mgis-share .mgis-chart-card-head b {
+  color: #f0f5fc;
+  text-shadow: 0 1px 6px rgba(4, 10, 20, .75);
+}
+.mgis-share .mgis-chart-card-body {
+  /* 图区不垫任何东西：托在下面的是带，不是这张卡。和工作台展示区同一句——
+     卡一旦有底色，一屏六张就变成六个深浅不一的方块，比图本身还显眼 */
+  padding: 2px 4px 4px;
+  background: none;
+}
+.mgis-share .mgis-chart-card-foot {
+  border-top: 1px solid rgba(104, 156, 220, .14);
+  letter-spacing: .02em;
+}
+/* 饼和柱的字色不在这里写：画布上的字是 canvas 画的，CSS 管不到。
+   分享页没有压在影像上，ChartView 读页面变量就是一套深色字。 */
+
+/* 收起态的方块也不另刷底：皮归工作台的 .mgis-cube */
+
+/* 窄栏（插件右栏 / 手机，≤720）：两列 210 摆不下——430 宽的栏里两列会把中间吃光，
+   图只剩一条缝。这里换一种取景，不是缩小：只有一列（宽 66vw，上限 300），
+   左右两侧的图按 左 → 右 → 右下 的顺序并进这一列往下滚，一张不丢。
+   角落件同时回到真角落（--mgis-tray-l/r 归 8），因为它右边没有第二条列要"推"它；
+   左边那条暗带直接不画——左边已经没有列了，再压暗就是凭空多一条黑边。 */
+.mgis-share.is-narrow .mgis-share-stage {
+  --mgis-share-w: min(66vw, 300px);
+  --mgis-tray-l: 8px;
+  --mgis-tray-r: 8px;
+}
+.mgis-share.is-narrow .mgis-share-stage::before { display: none; }
+/* 单列里的图一律靠右齐平：这一列就是"屏幕右边那摞卡"，不是居中的画廊 */
+.mgis-share.is-narrow .mgis-share-side.is-right { align-items: flex-end; }
+/* 没有图要排的时候（插件右栏默认这一档），两条列根本不存在：控件回到真角落，
+   两张暗带也不画——不然会剩一条"什么都没有的暗边"，看着像少渲染了一块 */
+.mgis-share.is-bare .mgis-share-stage { --mgis-tray-l: 8px; --mgis-tray-r: 8px; }
+.mgis-share.is-bare .mgis-share-stage::before,
+.mgis-share.is-bare .mgis-share-stage::after { display: none; }
+/* 再窄一点（手机上的分享页），一列占满：两边各留 8px，图才看得清 */
+@media (max-width: 520px) {
+  .mgis-share.is-narrow .mgis-share-stage { --mgis-share-w: calc(100% - 16px); }
+}
+
+/* 加载/失败这一屏什么控件都没有 */
+.mgis-share-msg {
+  position: fixed; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px;
+  background: var(--mgis-bg); color: var(--mgis-text-mid); font-size: var(--mgis-fs);
+  text-align: center; padding: 24px;
+}
+.mgis-share-msg em { font-style: normal; font-size: var(--mgis-fs-sm); color: var(--mgis-text-faint); }
