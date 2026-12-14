@@ -31,6 +31,10 @@ export type QueueSlot = 'zoom' | 'layers' | 'legends' | 'catalog' | 'dock'
 export type QueueAxis = 'v' | 'h'
 
 export interface Prefs {
+  /** 两条展示区整条显不显示。关掉 = 这一侧彻底不存在：栏不渲染、顶栏那个小按钮也不画，
+   *  不是"收成 0 宽"。想让它回来，只有界面偏好这一条路——顶栏按钮跟它同生共死。 */
+  boardLeft: boolean
+  boardRight: boolean
   dockAxis: DockAxis
   dockX: SideX
   dockY: SideY
@@ -63,6 +67,8 @@ export interface Prefs {
 }
 
 export const DEFAULT_PREFS: Prefs = {
+  boardLeft: true,
+  boardRight: true,
   dockAxis: 'h',
   dockX: 'left',
   dockY: 'bottom',
@@ -124,6 +130,8 @@ function clean(raw: Partial<Prefs>): Prefs {
   const queue = (raw.queue ?? {}) as Partial<Record<QueueSlot, QueueAxis>>
   const axis = (value: QueueAxis | undefined): QueueAxis => (value === 'h' ? 'h' : 'v')
   const base: Prefs = {
+    boardLeft: raw.boardLeft !== false,
+    boardRight: raw.boardRight !== false,
     dockAxis: AXES.includes(raw.dockAxis as DockAxis) ? (raw.dockAxis as DockAxis) : DEFAULT_PREFS.dockAxis,
     dockX: raw.dockX === 'right' ? 'right' : 'left',
     dockY: raw.dockY === 'top' ? 'top' : 'bottom',

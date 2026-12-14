@@ -365,9 +365,13 @@ export function App() {
   const dockCharts = board.filter((chart) => chart.slot === 'dock')
 
   /* 目录与图层都有一个"交给展示区"的形态：交给展示区之后，角上那两个小按钮就不画了
-     （栏一收，块跟着收，再想叫回来就在界面偏好里切形态——所以这条路必须留得回去） */
+     （栏一收，块跟着收，再想叫回来就在界面偏好里切形态——所以这条路必须留得回去）
+     还要跟"那条栏到底在不在"绑在一起：偏好里把左栏关掉之后，块没地方排，
+     这时必须退回去让角上的按钮出来，否则目录和图层会一起人间蒸发、没有任何入口 */
   const catalogOnBoard = prefs.catalogVisible && prefs.catalogForm === 'showcase'
+    && prefs.boardLeft
   const layersOnBoard = prefs.layersVisible && prefs.layersForm === 'showcase'
+    && prefs.boardRight
 
   /** 目录这一整份内容：侧栏两种形态和展示区的两块收的是同一份 */
   const catalog: CatalogProps = {
@@ -427,6 +431,7 @@ export function App() {
   return (
     <div className="mgis-app">
       <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)}
+              boardLeft={prefs.boardLeft} boardRight={prefs.boardRight}
               leftOpen={leftOpen} rightOpen={rightOpen}
               onLeft={() => setLeftOpen((value) => !value)}
               onRight={() => setRightOpen((value) => !value)} />
@@ -451,8 +456,10 @@ export function App() {
                // 三栏按 26:48:26 分：比例固定，宽屏上就跟着一起长，不再压 460 上限。
               // 只留一个下限给很窄的窗口兜底——26vw 在那时候窄到放不下类目名。
               ['--mgis-showcase-w' as string]: 'max(210px, 26vw)',
-               ['--mgis-tray-l' as string]: leftOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
-               ['--mgis-tray-r' as string]: rightOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
+               ['--mgis-tray-l' as string]:
+                 prefs.boardLeft && leftOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
+               ['--mgis-tray-r' as string]:
+                 prefs.boardRight && rightOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
              }}>
         {notice && (
           <div className={`mgis-toast mgis-toast--${notice.kind}`}>{notice.text}</div>
@@ -466,15 +473,21 @@ export function App() {
                    }} />
 
         {/* 两条展示区：放的是"作品"（图），不是资源。表服务发布完默认落左边。
-            开关只在顶栏和界面偏好里，栏自己不画任何按钮 */}
-        <Showcase side="left" charts={board} services={services}
-                  open={leftOpen} blocks={catalogBlocks}
-                  onRemove={(id) => { void ws.detach(id) }}
-                  onMove={(id, slot) => { void ws.move(id, slot) }} />
-        <Showcase side="right" charts={board} services={services}
-                  open={rightOpen} blocks={layerBlock}
-                  onRemove={(id) => { void ws.detach(id) }}
-                  onMove={(id, slot) => { void ws.move(id, slot) }} />
+            开关只在顶栏和界面偏好里，栏自己不画任何按钮。
+            偏好里关掉的那一侧整条不渲染——收起（is-closed）还留着 0 宽的壳子是为了过渡，
+            关掉是"这里就没有这个东西"，壳子也不该在 DOM 里 */}
+        {prefs.boardLeft && (
+          <Showcase side="left" charts={board} services={services}
+                    open={leftOpen} blocks={catalogBlocks}
+                    onRemove={(id) => { void ws.detach(id) }}
+                    onMove={(id, slot) => { void ws.move(id, slot) }} />
+        )}
+        {prefs.boardRight && (
+          <Showcase side="right" charts={board} services={services}
+                    open={rightOpen} blocks={layerBlock}
+                    onRemove={(id) => { void ws.detach(id) }}
+                    onMove={(id, slot) => { void ws.move(id, slot) }} />
+        )}
 
         {/* dock 落点：不占展示区，像图例一样贴在地图角上，换个更轻的样式 */}
         {dockCharts.length > 0 && (

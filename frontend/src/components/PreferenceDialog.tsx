@@ -128,29 +128,35 @@ export function PreferenceDialog({
 
         <div className="mgis-pref-block">
           <div className="mgis-pref-head">
-            <Switch on={leftOpen} label="左侧展示区"
-                    onToggle={onLeft} />
+            <Switch on={prefs.boardLeft} label="左侧展示区"
+                    onToggle={() => onChange({ boardLeft: !prefs.boardLeft })} />
             <span className="mgis-pref-label">左侧展示区</span>
             <div className="mgis-seg" role="group" aria-label="左侧展示区状态">
-              <button className={`mgis-seg-btn${leftOpen ? ' is-on' : ''}`}
-                      aria-pressed={leftOpen} onClick={() => { if (!leftOpen) onLeft() }}>展开</button>
-              <button className={`mgis-seg-btn${leftOpen ? '' : ' is-on'}`}
-                      aria-pressed={!leftOpen} onClick={() => { if (leftOpen) onLeft() }}>收起</button>
+              <button className={`mgis-seg-btn${prefs.boardLeft && leftOpen ? ' is-on' : ''}`}
+                      aria-pressed={prefs.boardLeft && leftOpen} disabled={!prefs.boardLeft}
+                      onClick={() => { if (!leftOpen) onLeft() }}>展开</button>
+              <button className={`mgis-seg-btn${prefs.boardLeft && !leftOpen ? ' is-on' : ''}`}
+                      aria-pressed={prefs.boardLeft && !leftOpen} disabled={!prefs.boardLeft}
+                      onClick={() => { if (leftOpen) onLeft() }}>收起</button>
             </div>
           </div>
           <div className="mgis-pref-head">
-            <Switch on={rightOpen} label="右侧展示区" onToggle={onRight} />
+            <Switch on={prefs.boardRight} label="右侧展示区"
+                    onToggle={() => onChange({ boardRight: !prefs.boardRight })} />
             <span className="mgis-pref-label">右侧展示区</span>
             <div className="mgis-seg" role="group" aria-label="右侧展示区状态">
-              <button className={`mgis-seg-btn${rightOpen ? ' is-on' : ''}`}
-                      aria-pressed={rightOpen} onClick={() => { if (!rightOpen) onRight() }}>展开</button>
-              <button className={`mgis-seg-btn${rightOpen ? '' : ' is-on'}`}
-                      aria-pressed={!rightOpen} onClick={() => { if (rightOpen) onRight() }}>收起</button>
+              <button className={`mgis-seg-btn${prefs.boardRight && rightOpen ? ' is-on' : ''}`}
+                      aria-pressed={prefs.boardRight && rightOpen} disabled={!prefs.boardRight}
+                      onClick={() => { if (!rightOpen) onRight() }}>展开</button>
+              <button className={`mgis-seg-btn${prefs.boardRight && !rightOpen ? ' is-on' : ''}`}
+                      aria-pressed={prefs.boardRight && !rightOpen} disabled={!prefs.boardRight}
+                      onClick={() => { if (rightOpen) onRight() }}>收起</button>
             </div>
           </div>
           <p className="mgis-pref-note">
             放图的那两条。它们只浮着，不推地图；栏开得越宽，四角控件和工具条往里让得越多。
-            顶栏那对小开关跟这里是同一个状态。
+            开关是整条显不显示——关掉之后栏不渲染、顶栏那个小按钮也一起消失，
+            要它回来只能在偏好里开。右边这对是展开还是收成 0 宽（收着也占位置）。
           </p>
         </div>
 

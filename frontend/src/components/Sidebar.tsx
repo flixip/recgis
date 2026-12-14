@@ -45,7 +45,10 @@ export function NavBar(props: {
   onTheme: () => void
   onPrefs: () => void
   /** 两条展示区的开关：放在这里是因为它是"界面布局"，不属于任何一块内容。
-   *  栏头那个叉只关得掉自己，收起来之后就没处点了；这两个一直在。 */
+   *  栏头那个叉只关得掉自己，收起来之后就没处点了；这两个一直在。
+   *  偏好里关掉的那一侧，这里连按钮都不画——一个不存在的东西不该留开关 */
+  boardLeft: boolean
+  boardRight: boolean
   leftOpen: boolean
   rightOpen: boolean
   onLeft: () => void
@@ -58,20 +61,26 @@ export function NavBar(props: {
         <span className="mgis-sub">目录 · 渲染 · 瓦片</span>
       </div>
       <div className="mgis-spacer" />
-      <div className="mgis-nav-pair" role="group" aria-label="展示区">
-        <button className={`mgis-icon-btn mgis-icon-btn--lg${props.leftOpen ? ' is-on' : ''}`}
-                title={props.leftOpen ? '收起左侧展示区' : '展开左侧展示区'}
-                aria-label="左侧展示区" aria-pressed={props.leftOpen}
-                onClick={props.onLeft}>
-          <BoardLeftIcon />
-        </button>
-        <button className={`mgis-icon-btn mgis-icon-btn--lg${props.rightOpen ? ' is-on' : ''}`}
-                title={props.rightOpen ? '收起右侧展示区' : '展开右侧展示区'}
-                aria-label="右侧展示区" aria-pressed={props.rightOpen}
-                onClick={props.onRight}>
-          <BoardRightIcon />
-        </button>
-      </div>
+      {(props.boardLeft || props.boardRight) && (
+        <div className="mgis-nav-pair" role="group" aria-label="展示区">
+          {props.boardLeft && (
+            <button className={`mgis-icon-btn mgis-icon-btn--lg${props.leftOpen ? ' is-on' : ''}`}
+                    title={props.leftOpen ? '收起左侧展示区' : '展开左侧展示区'}
+                    aria-label="左侧展示区" aria-pressed={props.leftOpen}
+                    onClick={props.onLeft}>
+              <BoardLeftIcon />
+            </button>
+          )}
+          {props.boardRight && (
+            <button className={`mgis-icon-btn mgis-icon-btn--lg${props.rightOpen ? ' is-on' : ''}`}
+                    title={props.rightOpen ? '收起右侧展示区' : '展开右侧展示区'}
+                    aria-label="右侧展示区" aria-pressed={props.rightOpen}
+                    onClick={props.onRight}>
+              <BoardRightIcon />
+            </button>
+          )}
+        </div>
+      )}
       <button className="mgis-icon-btn mgis-icon-btn--lg" title="界面偏好：控件摆哪"
               aria-label="界面偏好" onClick={props.onPrefs}>
         <GearIcon />
