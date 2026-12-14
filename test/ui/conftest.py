@@ -14,12 +14,40 @@
 """
 from __future__ import annotations
 
+import shutil
+from datetime import datetime
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 import pytest
 from playwright.sync_api import sync_playwright
 
 from ui_api import BASE, DATA, SHOTS, Api
+
+# 真注册表（.minigis/*.json）就在仓库根下；剧本会把它清空，先留个底
+REGISTRY = Path(__file__).resolve().parents[2] / ".minigis"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def registry_backup():
+    """动手之前把真注册表拷一份。
+
+    fresh 夹具要 clear / clear_maps，清的是**正在跑的那个服务**的落盘文件，
+    本机攒的服务、地图、分享快照会一起没。所以先拷到 .minigis/e2e-backup-<时间>/：
+    真要还原就停服务 → 把里面的 json 拷回 .minigis/ → 起服务（注册表是启动时读进内存的，
+    只拷文件不重启不生效）。
+    """
+    files = sorted(REGISTRY.glob("*.json")) if REGISTRY.exists() else []
+    empty = all(path.stat().st_size < 60 for path in files)
+    if not files or empty:
+        yield None
+        return
+    dest = REGISTRY / f"e2e-backup-{datetime.now():%Y%m%d-%H%M%S}"
+    dest.mkdir(parents=True, exist_ok=True)
+    for path in files:
+        shutil.copy2(path, dest / path.name)
+    print(f"\n[e2e] 注册表已备份：{dest}")
+    yield dest
 
 
 @pytest.fixture(scope="session")
