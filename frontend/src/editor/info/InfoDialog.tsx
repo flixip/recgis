@@ -11,10 +11,10 @@ import type {
   TableStateDto, VectorInfoDto,
 } from '../../contract/types'
 import { Modal } from '../Modal'
-import { AttributeTab } from './AttributeTab'
-import { RasterGeneral } from './RasterGeneral'
-import { TableGeneral } from './TableGeneral'
-import { VectorGeneral } from './VectorGeneral'
+import { AttributeTab } from '../../view/info/AttributeTab'
+import { RasterGeneral } from '../../view/info/RasterGeneral'
+import { TableGeneral } from '../../view/info/TableGeneral'
+import { VectorGeneral } from '../../view/info/VectorGeneral'
 
 type Tab = 'general' | 'table'
 

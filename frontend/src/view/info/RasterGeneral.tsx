@@ -16,7 +16,9 @@ export function RasterGeneral({ raster, state }: {
   return (
     <>
       <Badges items={[
-        { text: state?.ready ? '可入图' : '缺概览', tone: state?.ready ? 'ok' : 'warn' },
+        // 没有 state 就是"不是从真源进来的"（服务详情）：概览齐不齐已经在发布时
+        // 判过了，这里再标一个"缺概览"只会误导
+        ...(state ? [{ text: state.ready ? '可入图' : '缺概览', tone: state.ready ? 'ok' as const : 'warn' as const }] : []),
         { text: raster.is_cog ? 'COG' : '非 COG' },
         { text: raster.driver ?? '未知驱动' },
         ...(raster.palette ? [{ text: '调色板' }] : []),

@@ -2,6 +2,10 @@
  *
  * 有状态的东西（选中、翻页、页签）留在各自页签或对话框里，这里只保证
  * 两个页签的标题、键值行、徽标长得一样。
+ *
+ * 放在 `view/` 是因为它被两处共用：工作台的 `editor/info/InfoDialog` /
+ * `ServiceDialog`，和 dsh 插件页的属性面板。分层守门（`scripts/check-layers.mjs`）
+ * 不许插件入口 import `editor/`，所以这组"纯渲染"组件留在 view 这一层。
  */
 import type { ReactNode } from 'react'
 

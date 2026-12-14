@@ -6,6 +6,7 @@
  * - 颜色只用变量，跟随 data-theme。 */
 
 .mgis-pl {
+  position: relative;
   height: 100%;
   min-height: 0;
   display: flex;
@@ -14,10 +15,16 @@
   color: var(--mgis-text);
   font-family: var(--mgis-font);
   font-size: var(--mgis-fs);
-  line-height: var(--mgis-lh);
+  line-height: 1.45;
 }
 
 .mgis-pl * { box-sizing: border-box; }
+.mgis-pl ::-webkit-scrollbar { width: 8px; height: 8px; }
+.mgis-pl ::-webkit-scrollbar-thumb { background: var(--mgis-line-strong); border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.mgis-pl ::-webkit-scrollbar-thumb:hover { background: var(--mgis-text-faint); background-clip: padding-box; border: 2px solid transparent; }
+.mgis-pl ::-webkit-scrollbar-track { background: transparent; }
+
+.mgis-pl :focus-visible { outline: 2px solid var(--mgis-accent-ring); outline-offset: -1px; border-radius: 4px; }
 
 /* ------------------------------------------------------------------ 页签 */
 
@@ -25,9 +32,9 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 0 6px;
-  height: 34px;
+  gap: 4px;
+  padding: 0 8px;
+  height: 36px;
   border-bottom: 1px solid var(--mgis-line);
   background: var(--mgis-side-head-bg, var(--mgis-surface-3));
 }
@@ -35,24 +42,18 @@
 .mgis-pl-tab {
   appearance: none;
   border: 0;
+  border-bottom: 2px solid transparent;
   background: none;
   color: var(--mgis-text-mid);
   font: inherit;
   font-size: var(--mgis-fs-sm);
   letter-spacing: .02em;
-  padding: 6px 10px;
-  border-radius: 5px 5px 0 0;
+  height: 36px;
+  padding: 0 10px;
   cursor: pointer;
-  position: relative;
 }
 .mgis-pl-tab:hover { color: var(--mgis-text); background: var(--mgis-btn-hover); }
-.mgis-pl-tab.is-on { color: var(--mgis-text-strong); }
-.mgis-pl-tab.is-on::after {
-  content: '';
-  position: absolute; left: 8px; right: 8px; bottom: -1px;
-  height: 2px; border-radius: 2px 2px 0 0;
-  background: var(--mgis-accent);
-}
+.mgis-pl-tab.is-on { color: var(--mgis-text-strong); border-bottom-color: var(--mgis-accent); }
 
 .mgis-pl-content {
   flex: 1 1 auto;
@@ -79,11 +80,11 @@
 
 .mgis-pl-pane-head {
   flex: none;
-  height: 30px;
+  height: 32px;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 0 6px 0 2px;
+  padding: 0 6px 0 4px;
   background: var(--mgis-side-head-bg, var(--mgis-surface-3));
   border-bottom: 1px solid var(--mgis-line-faint);
 }
@@ -162,9 +163,9 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  padding: 4px 6px 4px 8px;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 8px 5px 10px;
   cursor: pointer;
 }
 .mgis-pl-row:hover { background: var(--mgis-surface-hover); }
@@ -209,35 +210,45 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  opacity: .55;
+  opacity: .45;
+  transition: opacity .12s ease;
 }
-.mgis-pl-row:hover .mgis-pl-row-actions { opacity: 1; }
+.mgis-pl-row:hover .mgis-pl-row-actions,
+.mgis-pl-row:focus-within .mgis-pl-row-actions { opacity: 1; }
+@media (hover: none) { .mgis-pl-row-actions { opacity: 1; } }
 
 .mgis-pl-caret-inline { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
 
 /* --------------------------------------------------------------- 小件 */
 
 .mgis-pl-iconbtn {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
   color: var(--mgis-text-mid);
   cursor: pointer;
+  transition: background .12s ease, color .12s ease;
 }
 .mgis-pl-iconbtn:hover { background: var(--mgis-btn-hover); color: var(--mgis-text-strong); }
-.mgis-pl-iconbtn.is-danger:hover { background: var(--mgis-danger-soft, rgba(230, 103, 103, .16)); color: var(--mgis-danger, #e66767); }
+.mgis-pl-iconbtn.is-danger:hover { background: var(--mgis-danger-soft, rgba(230, 103, 103, .16)); color: var(--mgis-danger-on-dark, var(--mgis-danger)); }
 
 .mgis-pl-kind {
   display: inline-flex;
   align-items: center;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: 3px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 4px;
   font-size: 10px;
   line-height: 1;
+  letter-spacing: .02em;
   border: 1px solid transparent;
   white-space: nowrap;
 }
@@ -250,30 +261,35 @@
 .mgis-pl-kind.is-danger { color: var(--mgis-danger, #e66767); border-color: var(--mgis-danger-line, rgba(230, 103, 103, .35)); }
 
 .mgis-pl-empty {
-  padding: 12px;
+  padding: 14px 12px;
   color: var(--mgis-text-weak);
   font-size: var(--mgis-fs-sm);
   line-height: 1.7;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 .mgis-pl-empty.is-inset { padding: 6px 12px 10px 24px; }
-.mgis-pl-empty.is-grow { flex: 1 1 auto; display: flex; flex-direction: column; gap: 6px; align-items: center; justify-content: center; text-align: center; }
+.mgis-pl-empty.is-grow { flex: 1 1 auto; align-items: center; justify-content: center; text-align: center; }
 .mgis-pl-empty em { display: block; font-style: normal; color: var(--mgis-text-faint); font-size: var(--mgis-fs-xs); }
 
 .mgis-pl-btn {
   appearance: none;
   font: inherit;
   font-size: var(--mgis-fs-sm);
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 6px;
   border: 1px solid var(--mgis-line-strong);
   background: var(--mgis-surface-2);
   color: var(--mgis-text);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   white-space: nowrap;
+  transition: background .12s ease, border-color .12s ease, color .12s ease;
 }
 .mgis-pl-btn:hover { background: var(--mgis-btn-hover); }
 .mgis-pl-btn.is-primary {
@@ -281,9 +297,11 @@
   background: var(--mgis-accent);
   color: var(--mgis-on-accent);
 }
-.mgis-pl-btn.is-primary:hover { background: var(--mgis-accent-hover); }
+.mgis-pl-btn.is-primary:hover { background: var(--mgis-accent-hover); border-color: var(--mgis-accent-hover); }
 .mgis-pl-btn.is-ghost { border-color: transparent; background: none; color: var(--mgis-text-mid); }
 .mgis-pl-btn.is-ghost:hover { background: var(--mgis-btn-hover); color: var(--mgis-text); }
+.mgis-pl-btn.is-danger { border-color: var(--mgis-danger-line); background: var(--mgis-danger-soft); color: var(--mgis-danger); }
+.mgis-pl-btn.is-danger:hover { background: var(--mgis-danger); border-color: var(--mgis-danger); color: #fff; }
 .mgis-pl-btn:disabled { opacity: .5; cursor: default; }
 
 .mgis-pl-textbtn {
@@ -306,6 +324,23 @@
   border-bottom: 1px solid var(--mgis-warn-text-line, var(--mgis-warn-line));
 }
 
+/* ------------------------------------------- catalog 上半块：工作台那棵树的壳 */
+/* 这半块直接用 styles.css 给 `editor/CatalogPanels.tsx` 写的 `.mgis-row` 那一套：
+   caret + 图标 + 名字 + 计数 + 行尾动作 + 尺寸，缩进靠 inline paddingLeft。
+   插件页只把行加高一点（窄栏里 24px 太挤），行尾动作留一点底噪。 */
+.mgis-pl-tree { display: flex; flex-direction: column; padding: 4px 6px 10px; }
+.mgis-pl-tree .mgis-row {
+  min-height: 28px;
+  gap: 5px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.mgis-pl-tree .mgis-row-ops { opacity: .4; }
+.mgis-pl-tree .mgis-row:hover .mgis-row-ops,
+.mgis-pl-tree .mgis-row:focus-within .mgis-row-ops { opacity: 1; }
+.mgis-pl-tree .mgis-row-caret { width: 10px; }
+.mgis-pl-tree .mgis-row-size { font-size: var(--mgis-fs-xs); }
+
 /* ------------------------------------------------------------- 整页/栈 */
 
 .mgis-pl-page {
@@ -317,7 +352,7 @@
 
 .mgis-pl-bar {
   flex: none;
-  height: 34px;
+  height: 36px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -336,6 +371,27 @@
   cursor: pointer;
 }
 .mgis-pl-back:hover { background: var(--mgis-btn-hover); color: var(--mgis-text-strong); }
+/* 带字的返回（"‹ 地图"）：从地图里点开的属性面板退的是那一层，不是回列表，
+   所以按钮上得写清楚退到哪儿去——一个光秃秃的箭头在这里会被当成"回 catalog" */
+.mgis-pl-back.is-named {
+  width: auto;
+  gap: 1px;
+  padding: 0 7px 0 3px;
+  font-size: var(--mgis-fs-xs);
+  color: var(--mgis-text-mid);
+}
+
+/* 盖在地图页上的一层（属性面板）：底下的地图不卸载——草稿、相机、
+   已经画出来的瓦片都还在，关掉就是原样。z-index 低于确认层（40）。 */
+.mgis-pl-cover {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--mgis-side-bg, var(--mgis-panel));
+  animation: mgis-pl-fade .1s ease-out;
+}
 
 .mgis-pl-bar-title {
   min-width: 0;
@@ -359,24 +415,78 @@
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  /* 工作台那套"窄面板"规则挂在 @container panel 上（styles.css 末尾）：
+     插件页把这个容器补上，属性面板里的键值表/统计表/图例块就自动按窄栏退让，
+     不用在这儿再抄一遍同样的取舍。 */
+  container-type: inline-size;
+  container-name: panel;
 }
 
 /* -------------------------------------------------------------- 字段表 */
 
-.mgis-pl-fields { padding: 8px 10px 14px; display: flex; flex-direction: column; gap: 6px; }
+.mgis-pl-fields { padding: 4px 12px 18px; display: flex; flex-direction: column; gap: 2px; }
+
+/* 属性面板里的通用内容（`editor/info` 那三个页）在窄栏里的退让。
+   styles.css 的窄面板规则挂在 `@container panel` 上，插件页没有那个容器，
+   所以这里按同样的取舍再写一遍：键值单列、统计表横向滚、取值分布两列。 */
+.mgis-pl-fields .mgis-kv--wide { grid-template-columns: 1fr; }
+.mgis-pl-fields .mgis-classes--wide { grid-template-columns: 1fr 1fr; }
+.mgis-pl-fields .mgis-table-wrap { overflow-x: auto; }
+.mgis-pl-fields .mgis-table-wrap--modal { max-height: min(46vh, 420px); }
+.mgis-pl-fields .mgis-stats { min-width: 400px; }
+.mgis-pl-fields .mgis-sec:first-of-type { padding-top: 0; border-top: 0; }
+.mgis-pl-fields .mgis-sec { padding-top: 10px; }
+.mgis-pl-fields .mgis-kv-row span { width: 68px; }
+.mgis-pl-hint.is-error { color: var(--mgis-danger-text, var(--mgis-danger)); }
+
+/* 工作台那张渲染表单在 236px 面板里的退让：形态按钮换行、标签窄一档、
+   下拉自己撑满剩下的宽度（原来 select 有 96px 下限，两列并排就溢出）。 */
+.mgis-pl-fields .mgis-render { gap: 8px; }
+.mgis-pl-fields .mgis-render-modes { flex-wrap: wrap; align-self: stretch; }
+.mgis-pl-fields .mgis-render-mode { padding: 3px 9px; }
+.mgis-pl-fields .mgis-render-row { flex-wrap: wrap; row-gap: 4px; }
+.mgis-pl-fields .mgis-render-row > label { width: 62px; }
+.mgis-pl-fields .mgis-render-row select { min-width: 0; flex: 1 1 84px; }
+.mgis-pl-fields .mgis-render-row input[type=text],
+.mgis-pl-fields .mgis-render-row input:not([type]) { flex: 1 1 60px; }
+.mgis-pl-fields .mgis-render-num { width: 64px; flex: none; }
+.mgis-pl-fields .mgis-render-foot { flex-wrap: wrap; row-gap: 6px; }
+.mgis-pl-fields .mgis-legend-block { padding: 8px 6px; }
+
+.mgis-pl-section {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--mgis-line-faint);
+  font-size: 10px;
+  letter-spacing: .08em;
+  font-weight: 600;
+  color: var(--mgis-text-faint);
+}
+.mgis-pl-section:first-child { margin-top: 0; padding-top: 4px; border-top: 0; }
+.mgis-pl-section-aside {
+  margin-left: auto;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
 
 .mgis-pl-field {
   display: grid;
-  grid-template-columns: 62px 1fr;
-  gap: 8px;
+  grid-template-columns: 64px 1fr;
+  gap: 10px;
+  padding: 4px 0;
   font-size: var(--mgis-fs-sm);
   align-items: baseline;
 }
 .mgis-pl-field-label { color: var(--mgis-text-weak); }
 .mgis-pl-field-value {
   color: var(--mgis-text);
-  word-break: break-all;
+  word-break: break-word;
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .mgis-pl-hint {
@@ -465,6 +575,9 @@
   padding: 8px;
   border-bottom: 1px solid var(--mgis-line-faint);
 }
+/* mapdoc 的「新建地图」只有一颗按钮：它不再要求当场起名字（名字在保存时问），
+   所以这里不摆输入框，按钮自己撑满一行 */
+.mgis-pl-newbar > .mgis-pl-btn { flex: 1 1 auto; justify-content: center; }
 
 .mgis-pl-input {
   flex: 1 1 auto;
@@ -539,6 +652,14 @@
 .mgis-pl-mapbar .mgis-pl-back:hover { background: rgba(255, 255, 255, .08); color: #fff; }
 .mgis-pl-mapbar .mgis-pl-textbtn { color: var(--mgis-header-muted); }
 .mgis-pl-mapbar .mgis-pl-textbtn:hover { background: rgba(255, 255, 255, .08); color: #fff; }
+.mgis-pl-mapbar .mgis-pl-textbtn:disabled { opacity: .45; cursor: default; }
+.mgis-pl-mapbar .mgis-pl-textbtn:disabled:hover { background: none; color: var(--mgis-header-muted); }
+/* 右上角的「保存」：顶栏只有 34px 高，按钮跟着收一档，但仍是实底 accent */
+.mgis-pl-mapbar .mgis-pl-btn.is-save { height: 24px; padding: 0 10px; font-size: var(--mgis-fs-xs); }
+/* 草稿标记：还没写进 mapdoc 的那一张 */
+.mgis-pl-kind.is-draft { color: var(--mgis-warn); border-color: var(--mgis-warn-line); background: var(--mgis-warn-soft); }
+/* 已存的地图上有没保存的改动：同一档颜色，说的是另一件事 */
+.mgis-pl-kind.is-dirty { color: var(--mgis-warn); border-color: var(--mgis-warn-line); background: var(--mgis-warn-soft); }
 
 .mgis-pl-offline {
   margin: auto;
@@ -571,3 +692,312 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ------------------------------------------------------------ 确认 / 选择层 */
+
+.mgis-pl-sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(4, 8, 12, .58);
+  backdrop-filter: blur(2px);
+  animation: mgis-pl-fade .12s ease-out;
+}
+.mgis-pl-sheet-backdrop.is-map { padding: 0; }
+
+.mgis-pl-sheet {
+  width: 100%;
+  max-width: 330px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 1px solid var(--mgis-line-strong);
+  border-radius: 10px;
+  background: var(--mgis-surface);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .5);
+  animation: mgis-pl-pop .14s ease-out;
+}
+.mgis-pl-sheet-title {
+  color: var(--mgis-text-strong);
+  font-size: var(--mgis-fs-lg);
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: break-word;
+}
+.mgis-pl-sheet-detail { color: var(--mgis-text-mid); font-size: var(--mgis-fs-sm); line-height: 1.65; }
+.mgis-pl-sheet-error { color: var(--mgis-danger-on-dark, var(--mgis-danger)); font-size: var(--mgis-fs-sm); line-height: 1.55; }
+.mgis-pl-sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+
+/* 停靠卡：贴着图层面板左边的一张浮卡（图还在旁边，加完立刻看效果）。
+   位置由托盘给：`right: 100%` 就是"面板左边缘再往左让 8px"，
+   面板在右上角它就在右上角左边，面板换角（托盘换角）它跟着走。 */
+/* 停靠卡：贴着图层面板左边的一张浮卡（图还在旁边，加完立刻看效果）。
+   位置由托盘给：`right: 100%` 就是"面板左边缘再往左让 8px"，
+   面板在右上角它就在右上角左边，面板换角（托盘换角）它跟着走。
+   和图层控件一样收着排：窄、圆角 8、没有脚注。 */
+.mgis-pl-dock {
+  position: absolute;
+  /* 抬头对齐面板里的「业务图层」行：托盘顶 8 + 常驻按钮 32 + 间距 8 + 面板抬头 32 = 80，
+     托盘自己的原点是 8，所以这里是 72 */
+  top: 72px;
+  right: calc(100% + 8px);
+  width: 160px;
+  /* 侧栏再窄也不能压到面板上：扣掉面板宽 + 两边留白 */
+  max-width: calc(100vw - 208px);
+  max-height: min(58vh, 400px);
+  display: flex;
+  flex-direction: column;
+  background: var(--mgis-overlay);
+  border: 1px solid var(--mgis-line-strong);
+  border-radius: 8px;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .42);
+  overflow: hidden;
+  animation: mgis-pl-pop .14s ease-out;
+}
+
+.mgis-pl-dock-head {
+  flex: none;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px 0 10px;
+  border-bottom: 1px solid var(--mgis-line-soft);
+  background: var(--mgis-side-head-bg, var(--mgis-surface-3));
+}
+.mgis-pl-dock-head b { font-size: var(--mgis-fs-sm); color: var(--mgis-text-strong); }
+.mgis-pl-picker-count {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 6px;
+  border: 1px solid var(--mgis-line);
+  border-radius: 999px;
+  color: var(--mgis-text-mid);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.mgis-pl-picker-search { flex: none; padding: 8px 10px; border-bottom: 1px solid var(--mgis-line-faint); }
+.mgis-pl-picker-search .mgis-pl-input { width: 100%; height: 28px; }
+.mgis-pl-picker-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+.mgis-pl-picker-row {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--mgis-line-faint);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mgis-pl-picker-row:hover { background: var(--mgis-surface-hover); }
+.mgis-pl-picker-row.is-disabled { cursor: default; opacity: .62; }
+.mgis-pl-picker-row.is-disabled:hover { background: none; }
+/* 已经在图上的：不藏起来，标「已添加」——不标的话用户只会觉得这层"不见了" */
+.mgis-pl-picker-row.is-added { cursor: default; }
+.mgis-pl-picker-row.is-added:hover { background: none; }
+.mgis-pl-picker-row.is-added .mgis-pl-picker-name { color: var(--mgis-text-mid); }
+/* 分组里的子项缩进：和树的 6 + depth×13 同一套步子，一眼能看出属于哪个目录 */
+.mgis-pl-picker-row.is-child { padding-left: 18px; }
+.mgis-pl-picker-glyph { flex: none; display: inline-flex; color: var(--mgis-text-weak); }
+.mgis-pl-picker-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mgis-pl-picker-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--mgis-text-strong);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+/* 分组头：caret + 文件夹 + 名字 + 数量，整行可点收起 */
+.mgis-pl-picker-group {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 0;
+  background: none;
+  color: var(--mgis-text-mid);
+  font: inherit;
+  font-size: var(--mgis-fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.mgis-pl-picker-group:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-pl-picker-group-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mgis-pl-picker-group .mgis-pl-picker-count { flex: none; }
+
+.mgis-pl-picker-foot {
+  flex: none;
+  padding: 8px 10px;
+  border-top: 1px solid var(--mgis-line-faint);
+  color: var(--mgis-text-faint);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.mgis-pl-picker-meta {
+  color: var(--mgis-text-weak);
+  font-size: 10px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mgis-pl-picker-divider {
+  margin-top: 4px;
+  padding: 10px 10px 5px;
+  border-top: 1px solid var(--mgis-line);
+  color: var(--mgis-text-faint);
+  font-size: 10px;
+  letter-spacing: .04em;
+}
+
+/* --------------------------------------------------------- 插件页里的地图 */
+
+.mgis-pl-toast.is-floating {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 44px;
+  z-index: 30;
+  border: 1px solid var(--mgis-warn-text-line, var(--mgis-warn-line));
+  border-radius: 6px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .35);
+}
+
+/* --------------------------------------------------- 插件页的图层控件（另一版皮肤）
+ *
+ * 这是"另一种样式的图层管理器"，不是把分享页那张 `.mgis-share-layers` 改掉：
+ * Viewer 只在传了 `layerActions`（= 插件页）时加 `is-control`，结构变成
+ * 抬头「图层管理」+ 可折叠的「业务图层」分组行（`＋` 挂在分组行右端）+ 行 + 脚注，
+ * 和 dsh-vrms 右栏那张图层控件同形。分享/嵌入页完全不受影响。
+ */
+.mgis-pl-map .mgis-layer-panel.is-control {
+  width: 160px;
+  border-radius: 8px;
+  border-color: var(--mgis-line-strong);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .42);
+}
+.mgis-pl-map .mgis-layer-panel.is-control .mgis-layer-head {
+  height: 32px;
+  padding: 0 4px 0 10px;
+  border-bottom: 0;                      /* 分割线交给分组行，抬头和列表连成一块 */
+}
+.mgis-pl-map .mgis-layer-panel.is-control .mgis-layer-head b {
+  color: var(--mgis-accent);
+  font-size: var(--mgis-fs);
+}
+/* 数量挪进口头提示里，抬头只留标题和收起 */
+.mgis-pl-map .mgis-layer-panel.is-control .mgis-layer-count { display: none; }
+
+/* 分组行：caret + 业务图层 …… ＋ */
+.mgis-pl-map .mgis-layer-sec {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 2px 0 4px;
+  border-top: 1px solid var(--mgis-line-soft);
+  border-bottom: 1px solid var(--mgis-line-soft);
+}
+.mgis-pl-map .mgis-layer-sec-toggle {
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 4px;
+  border-radius: 5px;
+  color: var(--mgis-text-strong);
+  font-size: var(--mgis-fs-sm);
+}
+.mgis-pl-map .mgis-layer-sec-toggle:hover { background: var(--mgis-surface-hover); }
+.mgis-pl-map .mgis-share-list.is-folded { display: none; }
+
+.mgis-pl-map .mgis-layer-row { min-height: 28px; padding: 2px 4px 2px 3px; gap: 4px; }
+/* 种类靠左边的图标已经在说了（栅/矢/表三种图形），行里再挂一个文字标
+   就把名字和行尾五个按钮挤在一起；工作台那版也没有这个标 */
+.mgis-pl-map .mgis-layer-kind { display: none; }
+.mgis-pl-map .mgis-layer-foot { padding: 6px 10px; }
+.mgis-pl-map .mgis-layer-empty { padding: 10px; line-height: 1.6; }
+.mgis-icon-btn.is-add-layer { color: var(--mgis-accent); }
+.mgis-icon-btn.is-add-layer:hover { background: var(--mgis-accent-soft); color: var(--mgis-accent); }
+/* ＋ 开着停靠卡时按下去：同一颗按钮既是开也是关 */
+.mgis-icon-btn.is-add-layer.is-on {
+  background: var(--mgis-accent-soft);
+  color: var(--mgis-accent);
+  box-shadow: inset 0 0 0 1px var(--mgis-accent-soft-line);
+}
+
+/* 常驻的开合按钮（托盘最上面那颗 32×32）：开着时按下去。
+   底色要**不透明**——accent-soft 是半透明的，压在影像上整颗按钮像消失了。 */
+.mgis-pl-map .mgis-share-layers-cube.is-on {
+  border-color: var(--mgis-accent);
+  color: var(--mgis-accent);
+  background: var(--mgis-surface-3);
+}
+
+/* 选中后的两排：第一排 ↑ ↓ ◎ ⋯，第二排不透明度。
+   不浮在行右边（会压住名字、还只在 hover 出现）；展开块换一档底色，
+   和上面的行分开，但不加侧边竖条——那是一根装饰，不是分区依据。 */
+.mgis-pl-map .mgis-layer-more {
+  padding: 2px 6px 6px;
+  background: var(--mgis-surface-2);
+}
+/* 四颗在整行里均匀排开（右对齐会挤在 160 的右半边，左边空一块） */
+.mgis-pl-map .mgis-layer-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 2px 2px 4px;
+}
+
+.mgis-pl-map .mgis-layer-btn,
+.mgis-pl-map .mgis-layer-remove {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--mgis-text-faint);
+  cursor: pointer;
+  transition: background .12s ease, color .12s ease;
+}
+.mgis-pl-map .mgis-layer-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-pl-map .mgis-layer-btn:disabled { opacity: .3; cursor: default; }
+.mgis-pl-map .mgis-layer-btn:disabled:hover { background: none; color: var(--mgis-text-faint); }
+.mgis-pl-map .mgis-layer-remove:hover { background: var(--mgis-danger-soft); color: var(--mgis-danger-on-dark, var(--mgis-danger)); }
+
+/* 不透明度那一排放进 160 宽的卡里：标签不再占 24px 缩进，滑杆自己撑满 */
+.mgis-pl-map .mgis-layer-op {
+  padding: 0;
+  gap: 4px;
+  font-size: 10px;
+}
+.mgis-pl-map .mgis-layer-op > span { white-space: nowrap; }
+.mgis-pl-map .mgis-layer-op em { width: 26px; font-size: 10px; }
+
+@keyframes mgis-pl-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes mgis-pl-pop { from { opacity: 0; transform: translateY(4px) scale(.98) } to { opacity: 1; transform: none } }

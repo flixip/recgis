@@ -1,34 +1,46 @@
 /** 属性面板：糊满整块侧栏的那一层。
  *
  * 三个页签不是三套东西，是同一个对象的三面：
- * - general：它是谁（路径/种类/大小/服务 id）；
+ * - general：它是谁 + 它长什么样（结构与统计直接用工作台的 `editor/info` 三个页：
+ *   栅格看统计表与取值分布，矢量看几何构成与字段，表看列摘要）；
  * - 属性表：它有哪些行（只有表和矢量有；栅格没有表，就不给这个页签）；
  * - 可视化：它画成什么样（渲染摘要 + 色标 + 图例开关）。
  *
+ * 这里**不另写一套读法**：通用属性面和工作台是同一份组件，插件页只是换了外壳。
  * 图例开关落在"可视化"里，是因为 `legend` 是**服务**的渲染配置——属性表是数据的表，
  * 它没有"显示不显示"这回事。
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../contract/api'
 import type {
-  LegendConfigDto, ServiceDto, SpecDto, TablePageDto, ViewDto,
+  CogStateDto, LegendConfigDto, RasterInfoDto, ServiceDto, SpecDto, TableStateDto,
+  VectorInfoDto, ViewDto,
 } from '../../contract/types'
+import { TABLE_LIMIT } from '../../domain/table'
+import { RenderEditor } from '../../editor/info/RenderEditor'
+import { LegendOnlyForm } from '../../editor/legend/LegendOnlyForm'
+import { AttributeTab } from '../../view/info/AttributeTab'
+import type { PageLike } from '../../view/info/AttributeTab'
+import { RasterGeneral } from '../../view/info/RasterGeneral'
+import { TableGeneral } from '../../view/info/TableGeneral'
+import { VectorGeneral } from '../../view/info/VectorGeneral'
 import { ChevronLeftIcon, GearIcon, TrashIcon } from '../../view/icons'
-import { Legend } from '../../view/legend/Legend'
-import { Btn, Empty, Field, bytes, mid } from './ui'
+import { Btn, Empty, Field, Section, mid } from './ui'
 import { KIND_LABEL, TAB_LABEL, tabsFor } from './target'
 import type { PropTab, Target } from './target'
-
-const PAGE = 20
 
 const DEFAULT_LEGEND: LegendConfigDto = {
   visible: true, title: '', position: 'bottom-left',
   direction: 'horizontal', columns: 2, numbers: true,
 }
 
-export function PropertyPanel({ target, services, onBack, onChanged, onUnmount, onDeleteService, onPublish }: {
+export function PropertyPanel({ target, services, initialTab, backLabel, onBack, onChanged, onUnmount, onDeleteService, onPublish }: {
   target: Target
   services: ServiceDto[]
+  /** 从图层行尾那个 ⋯ 进来时直接落在"可视化"上 */
+  initialTab?: PropTab
+  /** 从地图里点开时回到地图，不回到列表：按钮上带个字，写清楚退回哪儿去 */
+  backLabel?: string
   onBack: () => void
   onChanged: () => void
   onUnmount: (path: string) => void
@@ -40,7 +52,9 @@ export function PropertyPanel({ target, services, onBack, onChanged, onUnmount, 
     : null
   const kind = target.kind === 'file' ? target.resource.kind : target.kind === 'root' ? 'root' : service?.kind
   const tabs = tabsFor((kind ?? 'raster') as never)
-  const [tab, setTab] = useState<PropTab>('general')
+  /** 从图层行尾 ⋯ 进来时落在"可视化"；那一页不适用（比如表）就退回 general */
+  const first = initialTab && tabs.includes(initialTab) ? initialTab : 'general'
+  const [tab, setTab] = useState<PropTab>(first)
 
   const title = target.kind === 'root'
     ? target.path
@@ -51,8 +65,15 @@ export function PropertyPanel({ target, services, onBack, onChanged, onUnmount, 
   return (
     <div className="mgis-pl-page">
       <div className="mgis-pl-bar">
-        <button type="button" className="mgis-pl-back" onClick={onBack} title="返回">
+        <button
+          type="button"
+          className={`mgis-pl-back${backLabel ? ' is-named' : ''}`}
+          onClick={onBack}
+          title={backLabel ? `返回${backLabel}` : '返回'}
+          aria-label={backLabel ? `返回${backLabel}` : '返回'}
+        >
           <ChevronLeftIcon size={13} />
+          {backLabel && <span>{backLabel}</span>}
         </button>
         <b className="mgis-pl-bar-title" title={title}>{title}</b>
         {target.kind === 'service' && service && (
@@ -80,7 +101,14 @@ export function PropertyPanel({ target, services, onBack, onChanged, onUnmount, 
 
       <div className="mgis-pl-body">
         {tab === 'general' && (
-          <GeneralTab target={target} service={service} onChanged={onChanged} onPublish={onPublish} />
+          <GeneralTab
+            target={target}
+            service={service}
+            onChanged={onChanged}
+            onPublish={onPublish}
+            hasAttrs={tabs.includes('attrs')}
+            onOpenAttrs={() => setTab('attrs')}
+          />
         )}
         {tab === 'attrs' && <AttrsTab target={target} service={service} />}
         {tab === 'visual' && <VisualTab target={target} service={service} onChanged={onChanged} />}
@@ -91,11 +119,13 @@ export function PropertyPanel({ target, services, onBack, onChanged, onUnmount, 
 
 /* ------------------------------------------------------------------ general */
 
-function GeneralTab({ target, service, onChanged, onPublish }: {
+function GeneralTab({ target, service, onChanged, onPublish, hasAttrs, onOpenAttrs }: {
   target: Target
   service: ServiceDto | null
   onChanged: () => void
   onPublish: (path: string) => Promise<ServiceDto>
+  hasAttrs: boolean
+  onOpenAttrs: () => void
 }) {
   const [view, setView] = useState<ViewDto | null>(null)
   const [busy, setBusy] = useState(false)
@@ -112,6 +142,7 @@ function GeneralTab({ target, service, onChanged, onPublish }: {
     const counts = view?.counts
     return (
       <div className="mgis-pl-fields">
+        <Section title="标识" />
         <Field label="类型">文件夹连接（catalog 根）</Field>
         <Field label="路径">{mid(target.path, 46)}</Field>
         <Field label="资源">
@@ -143,18 +174,22 @@ function GeneralTab({ target, service, onChanged, onPublish }: {
     }
     return (
       <div className="mgis-pl-fields">
+        <Section title="标识" />
         <Field label="种类">{KIND_LABEL[resource.kind]}（{resource.kind}）</Field>
-        <Field label="大小">{bytes(resource.size)}</Field>
         <Field label="路径">{mid(resource.path, 46)}</Field>
         {resource.sidecars.length > 0 && (
           <Field label="附属">{resource.sidecars.length} 个（.ovr/.aux 之类）</Field>
         )}
-        {note && <p className="mgis-pl-note">{note}</p>}
+
+        <Facts path={resource.path} kind={resource.kind} inspect />
+
         <div className="mgis-pl-actions">
           <Btn tone="primary" onClick={publish} disabled={busy}>
             {busy ? '发布中…' : '发布成服务'}
           </Btn>
+          {hasAttrs && <Btn tone="ghost" onClick={onOpenAttrs}>看属性表 →</Btn>}
         </div>
+        {note && <p className="mgis-pl-note">{note}</p>}
         <p className="mgis-pl-hint">
           发布 = 真源 + 一份渲染参数。渲染用服务端推荐档；要改成 RGB/分级那张图，回工作台。
         </p>
@@ -165,6 +200,7 @@ function GeneralTab({ target, service, onChanged, onPublish }: {
   if (!service) return <Empty>这个服务已经不在了（可能被删了）。</Empty>
   return (
     <div className="mgis-pl-fields">
+      <Section title="标识" />
       <Field label="种类">{KIND_LABEL[service.kind as never] ?? service.kind}</Field>
       <Field label="服务 id">{service.id}</Field>
       <Field label="来源">{service.source === 'local' ? '本地真源' : '外部模板'}</Field>
@@ -172,28 +208,133 @@ function GeneralTab({ target, service, onChanged, onPublish }: {
       <Field label="版本">rev {service.rev}</Field>
       <Field label="渲染档">{service.mode ?? '未设置（用推荐档）'}</Field>
       {service.stale && <p className="mgis-pl-note is-warn">真源不在磁盘上了：这张图里这一层会失效。</p>}
+
+      {service.path
+        ? (
+          <Facts
+            path={service.path}
+            kind={service.kind}
+            inspect={false}
+            expression={(service.render?.expression as string | undefined) ?? null}
+          />
+        )
+        : (
+          <p className="mgis-pl-hint">外部模板没有真源：没有可读的结构、统计与属性表。</p>
+        )}
+
+      {hasAttrs && (
+        <div className="mgis-pl-actions">
+          <Btn tone="ghost" onClick={onOpenAttrs}>看属性表 →</Btn>
+        </div>
+      )}
     </div>
   )
 }
 
+/* ------------------------------------------------------------- 数据属性 */
+
+/** 结构与统计：直接用工作台属性面板那三个组件。
+ *
+ * 插件页以前自己拼了一版"结构摘要"（尺寸/波段/范围几行），和工作台差得太多：
+ * 少了统计表的全部列、少了取值分布、少了几何构成与字段清单。这些组件本来就是
+ * 纯展示、只吃 DTO，插件页 import 进来就是同一份东西，不再维护第二套读法。
+ *
+ * `inspect` 只在"真源"（文件）上有意义：它查的是 COG 概览齐不齐。服务不带这个
+ * 查询——服务能发布就意味着真源已经过了那道门槛（工作台的 ServiceDialog 也是
+ * 传 null）。
+ */
+function Facts({ path, kind, inspect, expression }: {
+  path: string
+  kind: string | undefined
+  inspect: boolean
+  expression?: string | null
+}) {
+  const [raster, setRaster] = useState<RasterInfoDto | null>(null)
+  const [cog, setCog] = useState<CogStateDto | null>(null)
+  const [vector, setVector] = useState<VectorInfoDto | null>(null)
+  const [table, setTable] = useState<TableStateDto | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let alive = true
+    setLoading(true)
+    setError(null)
+    setRaster(null)
+    setCog(null)
+    setVector(null)
+    setTable(null)
+    const run = async () => {
+      try {
+        if (kind === 'vector') {
+          const info = await api.vectorInfo(path)
+          if (alive) setVector(info)
+        } else if (kind === 'table') {
+          const info = await api.tableState(path)
+          if (alive) setTable(info)
+        } else {
+          const [info, state] = await Promise.all([
+            api.rasterInfo(path, expression ?? null),
+            inspect ? api.inspect(path).catch(() => null) : Promise.resolve(null),
+          ])
+          if (alive) { setRaster(info); setCog(state) }
+        }
+      } catch (err) {
+        if (alive) setError((err as Error).message)
+      } finally {
+        if (alive) setLoading(false)
+      }
+    }
+    void run()
+    return () => { alive = false }
+  }, [path, kind, inspect, expression])
+
+  if (error) return <p className="mgis-pl-hint is-error">结构读取失败：{error}</p>
+  if (loading) return <p className="mgis-pl-hint">读取属性…</p>
+  if (vector) return <VectorGeneral vector={vector} />
+  if (table) return <TableGeneral table={table} />
+  if (raster) return <RasterGeneral raster={raster} state={cog} />
+  return null
+}
+
 /* ---------------------------------------------------------------- 属性表 */
 
+/** 属性表一页：分页与列描述都交给工作台的 AttributeTab，插件只负责取数。
+ *  矢量的 layer 先问一次 vectorInfo——多图层文件不指名就分不清读哪一层。 */
 function AttrsTab({ target, service }: { target: Target; service: ServiceDto | null }) {
   const kind = target.kind === 'file' ? target.resource.kind : service?.kind
   const path = target.kind === 'file' ? target.resource.path : service?.path ?? null
   const [offset, setOffset] = useState(0)
-  const [page, setPage] = useState<TablePageDto | null>(null)
+  const [page, setPage] = useState<PageLike | null>(null)
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const layer = useRef<string | null | undefined>(undefined)
 
   useEffect(() => {
     if (!path || (kind !== 'table' && kind !== 'vector')) return
     let alive = true
+    setBusy(true)
     setError(null)
-    const task = kind === 'table'
-      ? api.tablePage(path, null, offset, PAGE)
-      : api.vectorTable(path, null, offset, PAGE)
-    task.then((next) => { if (alive) setPage(next as TablePageDto) })
-      .catch((err: Error) => { if (alive) { setPage(null); setError(err.message) } })
+    const run = async () => {
+      try {
+        if (kind === 'table') {
+          const next = await api.tablePage(path, null, offset, TABLE_LIMIT)
+          if (alive) setPage(next)
+        } else {
+          if (layer.current === undefined) {
+            const info = await api.vectorInfo(path)
+            layer.current = info.layer
+          }
+          const next = await api.vectorTable(path, layer.current ?? null, offset, TABLE_LIMIT)
+          if (alive) setPage(next)
+        }
+      } catch (err) {
+        if (alive) { setPage(null); setError((err as Error).message) }
+      } finally {
+        if (alive) setBusy(false)
+      }
+    }
+    void run()
     return () => { alive = false }
   }, [path, kind, offset])
 
@@ -201,152 +342,145 @@ function AttrsTab({ target, service }: { target: Target; service: ServiceDto | n
     return <Empty>栅格没有属性表——能看的只有结构、范围和统计，去"可视化"里看。</Empty>
   }
   if (error) return <Empty>{error}</Empty>
-  if (!page) return <Empty>读取中…</Empty>
-
-  // 表和矢量的列描述是两个形状（ColumnSpecDto / FieldSpecDto），这里只要名字与类型
-  const columns = page.columns as unknown as Array<{ name: string; dtype?: string; kind?: string }>
-  const total = page.total ?? 0
   return (
     <div className="mgis-pl-attrs">
-      <div className="mgis-pl-attrs-head">
-        <span>{total} 行 · {columns.length} 列</span>
-        <span className="mgis-pl-pager">
-          <Btn tone="ghost" onClick={() => setOffset(Math.max(0, offset - PAGE))} disabled={offset === 0}>上一页</Btn>
-          <Btn tone="ghost" onClick={() => setOffset(offset + PAGE)} disabled={offset + PAGE >= total}>下一页</Btn>
-        </span>
-      </div>
-      <div className="mgis-pl-table-wrap">
-        <table className="mgis-pl-table">
-          <thead>
-            <tr>{columns.map((column) => <th key={column.name} title={column.dtype ?? column.kind}>{column.name}</th>)}</tr>
-          </thead>
-          <tbody>
-            {page.rows.map((row, index) => (
-              <tr key={`${offset}-${index}`}>
-                {row.map((cell, cellIndex) => (
-                  <td key={cellIndex}>{cell === null ? <i>null</i> : String(cell)}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <AttributeTab table={page} busy={busy} onPage={setOffset} />
     </div>
   )
 }
 
 /* ---------------------------------------------------------------- 可视化 */
 
+/** 可视化页：直接挂工作台那套渲染表单（`editor/info/RenderEditor`）。
+ *
+ * 插件里唯一"改画法"的地方：形态（RGB / 连续 / 唯一值 / 分级）、波段、拉伸、色带、
+ * 分级断点、图例，一次「应用」= 一次 PATCH；服务 rev 涨了，图就按新参数重画。
+ * 矢量的画法在图层上（描边/填充），服务这边只有图例（`LegendOnlyForm`）。
+ * 文件（还没发布）没有渲染档可存：只报服务端推荐档，发布按钮在 general 页。
+ */
 function VisualTab({ target, service, onChanged }: {
   target: Target
   service: ServiceDto | null
   onChanged: () => void
 }) {
   const [spec, setSpec] = useState<SpecDto | null>(null)
+  const [raster, setRaster] = useState<RasterInfoDto | null>(null)
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [legend, setLegend] = useState<LegendConfigDto | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
 
   const path = target.kind === 'file' ? target.resource.path : service?.path ?? null
   const kind = target.kind === 'file' ? target.resource.kind : service?.kind
+  /** 只有"指向真源的、没失效的服务"能改：文件没有渲染档，外部模板没有真源 */
+  const editable = target.kind === 'service' && service !== null && !service.stale && Boolean(service.path)
 
   useEffect(() => {
-    setSpec(null)
-    setError(null)
+    if (!path || (kind !== 'raster' && kind !== 'mosaic')) return
     let alive = true
-    const task = target.kind === 'service' && service && service.kind !== 'table' && service.kind !== 'vector'
+    setSpec(null)
+    setRaster(null)
+    setError(null)
+    const task = target.kind === 'service' && service
       ? api.serviceSpec(service.id)
-      : path && (kind === 'raster' || kind === 'mosaic')
-        ? api.spec(path)
-        : null
-    if (!task) return
-    task.then((next) => { if (alive) setSpec(next as SpecDto) })
+      : api.spec(path)
+    Promise.all([task, api.rasterInfo(path).catch(() => null)])
+      .then(([next, info]) => {
+        if (!alive) return
+        setSpec(next as SpecDto)
+        setRaster(info)
+      })
       .catch((err: Error) => { if (alive) setError(err.message) })
     return () => { alive = false }
   }, [target, service, path, kind])
 
-  useEffect(() => {
-    setLegend(service?.legend ?? null)
-  }, [service])
-
-  if (kind === 'vector') {
-    return (
-      <div className="mgis-pl-fields">
-        <Field label="画法">矢量不上渲染档：按要素直接画，颜色跟图层面板走</Field>
-        <Field label="要素">{service ? '要素从服务取' : '要素从真源取'}</Field>
-        <p className="mgis-pl-hint">矢量没有色标，所以没有图例开关。</p>
-      </div>
-    )
-  }
-  if (kind === 'table') {
-    return <Empty>表不上地图：它的画法是"图表"，编排在地图里（下一版做）。</Empty>
-  }
-  if (error) return <Empty>{error}</Empty>
-  if (!spec) return <Empty>计算渲染档…</Empty>
-
-  const config = spec.config as Record<string, unknown>
-  const mode = String(config.mode ?? '—')
-  const expression = typeof config.expression === 'string' ? config.expression : null
-  const bidx = Array.isArray(config.bidx) ? (config.bidx as unknown[]).join(',') : null
-  const rescale = typeof config.rescale === 'string' ? config.rescale : '—'
-  const ramp = typeof config.colormap === 'string' ? config.colormap : null
-  const colors = config.colors
-    ? Array.isArray(config.colors)
-      ? `${(config.colors as unknown[]).length} 档`
-      : `${Object.keys(config.colors as object).length} 个值`
-    : null
-
-  async function toggleLegend(next: boolean) {
+  /** 唯一的写入口：渲染与图例一起发（矢量的 render 不传），rev 只跟渲染走 */
+  async function save(config: Record<string, unknown> | null, legend: LegendConfigDto) {
     if (!service) return
-    setBusy(true)
+    setSaving(true)
+    setError(null)
+    setNotice(null)
     try {
-      const saved = await api.updateService(service.id, { legend: { ...(legend ?? DEFAULT_LEGEND), visible: next } })
-      setLegend(saved.legend)
+      const updated = await api.updateService(
+        service.id,
+        kind === 'vector' ? { legend } : { render: config, legend },
+      )
+      if (kind !== 'vector') setSpec(await api.serviceSpec(updated.id))
+      setNotice(updated.rev !== service.rev
+        ? `渲染已更新（rev ${updated.rev}），图上按新参数重画`
+        : '已保存，图上不用重画')
       onChanged()
     } catch (err) {
       setError((err as Error).message)
     } finally {
-      setBusy(false)
+      setSaving(false)
     }
+  }
+
+  if (kind === 'table') {
+    return <Empty>表不上地图：它的画法是"图表"，编排在地图里（下一版做）。</Empty>
+  }
+
+  if (kind === 'vector') {
+    if (!editable || !service) {
+      return (
+        <div className="mgis-pl-fields">
+          <p className="mgis-pl-hint">矢量不上渲染档：按要素直接画，颜色跟图层面板走。发布成服务后才能改图例。</p>
+        </div>
+      )
+    }
+    return (
+      <div className="mgis-pl-fields">
+        {notice && <p className="mgis-pl-note is-ok">{notice}</p>}
+        <LegendOnlyForm
+          key={JSON.stringify(service.legend)}
+          legend={service.legend ?? DEFAULT_LEGEND}
+          serviceName={service.name}
+          saving={saving}
+          error={error}
+          onSave={(legend) => { void save(null, legend) }}
+        />
+        <p className="mgis-pl-hint">矢量的描边/填充是图层的事；服务这边只管图例怎么摆。</p>
+      </div>
+    )
+  }
+
+  if (error && !spec) return <Empty>{error}</Empty>
+  if (!spec) return <Empty>计算渲染档…</Empty>
+
+  if (!editable || !service) {
+    const config = spec.config as Record<string, unknown>
+    return (
+      <div className="mgis-pl-fields">
+        <Field label="形态">{String(config.mode ?? '—')}</Field>
+        <Field label="波段">
+          {Array.isArray(config.bidx) ? (config.bidx as unknown[]).join(',') : String(config.bidx ?? '—')}
+        </Field>
+        <Field label="拉伸">{typeof config.rescale === 'string' ? config.rescale : '—'}</Field>
+        {typeof config.colormap === 'string' && <Field label="色带">{config.colormap}</Field>}
+        <p className="mgis-pl-hint">
+          <GearIcon size={11} /> 这是服务端推荐档。发布成服务后才能改波段 / 分级 / 色带。
+        </p>
+      </div>
+    )
   }
 
   return (
     <div className="mgis-pl-fields">
-      <Field label="形态">{mode}</Field>
-      <Field label="波段">{expression ? <code className="mgis-pl-code">{expression}</code> : bidx ?? '—'}</Field>
-      <Field label="拉伸">{rescale}</Field>
-      {ramp && <Field label="色带">{ramp}</Field>}
-      {colors && <Field label="配色">{colors}</Field>}
-      <Field label="图例">
-        {service
-          ? (
-            <label className="mgis-pl-switch">
-              <input
-                type="checkbox"
-                checked={Boolean((legend ?? service.legend)?.visible)}
-                disabled={busy}
-                onChange={(event) => toggleLegend(event.target.checked)}
-              />
-              <span>{(legend ?? service.legend)?.visible ? '显示' : '不显示'}</span>
-            </label>
-          )
-          : <span className="mgis-pl-hint is-inline">服务才有图例配置（先发布）</span>}
-      </Field>
-      {spec.legend && (
-        <div className="mgis-pl-legend">
-          <Legend legend={spec.legend} config={legend ?? DEFAULT_LEGEND} />
-        </div>
-      )}
-      {service && (
-        <p className="mgis-pl-hint">
-          这里只开关图例，不改画法。要改波段/拉伸/色带，回工作台的属性面板。
-        </p>
-      )}
-      {!service && (
-        <div className="mgis-pl-actions">
-          <span className="mgis-pl-hint is-inline"><GearIcon size={11} /> 发布成服务后才有图例开关</span>
-        </div>
-      )}
+      {notice && <p className="mgis-pl-note is-ok">{notice}</p>}
+      <RenderEditor
+        key={`${service.rev}-${JSON.stringify(spec.config)}-${JSON.stringify(service.legend)}`}
+        config={spec.config}
+        legend={service.legend ?? DEFAULT_LEGEND}
+        meta={spec.meta}
+        stats={raster?.stats ?? null}
+        classes={raster?.classes ?? []}
+        path={service.path}
+        savedLegend={spec.legend}
+        serviceName={service.name}
+        saving={saving}
+        error={error}
+        onSave={(config, legend) => { void save(config, legend) }}
+      />
     </div>
   )
 }

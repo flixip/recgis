@@ -14,9 +14,9 @@ import react from '@vitejs/plugin-react'
  * - `embed`：一屏只读地图（最小壳，给"嵌到别人页面里看一张图"）；
  * - `plugin`：削弱版工作台（catalog / 地图 / 属性面板），dsh 右栏用这个。
  *
- * 插件页必须 `base: './'`：宿主把页面挂在 `api/xxx/asset?name=` 这类前缀下，
- * 绝对路径 `/assets/...` 会 404——这也是 dsh-vrms 那边非得改写 html 的原因，
- * 相对路径省掉这一步。
+ * 插件页必须 `base: './'`：宿主把页面挂在 `/api/minigis/plugin`，产物按原路径挂在
+ * `/api/minigis/assets/...`；绝对路径 `/assets/...` 会 404。入口 chunk 之间也靠这个
+ * 相对基址找兄弟文件（`import "./Viewer-x.js"`），宿主不必改写 HTML 或 JS。
  */
 export default defineConfig(({ mode }) => {
   const dsh = mode === 'dsh'

@@ -19,9 +19,12 @@ import { ZoomPad } from './ZoomPad'
 import { ChartCard } from './chart/ChartCard'
 import { SIDE_MIN_ASPECT } from './Showcase'
 import { Legend } from './legend/Legend'
-import { EyeIcon, EyeOffIcon, RasterIcon, StackIcon, TableIcon, VectorIcon, XIcon } from './icons'
+import {
+  ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, LocateIcon, MoreIcon,
+  RasterIcon, StackIcon, TableIcon, VectorIcon, XIcon,
+} from './icons'
 import type {
-  ChartSlotDto, FeatureCollection, ShareChartDto, ShareLayerDto, ShareViewDto,
+  ChartSlotDto, FeatureCollection, MapViewDto, ShareChartDto, ShareLayerDto, ShareViewDto,
 } from '../contract/types'
 
 /** 一行 = 投影里的一层 + 观看者本地改的两个开关 */
@@ -48,21 +51,52 @@ interface Props {
    *  - `none`：不排（`?charts=0`）。
    */
   charts?: ChartsMode
+  /** 壳在图层管理器头里加的动作（插件页放"＋ 添加图层"）；只读页不传 */
+  layerActions?: ReactNode
+  /** 图层管理器用**控件**那一版皮肤（抬头「图层管理」+ 可折叠的「业务图层」分组）：
+   *  插件页要，分享页不要。和 `layerActions` 分开，是因为插件页的浏览态没有 ＋、
+   *  但面板还是同一种形态——不能在"按一下编辑"的时候整块换个样子。
+   *  不传时按 `layerActions` 推论（老用法）。 */
+  control?: boolean
+  /** 图层管理器旁边的停靠卡（插件页那个「从数据服务添加」）；不传就不存在 */
+  layerDock?: ReactNode
+  /** 图层管理器的行尾动作：移出 / 调整叠放顺序（插件页给，只读页不给） */
+  onLayerRemove?: (service: string) => void
+  /** delta=+1 上移一层（往叠放顺序的上方），-1 下移 */
+  onLayerMove?: (service: string, delta: 1 | -1) => void
+  /** 行尾那个 ⋯：跳到"服务详情与渲染参数"（工作台 LayerPanel 是同一个入口） */
+  onLayerMore?: (service: string) => void
+  /** 编辑态的壳：显隐 / 透明度除了在本层生效，也报给外面（草稿要把它存进文档）。
+   *  分享页不传——观看者的开关是本地偏好，不该写回作者的文档。 */
+  onLayerState?: (service: string, patch: { visible?: boolean; opacity?: number }) => void
+  /** 取景变了（拖完/缩完）：相机也是文档的一部分，编辑态要记进草稿 */
+  onCamera?: (view: MapViewDto) => void
 }
 
 type ChartsMode = 'columns' | 'dock' | 'none'
 
-export function Viewer({ view, header, collapsedLayers = false, charts = 'columns' }: Props) {
+export function Viewer({
+  view, header, collapsedLayers = false, charts = 'columns', layerActions, control, layerDock,
+  onLayerRemove, onLayerMove, onLayerMore, onLayerState, onCamera,
+}: Props) {
   const [rows, setRows] = useState<Row[]>([])
   /** 展开着透明度的那一层：点开/再点收起，和工作台同一个语义（只是这里不涉及属性） */
   const [selected, setSelected] = useState<string | null>(null)
   /** 图层这块本身也能收：图看整屏时，一列图层行是纯占地方 */
   const [panelOpen, setPanelOpen] = useState(!collapsedLayers)
+  /** 控件那一版（插件页）里的「业务图层」分组：和 VRMS 一样能收起来 */
+  const [groupOpen, setGroupOpen] = useState(true)
   const [features, setFeatures] = useState<Record<string, FeatureCollection>>({})
   /** 小图 dock 开着没有（只有 `charts='dock'` 用） */
   const [chartOpen, setChartOpen] = useState(false)
   /** 缩放按钮要摸到地图实例（Leaflet 自带控件关掉了，和工作台同一条路） */
   const zoomApi = useRef<{ in: () => void; out: () => void } | null>(null)
+  /** 相机回调每渲染都是新的，存 ref 里：挂到 Leaflet 上的监听只挂一次 */
+  const cameraRef = useRef(onCamera)
+  cameraRef.current = onCamera
+  /** 缩放到某一层：交给 MapCanvas 的 fit（矢量按要素、栅格按 api.bounds，
+   *  和工作台 LayerPanel 的 ◎ 是同一套实现），key 只是让同一层能再点一次 */
+  const [fit, setFit] = useState<{ id: string; key: number } | null>(null)
   /** 窄栏（插件右栏 / 手机）：两列 210 摆不下，改成单列 + 角落件不往中间让。
    *  这一条不是"缩小版"，是同一份投影换一种取景：宽的一屏看六张，窄的一列往下滚。 */
   const [narrow, setNarrow] = useState(() => window.innerWidth <= 720)
@@ -73,7 +107,9 @@ export function Viewer({ view, header, collapsedLayers = false, charts = 'column
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
-  /** 投影换了就重置本地开关：分享页只会换 token，插件页会跟着宿主切图 */
+  /** 投影换了就重置本地开关：分享页只会换 token，插件页会跟着宿主切图。
+   *  展开着的那一层只要还在就不收起——不然按一下 ↑ 换叠放顺序，行自己就缩回去了
+   *  （插件页每改一次草稿都会换一份投影）。 */
   useEffect(() => {
     setRows(view.layers.map((dto, index) => ({
       dto,
@@ -81,7 +117,9 @@ export function Viewer({ view, header, collapsedLayers = false, charts = 'column
       opacity: dto.opacity,
       color: LAYER_COLORS[index % LAYER_COLORS.length],
     })))
-    setSelected(null)
+    setSelected((current) => (current && view.layers.some((layer) => layer.service === current)
+      ? current
+      : null))
     setFeatures({})
   }, [view])
 
@@ -121,11 +159,20 @@ export function Viewer({ view, header, collapsedLayers = false, charts = 'column
     service: { name: row.dto.name, source: row.dto.source },
   })), [rows, features])
 
-  const flip = (service: string) => setRows((current) =>
-    current.map((row) => (row.dto.service === service ? { ...row, visible: !row.visible } : row)))
+  const flip = (service: string) => {
+    const row = rows.find((item) => item.dto.service === service)
+    if (!row) return
+    const visible = !row.visible
+    setRows((current) => current.map(
+      (item) => (item.dto.service === service ? { ...item, visible } : item)))
+    onLayerState?.(service, { visible })
+  }
 
-  const dim = (service: string, opacity: number) => setRows((current) =>
-    current.map((row) => (row.dto.service === service ? { ...row, opacity } : row)))
+  const dim = (service: string, opacity: number) => {
+    setRows((current) => current.map(
+      (item) => (item.dto.service === service ? { ...item, opacity } : item)))
+    onLayerState?.(service, { opacity })
+  }
 
   /** 显示顺序上 → 下（叠放顺序是 0 在最下，和图层管理器同一套口径） */
   const topFirst = [...rows].reverse()
@@ -150,22 +197,47 @@ export function Viewer({ view, header, collapsedLayers = false, charts = 'column
     return view.charts.find((chart) => chart.slot === 'dock') ?? view.charts[0]
   }, [view])
 
-  /** 图层这块：皮肤直接吃工作台那份 .mgis-layer-panel，这里只多两句位置说明 */
-  const layerBlock = panelOpen ? (
-    <section className={`mgis-layer-panel mgis-share-layers${layerInAside ? ' is-in-column' : ''}`}
+  /** 图层这块：皮肤直接吃工作台那份 .mgis-layer-panel，这里只多两句位置说明。
+ *
+ * 插件页（`control`）走"地图控件"那一版：抬头 + 一个可折叠的「业务图层」分组行，
+ * `＋` 挂在分组行右边——和 dsh-vrms 右栏那张图层控件同形；
+ * 分享页没有 `＋` 这种动作，分组行就不出现。 */
+  const isControl = control ?? Boolean(layerActions)
+  /** 选中一层后那排动作：只读页一个都没有（那边只有显隐与透明度） */
+  const hasTools = Boolean(onLayerRemove || onLayerMove || onLayerMore)
+  const layerPanel = (
+    <section className={`mgis-layer-panel mgis-share-layers${layerInAside ? ' is-in-column' : ''}`
+             + `${isControl ? ' is-control' : ''}`}
              aria-label="图层">
       <header className="mgis-layer-head">
-        <b>图层</b>
+        <b>{isControl ? '图层管理' : '图层'}</b>
         <span className="mgis-layer-count">{rows.length}</span>
         <span className="mgis-spacer" />
-        <button className="mgis-icon-btn" title="收起图层" aria-label="收起图层"
-                onClick={() => setPanelOpen(false)}>
-          <XIcon size={12} />
-        </button>
+        {/* 控件那一版没有这个 ×：收起/展开由托盘上那颗常驻按钮管，
+            面板里再放一个× 就是同一件事两个入口 */}
+        {!isControl && (
+          <button className="mgis-icon-btn" title="收起图层" aria-label="收起图层"
+                  onClick={() => setPanelOpen(false)}>
+            <XIcon size={12} />
+          </button>
+        )}
       </header>
-      <div className="mgis-share-list">
+      {isControl && (
+        <div className="mgis-layer-sec">
+          <button className="mgis-layer-sec-toggle" aria-expanded={groupOpen}
+                  onClick={() => setGroupOpen((value) => !value)}>
+            <span className={`mgis-caret${groupOpen ? ' is-open' : ''}`}>
+              <ChevronRightIcon size={10} />
+            </span>
+            <span>业务图层</span>
+          </button>
+          <span className="mgis-spacer" />
+          {layerActions}
+        </div>
+      )}
+      <div className={`mgis-share-list${groupOpen || !isControl ? '' : ' is-folded'}`}>
         {topFirst.length === 0 && <div className="mgis-layer-empty">这张图还没有图层</div>}
-        {topFirst.map((row) => {
+        {topFirst.map((row, index) => {
           const open = selected === row.dto.service
           return (
             <div className={`mgis-layer-item${open ? ' is-active' : ''}`} key={row.dto.service}>
@@ -188,26 +260,102 @@ export function Viewer({ view, header, collapsedLayers = false, charts = 'column
                 <span className={`mgis-layer-kind mgis-kind--${row.dto.kind}`}>
                   {KIND_LABEL[row.dto.kind]}
                 </span>
+                {/* 移出留在行上（原来就在这儿）：它是"这一层不要了"的一步，
+                    不该藏到展开里再点一次 */}
+                {onLayerRemove && (
+                  <button className="mgis-layer-remove" title="移出这张地图" aria-label="移出这张地图"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            onLayerRemove(row.dto.service)
+                          }}>
+                    <XIcon size={11} />
+                  </button>
+                )}
               </div>
               {open && (
-                <div className="mgis-layer-op">
-                  <span>不透明度</span>
-                  <input type="range" min={0} max={100} value={Math.round(row.opacity * 100)}
-                         onChange={(event) => dim(row.dto.service, Number(event.target.value) / 100)} />
-                  <em>{Math.round(row.opacity * 100)}%</em>
+                <div className="mgis-layer-more">
+                  {hasTools && (
+                    <div className="mgis-layer-tools">
+                      {onLayerMove && (
+                        <>
+                          <button className="mgis-layer-btn" title="上移一层" aria-label="上移一层"
+                                  disabled={index === 0}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    onLayerMove(row.dto.service, 1)
+                                  }}>
+                            <ArrowUpIcon size={11} />
+                          </button>
+                          <button className="mgis-layer-btn" title="下移一层" aria-label="下移一层"
+                                  disabled={index === topFirst.length - 1}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    onLayerMove(row.dto.service, -1)
+                                  }}>
+                            <ArrowDownIcon size={11} />
+                          </button>
+                        </>
+                      )}
+                      {/* 定位交给 MapCanvas：矢量按已载入的要素、栅格按 api.bounds，
+                          没有范围时那边静默跳过，不在这儿自己判一遍 */}
+                      <button className="mgis-layer-btn" title="缩放到这一层" aria-label="缩放到这一层"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                setFit({ id: row.dto.service, key: Date.now() })
+                              }}>
+                        <LocateIcon size={11} />
+                      </button>
+                      {onLayerMore && (
+                        <button className="mgis-layer-btn" title="服务详情与渲染参数"
+                                aria-label="服务详情与渲染参数"
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  onLayerMore(row.dto.service)
+                                }}>
+                          <MoreIcon size={11} />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className="mgis-layer-op">
+                    <span>不透明度</span>
+                    <input type="range" min={0} max={100} value={Math.round(row.opacity * 100)}
+                           onChange={(event) => dim(row.dto.service, Number(event.target.value) / 100)} />
+                    <em>{Math.round(row.opacity * 100)}%</em>
+                  </div>
                 </div>
               )}
             </div>
           )
         })}
       </div>
-      <footer className="mgis-layer-foot">
-        <div className="mgis-layer-hint">
-          点一层调透明度 · 底图 {base ? base.name : '无'}
-        </div>
-      </footer>
+      {/* 控件那一版没有脚注：动作都在选中后的那两排里，底下再来一行字就是废话 */}
+      {!isControl && (
+        <footer className="mgis-layer-foot">
+          <div className="mgis-layer-hint">
+            点一层调透明度 · 底图 {base ? base.name : '无'}
+          </div>
+        </footer>
+      )}
     </section>
-  ) : (
+  )
+
+  /** 图层这块：控件那一版是"常驻按钮 + 面板"（按钮管开合，和 vgfs 地图一样），
+      分享页还是"面板 / 收起后一个方块"——那块没有开合按钮的意义，面板本身就能收。 */
+  const layerBlock = isControl ? (
+    <>
+      <button
+        className={`mgis-cube mgis-share-layers-cube${panelOpen ? ' is-on' : ''}`}
+        title={panelOpen ? '收起图层' : '图层管理'}
+        aria-label={panelOpen ? '收起图层' : '图层管理'}
+        aria-expanded={panelOpen}
+        onClick={() => setPanelOpen((value) => !value)}
+      >
+        <StackIcon size={16} />
+      </button>
+      {panelOpen && layerPanel}
+    </>
+  ) : panelOpen ? layerPanel : (
     <button className="mgis-cube mgis-share-layers-cube" title="展开图层" aria-label="展开图层"
             onClick={() => setPanelOpen(true)}>
       <StackIcon size={16} />
@@ -233,12 +381,20 @@ export function Viewer({ view, header, collapsedLayers = false, charts = 'column
       <div className="mgis-share-stage">
         <MapCanvas
           layers={canvasLayers}
+          fit={fit}
           base={base}
           view={{ center: view.map.view.center, zoom: view.map.view.zoom }}
           onMap={(map) => {
             zoomApi.current = map
               ? { in: () => map.zoomIn(), out: () => map.zoomOut() }
               : null
+            // 取景变了就报给壳：编辑态要把相机记进草稿，退出再进来还回到原处
+            map?.on('moveend', () => {
+              const center = map.getCenter()
+              cameraRef.current?.({
+                center: [center.lat, center.lng], zoom: map.getZoom(),
+              })
+            })
           }}
         />
 
@@ -304,7 +460,13 @@ export function Viewer({ view, header, collapsedLayers = false, charts = 'column
             这块就不在这儿，跟着右列顺排——现在还多这一段判断，是因为它本来就是两种形态。
             窄栏有图时它已经进列了（见上），只有"没有图"或宽屏浮着两种在这里 */}
         {!layerInAside && (
-          <div className="mgis-share-tray is-right-top">{layerBlock}</div>
+          <div className="mgis-share-tray is-right-top">
+            {layerBlock}
+            {/* 停靠卡：绝对定位在面板左边，不占托盘的地、也不进 flex 流。
+                放在托盘里而不是页面根上，是为了"面板在哪个角它就跟到哪个角"；
+                托盘的 max-width 也顺带兜住了窄屏。面板收起时它跟着收起。 */}
+            {(!layerActions || panelOpen) && layerDock}
+          </div>
         )}
 
         {/* 小图插件：一个方块按钮，点开右下角一个 dock，里面**只有一张**。

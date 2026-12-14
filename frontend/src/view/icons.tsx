@@ -51,12 +51,32 @@ export const VectorIcon = ({ size = 14, className }: IconProps) => (
   </svg>
 )
 
-/** 服务：一摞图层 */
+/** 服务：一摞"数据"（圆柱）——"能被当瓦片/要素取的那一端"。
+ *  别再用一摞图层：叠层的图形是图层管理器的身份；也别用"三横线"那种，
+ *  13px 下和属性图标撞脸，一行里两样东西长得一样。 */
 export const ServiceIcon = ({ size = 14, className }: IconProps) => (
   <svg {...base(size)} className={className}>
-    <path d="M12 3.6 3.8 7.7 12 11.8l8.2-4.1z" />
-    <path d="M3.8 12.2 12 16.3l8.2-4.1" />
-    <path d="M3.8 16.6 12 20.7l8.2-4.1" />
+    <ellipse cx="12" cy="6.2" rx="7.2" ry="2.8" />
+    <path d="M4.8 6.2v11.6c0 1.5 3.2 2.8 7.2 2.8s7.2-1.3 7.2-2.8V6.2" />
+    <path d="M4.8 12c0 1.5 3.2 2.8 7.2 2.8s7.2-1.3 7.2-2.8" />
+  </svg>
+)
+
+/** 地图：一张折起来的地图——"这张图档"，不是"一份表格" */
+export const MapIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="m3.4 6.4 5.2-2.2 6.8 2.2 5.2-2.2v13l-5.2 2.2-6.8-2.2-5.2 2.2z" />
+    <path d="M8.6 4.2v13M15.4 6.4v13" />
+  </svg>
+)
+
+/** 属性：一条一条的字段（前面带点）——"打开属性面板"。
+ *  不能用侧栏那种方框+竖线：那颗图形在窄栏里跟"侧栏布局"撞脸，
+ *  点一下像是要切布局，而不是看属性。 */
+export const AttributesIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M9.2 6.8h10.2M9.2 12h10.2M9.2 17.2h10.2" />
+    <path d="M4.6 6.8h.01M4.6 12h.01M4.6 17.2h.01" strokeWidth="2.4" />
   </svg>
 )
 

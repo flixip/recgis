@@ -24,6 +24,19 @@ const READONLY_ENTRIES = [
   'entries/plugin/main.tsx',
 ]
 
+/** 插件页是"削弱版工作台"：它能写（连目录、发服务、删服务），所以"可视化"那一页
+ *  直接复用工作台的渲染表单是**有意的**——让它在插件里改波段/分级/图例，而不是
+ *  再抄一份或者逼用户回工作台。只放行这几个纯表单件；只读页（share / embed）
+ *  一份都不许。 */
+const PLUGIN_ENTRY = 'entries/plugin/main.tsx'
+const PLUGIN_IMPORT_ALLOW = new Set([
+  'editor/info/RenderEditor.tsx',
+  'editor/info/RampPicker.tsx',
+  'editor/legend/LegendFields.tsx',
+  'editor/legend/LegendOnlyForm.tsx',
+  'editor/legend/LegendPreview.tsx',
+])
+
 /** 这些目录内部互相 import 也不行：view/ 是纯渲染，不许反向依赖编辑器 */
 const VIEW_DIR = 'view'
 
@@ -78,9 +91,11 @@ for (const entry of READONLY_ENTRIES) {
     continue
   }
   const parent = graph(entry)
+  const allow = entry === PLUGIN_ENTRY ? PLUGIN_IMPORT_ALLOW : new Set()
   for (const file of parent.keys()) {
     const name = rel(file)
     if (!name.startsWith('editor/')) continue
+    if (allow.has(name)) continue
     problems.push(`只读入口拖进了编辑层：${entry}\n      -> ${chain(parent, file)}`)
   }
 }
@@ -115,4 +130,4 @@ if (problems.length) {
   process.exit(1)
 }
 
-console.log(`分层 OK：${READONLY_ENTRIES.join(' / ')} 的闭包里没有 editor/`)
+console.log(`分层 OK：${READONLY_ENTRIES.join(' / ')} 的闭包里没有 editor/（插件页只放行渲染表单那几个文件）`)
