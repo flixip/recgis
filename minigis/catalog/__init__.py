@@ -43,11 +43,12 @@ from minigis.catalog.model import (
     Skipped, TablePage, TableState, VectorInfo, VectorLayer, VectorState, View,
 )
 from minigis.catalog.maps import (
-    CHART_SLOTS, Chart, DEFAULT_SLOT, MAX_CHARTS,
+    CHART_SLOTS, CATALOG_FORMS, Chart, DEFAULT_SLOT, LAYER_FORMS, Layout, MAX_CHARTS,
     MapDoc, MapError, MapLayer, MapStore, MapView, Share, ShareStore,
     UNSET as MAP_UNSET,
     parse_charts as parse_map_charts,
-    parse_layers as parse_map_layers, parse_view as parse_map_view,
+    parse_layers as parse_map_layers, parse_layout as parse_map_layout,
+    parse_view as parse_map_view,
 )
 from minigis.catalog.publish import (
     DEFAULT_HOME, MODE_LABEL, UNSET, Service, ServiceError, ServiceStore,
@@ -79,5 +80,6 @@ __all__ = [
     'MapDoc', 'MapLayer', 'MapView', 'MapStore', 'MapError', 'MAP_UNSET',
     'CHART_SLOTS', 'MAX_CHARTS', 'DEFAULT_SLOT', 'Chart', 'parse_map_charts',
     'Share', 'ShareStore', 'parse_map_layers', 'parse_map_view',
+    'Layout', 'LAYER_FORMS', 'CATALOG_FORMS', 'parse_map_layout',
 ]
 

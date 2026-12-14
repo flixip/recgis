@@ -223,6 +223,13 @@ export interface MapViewDto {
   zoom: number
 }
 
+/** "这张图长什么样"：图层管理器浮着还是排进右列、目录控件摆成哪种形态。
+ *  和 prefs 同一套枚举——prefs 记"这一屏我怎么用"，这里记"这张图发布出去长什么样"。 */
+export interface MapLayoutDto {
+  layers: 'float' | 'showcase'
+  catalog: 'sidebar' | 'dock' | 'showcase'
+}
+
 export interface MapDto {
   id: string
   name: string
@@ -231,6 +238,8 @@ export interface MapDto {
   charts: ChartDto[]
   view: MapViewDto
   basemap: string | null
+  /** 布局偏好（老文档没有这一段，缺省等于 float / sidebar） */
+  layout?: MapLayoutDto
   created_at: number
   updated_at: number
   /** GET /api/maps 补上的：这张图当前的分享 token（没有就是空数组） */
@@ -259,7 +268,9 @@ export interface ShareLayerDto {
 
 export interface ShareViewDto {
   token: string
-  map: { id: string; name: string; view: MapViewDto; basemap: string | null }
+  map: { id: string; name: string; view: MapViewDto; basemap: string | null
+         /** 发布者当初的布局：观看者看到的就是那一版（缺省按 float / sidebar） */
+         layout?: MapLayoutDto }
   layers: ShareLayerDto[]
   /** 图表面板：数据已在服务端聚合好，观看者不碰表也不碰 catalog */
   charts: ShareChartDto[]

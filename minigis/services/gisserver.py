@@ -807,7 +807,7 @@ def api_map_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     _check_charts(charts)
     doc = MAPS.create(name=body.get("name"), layers=layers,
                       view=body.get("view"), basemap=body.get("basemap"),
-                      charts=charts)
+                      charts=charts, layout=body.get("layout"))
     return {**doc.to_dict(), "shares": []}
 
 
@@ -835,6 +835,7 @@ def api_map_update(mid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]
         charts=charts,
         view=body["view"] if "view" in body else MAP_UNSET,
         basemap=body["basemap"] if "basemap" in body else MAP_UNSET,
+        layout=body["layout"] if "layout" in body else MAP_UNSET,
     )
     return {**changed.to_dict(), "shares": _shares_of_map(changed.id)}
 
@@ -923,7 +924,10 @@ def _share_payload(share) -> dict[str, Any]:
 
     return {"token": share.token,
             "map": {"id": doc.id, "name": doc.name,
-                    "view": doc.view.to_dict(), "basemap": doc.basemap},
+                    "view": doc.view.to_dict(), "basemap": doc.basemap,
+                    # 布局跟着图走：观看者看到的是发布者当初排的那一版
+                    # （图层管理器是浮块还是排进右列），不是分享页自己定的默认
+                    "layout": doc.layout.to_dict()},
             "layers": layers, "missing": missing, "charts": charts,
             "allow": {"toggle": True, "opacity": True},
             "created_at": share.created_at}

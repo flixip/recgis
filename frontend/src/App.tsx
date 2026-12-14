@@ -47,8 +47,12 @@ export function App() {
     add: addLayer, toggle, setOpacity, move, reorder, keep, remove: removeLayer, clear: clearLayers,
     patch: patchLayer,
   } = useLayers()
-  /** 工作区那张文档：图挂在这儿，和图层无关——可以一张图层都没有、只有图 */
-  const ws = useWorkspace()
+  /** 控件摆哪：dock 横竖、图层管理器与缩放按钮在哪个角。落 localStorage */
+  const [prefs, setPrefs] = useState<Prefs>(initialPrefs)
+  const [prefsOpen, setPrefsOpen] = useState(false)
+  /** 工作区那张文档：图挂在这儿，和图层无关——可以一张图层都没有、只有图。
+   *  布局偏好跟着文档走：发布出去的分享页照这一份排，而不是分享页自己定默认 */
+  const ws = useWorkspace({ layers: prefs.layersForm, catalog: prefs.catalogForm })
   /** 两条展示区开合。收起时只剩一个小方块，和工作台其它角件一个语言 */
   /* 两条展示区：左边是主展示位（表服务默认落这里），所以默认开着；
      右边是副位，只在屏幕够宽时才占地方——浏览器窗口窄的时候两条一起开，
@@ -76,9 +80,6 @@ export function App() {
   /** 目录区开着没有：默认开，收起后靠角上的目录把手再打开 */
   const [catalogOpen, setCatalogOpen] = useState(true)
   const [theme, setTheme] = useState<Theme>(initialTheme)
-  /** 控件摆哪：dock 横竖、图层管理器与缩放按钮在哪个角。落 localStorage */
-  const [prefs, setPrefs] = useState<Prefs>(initialPrefs)
-  const [prefsOpen, setPrefsOpen] = useState(false)
   /** 自己画的缩放按钮要摸到地图实例（Leaflet 的 zoomControl 关掉了） */
   const zoomApi = useRef<{ in: () => void; out: () => void } | null>(null)
   /** 工具条收起后的方块画在角队列里，展开时借它的矩形做起飞点 */

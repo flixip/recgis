@@ -6,7 +6,7 @@
 import type {
   BrowseDto, ChartDataDto, ChartSpecDto, ChartSuggestionDto, ClassifyDto, CogStateDto,
   ConversionDto, Counts, DeletionDto, ExpressionDto,
-  LegendConfigDto, LegendDto, MapDto, MosaicDto, RampDto, RasterInfoDto, ServiceDto,
+  LegendConfigDto, LegendDto, MapDto, MapLayoutDto, MosaicDto, RampDto, RasterInfoDto, ServiceDto,
   ShareViewDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto, ToolInfoDto,
   ToolJobDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
 } from './types'
@@ -116,8 +116,10 @@ export const api = {
 
   maps: () => request<{ maps: MapDto[]; home: string }>('/api/maps'),
 
-  mapCreate: (body: { name?: string; layers?: unknown[]; charts?: unknown[]; view?: unknown; basemap?: string | null }) =>
-    request<MapDto>('/api/maps', json(body)),
+  mapCreate: (body: {
+    name?: string; layers?: unknown[]; charts?: unknown[]; view?: unknown
+    basemap?: string | null; layout?: MapLayoutDto
+  }) => request<MapDto>('/api/maps', json(body)),
 
   mapUpdate: (id: string, patch: Record<string, unknown>) =>
     request<MapDto>(`/api/maps/${encodeURIComponent(id)}`,

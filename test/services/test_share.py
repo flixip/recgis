@@ -64,6 +64,37 @@ def test_store_survives_reload_and_skips_bad_rows(tmp_path):
     assert [item.id for item in MapStore(tmp_path / "maps.json").all()] == [made.id]
 
 
+def _old_doc(tmp_path):
+    """手写一条没有 layout 的老记录：读回来按默认排版（float / sidebar）。"""
+    from minigis.catalog import MapStore
+
+    path = tmp_path / "old.json"
+    payload = {"version": 1, "maps": [
+        {"id": "old1", "name": "老图", "layers": [],
+         "view": {"center": [34.8, 113.9], "zoom": 6}, "basemap": None, "charts": []}]}
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return MapStore(path).get("old1")
+
+
+def test_layout_is_stored_and_forgiving(tmp_path):
+    """布局是"这张图长什么样"：存得住、老文档缺省有默认、认不出来的值回默认（不报错）。"""
+    from minigis.catalog import MapStore
+
+    store = MapStore(tmp_path / "maps.json")
+    made = store.create(layout={"layers": "showcase", "catalog": "dock"})
+    assert made.layout.to_dict() == {"layers": "showcase", "catalog": "dock"}
+
+    again = MapStore(tmp_path / "maps.json").get(made.id)
+    assert again is not None and again.layout.layers == "showcase"
+
+    old = _old_doc(tmp_path)
+    assert old is not None
+    assert old.layout.to_dict() == {"layers": "float", "catalog": "sidebar"}
+
+    odd = store.create(layout={"layers": "悬浮", "catalog": 3})
+    assert odd.layout.to_dict() == {"layers": "float", "catalog": "sidebar"}
+
+
 def test_view_and_opacity_are_checked(tmp_path):
     from minigis.catalog import MapError, MapStore
 
@@ -111,6 +142,21 @@ def test_map_roundtrip_and_layer_order(root, registry):
     assert [layer["service"] for layer in flipped["layers"]] == [b["id"], a["id"]]
     assert flipped["name"] == "改名"
     assert flipped["basemap"] == "amap-img"        # 没传的字段不动
+
+
+def test_share_carries_publisher_layout(root, registry):
+    """分享页没有自己的排版口令：投影里带的就是发布者当初排的那一版。"""
+    mid = client.post("/api/maps", json={
+        "name": "排版", "layout": {"layers": "showcase", "catalog": "showcase"}}).json()["id"]
+    token = client.post(f"/api/maps/{mid}/share").json()["token"]
+
+    view = client.get(f"/api/share/{token}").json()
+    assert view["map"]["layout"] == {"layers": "showcase", "catalog": "showcase"}
+
+    plain = client.post("/api/maps", json={"name": "没设排版"}).json()
+    plain_token = client.post(f"/api/maps/{plain['id']}/share").json()["token"]
+    plain_view = client.get(f"/api/share/{plain_token}").json()
+    assert plain_view["map"]["layout"] == {"layers": "float", "catalog": "sidebar"}
 
 
 def test_map_refuses_unknown_service(root, registry):

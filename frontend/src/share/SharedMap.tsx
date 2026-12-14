@@ -118,6 +118,76 @@ export function SharedMap({ token }: { token: string }) {
   const chartsAt = (slot: ChartSlotDto) =>
     doc.charts.filter((chart) => chart.slot === slot)
 
+  /* 排版照发布者那一版来：图层管理器浮着（float）还是排进右列（showcase）。
+     缺省按 float——老文档没有这一段，工作台的默认也是浮着。
+     分享页不再自己发明一套，控件主题以后统一安排，这里先不搞特例。 */
+  const layout = doc.map.layout ?? { layers: 'float', catalog: 'sidebar' }
+  const layersInColumn = layout.layers === 'showcase'
+
+  /** 图层这块：皮肤直接吃工作台那份 .mgis-layer-panel，分享页只多两句位置说明 */
+  const layerBlock = panelOpen ? (
+    <section className={`mgis-layer-panel mgis-share-layers${layersInColumn ? ' is-in-column' : ''}`}
+             aria-label="图层">
+      <header className="mgis-layer-head">
+        <b>图层</b>
+        <span className="mgis-layer-count">{rows.length}</span>
+        <span className="mgis-spacer" />
+        <button className="mgis-icon-btn" title="收起图层" aria-label="收起图层"
+                onClick={() => setPanelOpen(false)}>
+          <XIcon size={12} />
+        </button>
+      </header>
+      <div className="mgis-share-list">
+        {topFirst.length === 0 && <div className="mgis-layer-empty">这张图还没有图层</div>}
+        {topFirst.map((row) => {
+          const open = selected === row.dto.service
+          return (
+            <div className={`mgis-layer-item${open ? ' is-active' : ''}`} key={row.dto.service}>
+              <div className="mgis-layer-row"
+                   title={open ? '收起透明度' : '调这一层的不透明度'}
+                   onClick={() => setSelected(open ? null : row.dto.service)}>
+                <button className={`mgis-eye${row.visible ? ' is-on' : ''}`}
+                        title={row.visible ? '隐藏' : '显示'}
+                        aria-pressed={row.visible}
+                        onClick={(event) => {
+                          event.stopPropagation()    // 点眼睛只切显隐，别顺带把行展开
+                          flip(row.dto.service)
+                        }}>
+                  {row.visible ? <EyeIcon /> : <EyeOffIcon />}
+                </button>
+                <span className="mgis-layer-glyph" style={{ color: row.color }}>
+                  {row.dto.kind === 'vector' ? <VectorIcon size={13} /> : <RasterIcon size={13} />}
+                </span>
+                <span className="mgis-layer-name" title={row.dto.name}>{row.dto.name}</span>
+                <span className={`mgis-layer-kind mgis-kind--${row.dto.kind}`}>
+                  {KIND_LABEL[row.dto.kind]}
+                </span>
+              </div>
+              {open && (
+                <div className="mgis-layer-op">
+                  <span>不透明度</span>
+                  <input type="range" min={0} max={100} value={Math.round(row.opacity * 100)}
+                         onChange={(event) => dim(row.dto.service, Number(event.target.value) / 100)} />
+                  <em>{Math.round(row.opacity * 100)}%</em>
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <footer className="mgis-layer-foot">
+        <div className="mgis-layer-hint">
+          点一层调透明度 · 底图 {base ? base.name : '无'}
+        </div>
+      </footer>
+    </section>
+  ) : (
+    <button className="mgis-cube mgis-share-layers-cube" title="展开图层" aria-label="展开图层"
+            onClick={() => setPanelOpen(true)}>
+      <StackIcon size={16} />
+    </button>
+  )
+
   /** 一张图卡片：标题优先用图自己的标题，没有就用表服务名。
    *  宽高比跟工作台展示区同一个夹法——这一列也是"一屏放几张"的取景框，
    *  作者按 4:3 排的图在这儿一张就吃掉半屏，观看者一眼只能看一张。 */
@@ -164,6 +234,9 @@ export function SharedMap({ token }: { token: string }) {
 
         <aside className="mgis-share-side is-right" aria-label="右列">
           {chartsAt('right').map(chartCard)}
+          {/* 发布者把图层管理器排进列（工作台 layersForm=showcase）时，它就在这儿，
+              和图一起顺排——和展示区那块是同一个位置 */}
+          {layersInColumn && layerBlock}
           {/* 落点选了 dock 的图：分享页本来就是一列浮层，跟着右列排到底就行，
               不另开一层，免得右下角三样东西抢同一块地 */}
           {chartsAt('dock').map(chartCard)}
@@ -193,71 +266,11 @@ export function SharedMap({ token }: { token: string }) {
           </div>
         </div>
 
-        {/* 被右列推出来的图层管理器：贴右上，和「在工作区浮层那个形态」同一副骨架，
-            只是少了拖拽/排序/删除那排按钮 */}
-        <div className="mgis-share-tray is-right-top">
-          {panelOpen ? (
-            <section className="mgis-share-layers" aria-label="图层">
-              <header className="mgis-layer-head">
-                <b>图层</b>
-                <span className="mgis-layer-count">{rows.length}</span>
-                <span className="mgis-spacer" />
-                <button className="mgis-icon-btn" title="收起图层" aria-label="收起图层"
-                        onClick={() => setPanelOpen(false)}>
-                  <XIcon size={12} />
-                </button>
-              </header>
-              <div className="mgis-share-list">
-                {topFirst.length === 0 && <div className="mgis-layer-empty">这张图还没有图层</div>}
-                {topFirst.map((row) => {
-                  const open = selected === row.dto.service
-                  return (
-                    <div className={`mgis-layer-item${open ? ' is-active' : ''}`} key={row.dto.service}>
-                      <div className="mgis-layer-row"
-                           title={open ? '收起透明度' : '调这一层的不透明度'}
-                           onClick={() => setSelected(open ? null : row.dto.service)}>
-                        <button className={`mgis-eye${row.visible ? ' is-on' : ''}`}
-                                title={row.visible ? '隐藏' : '显示'}
-                                aria-pressed={row.visible}
-                                onClick={(event) => {
-                                  event.stopPropagation()    // 点眼睛只切显隐，别顺带把行展开
-                                  flip(row.dto.service)
-                                }}>
-                          {row.visible ? <EyeIcon /> : <EyeOffIcon />}
-                        </button>
-                        <span className="mgis-layer-glyph" style={{ color: row.color }}>
-                          {row.dto.kind === 'vector' ? <VectorIcon size={13} /> : <RasterIcon size={13} />}
-                        </span>
-                        <span className="mgis-layer-name" title={row.dto.name}>{row.dto.name}</span>
-                        <span className={`mgis-layer-kind mgis-kind--${row.dto.kind}`}>
-                          {KIND_LABEL[row.dto.kind]}
-                        </span>
-                      </div>
-                      {open && (
-                        <div className="mgis-layer-op">
-                          <span>不透明度</span>
-                          <input type="range" min={0} max={100} value={Math.round(row.opacity * 100)}
-                                 onChange={(event) => dim(row.dto.service, Number(event.target.value) / 100)} />
-                          <em>{Math.round(row.opacity * 100)}%</em>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </div>
-              <footer className="mgis-layer-foot">
-                <div className="mgis-layer-hint">
-                  点一层调透明度 · 底图 {base ? base.name : '无'}
-                </div>
-              </footer>
-            </section>
-          ) : (
-            <button className="mgis-cube mgis-share-layers-cube" title="展开图层" aria-label="展开图层"
-                    onClick={() => setPanelOpen(true)}>
-              <StackIcon size={16} />
-            </button>
-          )}
-        </div>
+        {/* 被右列推出来的图层管理器：贴右上。发布者把它排进列时（layersForm=showcase）
+            这块就不在这儿，跟着右列顺排——现在还多这一段判断，是因为它本来就是两种形态 */}
+        {!layersInColumn && (
+          <div className="mgis-share-tray is-right-top">{layerBlock}</div>
+        )}
       </div>
     </div>
   )

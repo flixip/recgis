@@ -128,15 +128,17 @@
   max-width: calc(100% - var(--mgis-tray-r) - 24px);
 }
 
-/* 图层：被推出来的浮块，和工作台的图层管理器同一副骨架，只是少了拖拽/排序/删除那排按钮。
-   它比图多一层极淡的底——图是"看"的，图层是"点"的，点的地方得让人看出边界在哪。 */
-.mgis-share-layers {
-  width: min(300px, 26vw); max-height: min(52vh, 420px);
-  display: flex; flex-direction: column;
-  background: rgba(6, 12, 22, .26);
-  border: 1px solid var(--mgis-glass-line);
-  border-radius: var(--mgis-radius-sm);
-  overflow: hidden;
+/* 图层：皮肤直接吃工作台那一套 .mgis-layer-panel——背景、描边、圆角、阴影都在那边，
+   这里只说"在哪、多大"。以前这儿自己刷了一层半透明底，等于给分享页开了个特例：
+   同一块面板挪个地方就变透明，看着像没做完。控件主题以后统一排，这里先不搞特例。 */
+.mgis-share-tray .mgis-share-layers {
+  position: static;                  /* 托盘已经把它放好了，这块别再自己绝对一次 */
+  width: 286px; max-height: min(52vh, 420px);
+}
+/* 排进右列的那一版（工作台 layersForm=showcase）：宽度跟列走，别再冒出来一个 286 */
+.mgis-share-side .mgis-share-layers {
+  position: static;
+  width: 100%; max-height: min(38vh, 320px);
 }
 /* 收起后只剩一个方块，和工作台那块图层按钮同一个形状与位置语言 */
 .mgis-share-layers-cube { flex: none; }

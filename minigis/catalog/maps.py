@@ -21,7 +21,7 @@ import os
 import threading
 import time
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -78,6 +78,38 @@ class MapView:
 
     def to_dict(self) -> dict[str, Any]:
         return {"center": [self.center[0], self.center[1]], "zoom": self.zoom}
+
+
+# 布局偏好：图层管理器是"浮块"还是"排进右列"，目录控件是整列/浮块/进展示区。
+# 这不是"屏幕偏好"而是"这张图长什么样"——观看者翻到的就是发布者当初排的那一版。
+# 取值与前端 prefs 里那两套枚举同名（不含各形态的细节，细节仍归前端）。
+LAYER_FORMS: Final = ("float", "showcase")
+CATALOG_FORMS: Final = ("sidebar", "dock", "showcase")
+DEFAULT_LAYER_FORM: Final = "float"
+DEFAULT_CATALOG_FORM: Final = "sidebar"
+
+
+@dataclass(frozen=True, slots=True)
+class Layout:
+    layers: str = DEFAULT_LAYER_FORM
+    catalog: str = DEFAULT_CATALOG_FORM
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"layers": self.layers, "catalog": self.catalog}
+
+
+def parse_layout(raw: Any) -> Layout:
+    """布局只做"认不认识"，不因为一个装饰性字段把整张图读不出来：不认识就回默认。"""
+    if isinstance(raw, Layout):
+        return raw
+    if not isinstance(raw, dict):
+        return Layout()
+    layers = str(raw.get("layers") or "").strip().lower()
+    catalog = str(raw.get("catalog") or "").strip().lower()
+    return Layout(
+        layers=layers if layers in LAYER_FORMS else DEFAULT_LAYER_FORM,
+        catalog=catalog if catalog in CATALOG_FORMS else DEFAULT_CATALOG_FORM,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +174,7 @@ class MapDoc:
     view: MapView
     basemap: str | None
     charts: tuple[Chart, ...] = ()
+    layout: Layout = field(default_factory=Layout)
     created_at: float = 0.0
     updated_at: float = 0.0
 
@@ -150,6 +183,7 @@ class MapDoc:
                 "layers": [layer.to_dict() for layer in self.layers],
                 "charts": [chart.to_dict() for chart in self.charts],
                 "view": self.view.to_dict(), "basemap": self.basemap,
+                "layout": self.layout.to_dict(),
                 "created_at": self.created_at, "updated_at": self.updated_at}
 
 
@@ -255,6 +289,7 @@ class MapStore:
                         view=parse_view(row.get("view")),
                         basemap=_basemap(row.get("basemap")),
                         charts=parse_charts(row.get("charts")),
+                        layout=parse_layout(row.get("layout")),
                         created_at=float(row.get("created_at") or 0),
                         updated_at=float(row.get("updated_at") or 0),
                     )
@@ -289,7 +324,7 @@ class MapStore:
 
     def create(self, *, name: str | None = None, layers: Any = None,
                view: Any = None, basemap: Any = None,
-               charts: Any = None) -> MapDoc:
+               charts: Any = None, layout: Any = None) -> MapDoc:
         with self._lock:
             items = self._load()
             now = time.time()
@@ -301,6 +336,7 @@ class MapStore:
                 view=parse_view(view),
                 basemap=_basemap(basemap),
                 charts=parse_charts(charts),
+                layout=parse_layout(layout),
                 created_at=now, updated_at=now,
             )
             items[made.id] = made
@@ -309,7 +345,7 @@ class MapStore:
 
     def update(self, mid: str, *, name: Any = UNSET, layers: Any = UNSET,
                view: Any = UNSET, basemap: Any = UNSET,
-               charts: Any = UNSET) -> MapDoc:
+               charts: Any = UNSET, layout: Any = UNSET) -> MapDoc:
         with self._lock:
             items = self._load()
             doc = items.get(mid)
@@ -328,6 +364,8 @@ class MapStore:
                 changed = replace(changed, view=parse_view(view))
             if basemap is not UNSET:
                 changed = replace(changed, basemap=_basemap(basemap))
+            if layout is not UNSET:
+                changed = replace(changed, layout=parse_layout(layout))
             if changed == doc:
                 return doc
             changed = replace(changed, updated_at=time.time())

@@ -10,10 +10,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../contract/api'
-import type { ChartDto, ChartSlotDto, ChartSpecDto, MapDto } from '../contract/types'
+import type { ChartDto, ChartSlotDto, ChartSpecDto, MapDto, MapLayoutDto } from '../contract/types'
 
 const KEY = 'mgis.workspaceMap'
 const NAME = '工作区大屏'
+
+/** 布局偏好：跟着文档走，不只是一个屏幕的记性。
+ *  分享页没有自己的排版口令，它照这一份排——发布者排成什么样，观看者就看到什么样。 */
+const LAYOUT_DEFAULT: MapLayoutDto = { layers: 'float', catalog: 'sidebar' }
 
 interface Workspace {
   doc: MapDto | null
@@ -37,12 +41,16 @@ function readKey(): string | null {
   }
 }
 
-export function useWorkspace(): Workspace {
+export function useWorkspace(layout: MapLayoutDto = LAYOUT_DEFAULT): Workspace {
   const [doc, setDoc] = useState<MapDto | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   /** 载体化：ensure 可能被并发调用（发布时连点两下），只建一张 */
   const pending = useRef<Promise<MapDto> | null>(null)
+  /** 建文档那一刻要用的布局：读 ref，不用闭包里的旧值 */
+  const layoutRef = useRef(layout)
+  layoutRef.current = layout
+  const layoutKey = `${layout.layers}/${layout.catalog}`
 
   const remember = (id: string) => {
     try {
@@ -85,11 +93,28 @@ export function useWorkspace(): Workspace {
 
   useEffect(() => { void refresh() }, [refresh])
 
+  /* 布局跟着文档走：偏好改了、文档还是老的那一版，就补一次 PATCH。
+     分享出去看到的排版，就是这里写进去的这一份——分享页没有自己的默认。 */
+  useEffect(() => {
+    if (!doc) return
+    const saved = doc.layout ?? LAYOUT_DEFAULT
+    if (saved.layers === layout.layers && saved.catalog === layout.catalog) return
+    let alive = true
+    void api.mapUpdate(doc.id, { layout: layoutRef.current })
+      .then((next) => { if (alive) setDoc(next) })
+      .catch(() => { /* 存不上就先按内存里的排，下次有写操作会再带上 */ })
+    return () => { alive = false }
+    // doc 与 layout 变一次就够了；写成功之后两边相等，这个 effect 不会再跑
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutKey, doc])
+
   const ensure = useCallback(async (): Promise<MapDto> => {
     if (doc) return doc
     if (pending.current) return pending.current
     const job = (async () => {
-      const made = await api.mapCreate({ name: NAME, layers: [], charts: [] })
+      const made = await api.mapCreate({
+        name: NAME, layers: [], charts: [], layout: layoutRef.current,
+      })
       remember(made.id)
       setDoc(made)
       return made
@@ -104,7 +129,7 @@ export function useWorkspace(): Workspace {
 
   const write = useCallback(async (charts: ChartDto[]) => {
     const target = await ensure()
-    const next = await api.mapUpdate(target.id, { charts })
+    const next = await api.mapUpdate(target.id, { charts, layout: layoutRef.current })
     setDoc(next)
     setError(null)
   }, [ensure])
