@@ -11,8 +11,13 @@
 
   1. **不猜日期**。csv 里的 "2020-01" 是 text 就是 text；xlsx 带的 datetime 才是时间。
      把编号画成时间轴，图会很好看，也会错得很彻底。
-  2. **截断要说出来**。按值降序只留 limit 组，groups/truncated 两个字段跟着走，
+  2. **截断要说出来**。只留 limit 组，groups/truncated 两个字段跟着走，
      界面上写"共 37 组，显示前 12 组"，别让人以为这就是全部。
+
+**取哪几组、按什么顺序排，看图的类型**：柱/条/饼回答"哪几个最大"，所以按值降序取
+前 N；折线回答"随时间怎么变"，按值降序会把时间轴打断——2020 高、2022 中、2019 低，
+连起来是一条不存在的曲线。所以折线按类目顺序排，超出 limit 就首尾均匀抽稀，
+仍然是 truncated=True，但顺序是真的。
 
 series_by（第二分组）存在是为了"堆叠柱""多条线"；它的空值归成"（未填）"一组，
 而不是丢行——丢行会让总数对不上，归组至少还能解释。
@@ -229,10 +234,34 @@ def data(state: TableState, spec: ChartSpec, *, sheet: str | None = None) -> Cha
                      rows=int(len(work)), dropped=dropped)
 
 
+def _thin(index: pd.Index, count: int) -> pd.Index:
+    '''抽稀：保序、首尾都在、间隔均匀。
+
+    折线太长时不能砍尾巴（砍掉的是"最近一段"），也不能按值挑（挑出来的是另一条线），
+    只能在类目顺序上均匀取样。取到的点数和 count 一样，两端一定是原来的两端。
+    '''
+    if len(index) <= count or count < 2:
+        return index
+    span = len(index) - 1
+    picks = sorted({round(step * span / (count - 1)) for step in range(count)})
+    return index[picks]
+
+
+def _arrange(values: pd.Series, spec: ChartSpec) -> pd.Index:
+    '''类目顺序：折线按类目排（排不动就抽稀保序），其余按值降序取前 N。'''
+    if spec.kind == "line":
+        try:
+            ordered = values.sort_index().index
+        except TypeError:           # 类目里混着数字和文本，排不动：就用分组原序
+            ordered = values.index
+        return _thin(ordered, spec.limit)
+    return values.sort_values(ascending=False).head(spec.limit).index
+
+
 def _single(work: pd.DataFrame, spec: ChartSpec, measure: str | None):
     grouped = work.groupby(spec.by, sort=False, observed=True)
     values = grouped.size() if measure is None else grouped[measure].agg(spec.agg)
-    kept = values.sort_values(ascending=False).head(spec.limit)
+    kept = values.reindex(_arrange(values, spec))
     categories = tuple(_label(key) for key in kept.index)
     # 系列名是"量"，不是标题：标题有 title 字段，混用会让图例和标题重复
     series = (ChartSeries(name=measure or "记录数",
@@ -248,8 +277,8 @@ def _crossed(work: pd.DataFrame, spec: ChartSpec, measure: str | None):
     func = "size" if measure is None else spec.agg
     pivot = grid.pivot_table(index="by", columns="s", values="v",
                              aggfunc=func, fill_value=0)
-    order = pivot.sum(axis=1).sort_values(ascending=False)
-    pivot = pivot.loc[order.index].head(spec.limit)
+    # 交叉表也走同一套口径：柱状按总量取前 N，折线按类目保序（同样不打断时间轴）
+    pivot = pivot.loc[_arrange(pivot.sum(axis=1), spec)]
 
     categories = tuple(_label(key) for key in pivot.index)
     series = tuple(ChartSeries(name=_label(column),

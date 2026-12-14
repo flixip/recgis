@@ -176,6 +176,16 @@ export function ChartView({ data, aspect, maxHeight, className }: {
     handle.current = null
   }, [])
 
+  /* 换了数据（同一张卡换了服务、改了分组列）就复位图例：类目都换了一批，
+     再沿用"第 3 项被点掉"这种索引，藏掉的是另一个类目，人还以为是数据丢了 */
+  const seriesKey = data.categories.join('\u0001')
+  useEffect(() => {
+    setHidden([])
+    data.categories.forEach((_, index) => handle.current?.setItemVisible(index, true))
+    // categories 才是"同一批类目"，签名相同就别白重画一遍
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seriesKey])
+
   const toggle = (index: number) => {
     const visible = hidden.includes(index)
     // 先让适配器把那一组隐掉/放回来，再改自己的状态去灰掉图例那一行
@@ -190,7 +200,7 @@ export function ChartView({ data, aspect, maxHeight, className }: {
         {share && (
           <ul className="mgis-chart-legend" style={{ width: legendW }}>
             {data.categories.slice(0, listed).map((name, index) => (
-              <li key={name}
+              <li key={`${index}-${name}`}
                   className={hidden.includes(index) ? 'is-off' : undefined}
                   onClick={() => toggle(index)}
                   title={`${name}：${data.series[0]?.values[index] ?? 0}`}>

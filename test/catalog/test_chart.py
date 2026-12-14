@@ -112,6 +112,45 @@ def test_dropped_counts_rows_that_cannot_be_grouped(tmp_path, sales_csv):
     assert made.dropped == 2          # 一行城市空、一行销量空
 
 
+def test_line_keeps_category_order(tmp_path):
+    '''折线答的是"随时间怎么变"：按值降序排会把时间轴打断，画出一条不存在的曲线。'''
+    path = tmp_path / "时序.csv"
+    path.write_text("年份,值\n2019,3\n2020,80\n2021,1\n2022,45\n", encoding="utf-8")
+    made = Catalog(tmp_path).table_chart(path, {
+        "by": "年份", "measure": "值", "agg": "sum", "kind": "line"})
+    assert made.categories == ("2019", "2020", "2021", "2022")
+    assert made.series[0].values == (3.0, 80.0, 1.0, 45.0)
+
+    # 柱状是另一套口径：回答"哪几个最大"，所以还是按值降序
+    bars = Catalog(tmp_path).table_chart(path, {
+        "by": "年份", "measure": "值", "agg": "sum", "kind": "bar"})
+    assert bars.categories == ("2020", "2022", "2019", "2021")
+
+
+def test_line_thins_instead_of_cutting_tail(tmp_path):
+    '''折线超长时均匀抽稀：首尾都在、order 不变，而不是砍掉最近的那一段。'''
+    rows = "".join(f"{2000 + step},{step}\n" for step in range(30))
+    path = tmp_path / "长时序.csv"
+    path.write_text("年份,值\n" + rows, encoding="utf-8")
+    made = Catalog(tmp_path).table_chart(path, {
+        "by": "年份", "measure": "值", "agg": "sum", "kind": "line", "limit": 5})
+    assert len(made.categories) == 5
+    assert made.categories[0] == "2000" and made.categories[-1] == "2029"
+    assert [float(item) for item in made.categories] == sorted(float(item) for item in made.categories)
+    assert made.groups == 30 and made.truncated is True
+
+
+def test_crossed_line_also_keeps_category_order(tmp_path):
+    '''series_by 的交叉表走同一套排序口径，不能这里保序、那里按总量排。'''
+    path = tmp_path / "两维时序.csv"
+    path.write_text(
+        "年份,渠道,额\n2019,线上,3\n2020,线上,80\n2021,线上,1\n"
+        "2019,线下,2\n2020,线下,4\n2021,线下,9\n", encoding="utf-8")
+    made = Catalog(tmp_path).table_chart(path, {
+        "by": "年份", "measure": "额", "agg": "sum", "series_by": "渠道", "kind": "line"})
+    assert made.categories == ("2019", "2020", "2021")
+
+
 def test_unknown_column_is_an_error(tmp_path, sales_csv):
     with pytest.raises(ChartError, match="没有「不存在」这一列"):
         Catalog(tmp_path).table_chart(sales_csv, {"by": "不存在", "agg": "count"})

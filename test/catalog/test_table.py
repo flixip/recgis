@@ -125,6 +125,49 @@ def test_gbk_csv_falls_back(tmp_path):
     assert made["columns"][0]["name"] == "城市"
 
 
+def test_semicolon_csv_is_split(tmp_path):
+    '''分号分隔的表按逗号读会变成一整列，后面出图全错——分隔符要自己认。'''
+    path = tmp_path / "分号.csv"
+    path.write_text("城市;人口\n郑州;1282\n洛阳;707\n", encoding="utf-8")
+    made = Catalog(tmp_path).table(path).to_dict()
+    assert [column["name"] for column in made["columns"]] == ["城市", "人口"]
+    assert made["columns"][1]["kind"] == "int"
+
+
+def test_tab_csv_is_split(tmp_path):
+    '''从 Excel 里复制出来的通常是制表符。'''
+    path = tmp_path / "制表.csv"
+    path.write_text("城市\t人口\n郑州\t1282\n", encoding="utf-8")
+    made = Catalog(tmp_path).table(path).to_dict()
+    assert [column["name"] for column in made["columns"]] == ["城市", "人口"]
+
+
+def test_quoted_comma_does_not_switch_delimiter(tmp_path):
+    '''字段里带逗号（加引号）不能把一张 csv 误判成分号表。'''
+    path = tmp_path / "带引号.csv"
+    path.write_text('名称,备注\n"Smith, J",甲\n"Lee, K",乙\n', encoding="utf-8")
+    made = Catalog(tmp_path).table(path).to_dict()
+    assert [column["name"] for column in made["columns"]] == ["名称", "备注"]
+    assert made["rows"] == 2
+
+
+def test_leading_zero_codes_stay_text(tmp_path):
+    '''010000 是行政区代码，不是一万；推断成数字就是把前导零吃掉。'''
+    path = tmp_path / "代码.csv"
+    path.write_text("代码,人口\n010000,1282\n020000,707\n", encoding="utf-8")
+    made = Catalog(tmp_path).table(path).to_dict()
+    columns = {column["name"]: column for column in made["columns"]}
+    assert columns["代码"]["kind"] == "text"
+    assert columns["人口"]["kind"] == "int"       # 只钉住那一列，别连带把数值列也变文本
+
+
+def test_empty_csv_says_so(tmp_path):
+    path = tmp_path / "空.csv"
+    path.write_text("", encoding="utf-8")
+    with pytest.raises(ValueError, match="空的"):
+        Catalog(tmp_path).table(path)
+
+
 def test_blank_column_names_are_filled(tmp_path):
     path = tmp_path / "空列名.csv"
     path.write_text("城市,,值\n郑州,1,2\n", encoding="utf-8")

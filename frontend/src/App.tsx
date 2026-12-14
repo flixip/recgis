@@ -13,7 +13,8 @@ import { OperationDock } from './components/OperationDock'
 import { Sidebar, NavBar } from './components/Sidebar'
 import { catalogCounts, FilesPanel, ServicesPanel, type CatalogProps } from './components/CatalogPanels'
 import { CatalogButton } from './components/CatalogButton'
-import { Showcase, ChartOnBoard, ShowcaseBlock } from './components/Showcase'
+import { Showcase, ShowcaseBlock, ShowcaseEmpty } from './components/Showcase'
+import { ChartTile, ChartTiles } from './components/chart/ChartTile'
 import { ToolIcon, StackIcon } from './icons'
 import { PreferenceDialog } from './components/PreferenceDialog'
 import { InfoDialog } from './components/info/InfoDialog'
@@ -363,6 +364,10 @@ export function App() {
   const board = ws.doc?.charts ?? []
   /** 落点是 dock 的图：像图例那样浮在地图右下，不占展示区的宽度 */
   const dockCharts = board.filter((chart) => chart.slot === 'dock')
+  /* 左右两条排哪些图：slot 过滤是"文档怎么排"的事，归这里。
+     展示区只拿一串已经挑好的孩子，不再自己按 slot 认图 */
+  const leftCharts = board.filter((chart) => chart.slot === 'left')
+  const rightCharts = board.filter((chart) => chart.slot === 'right')
 
   /* 目录与图层都有一个"交给展示区"的形态：交给展示区之后，角上那两个小按钮就不画了
      （栏一收，块跟着收，再想叫回来就在界面偏好里切形态——所以这条路必须留得回去）
@@ -472,31 +477,36 @@ export function App() {
                        : null
                    }} />
 
-        {/* 两条展示区：放的是"作品"（图），不是资源。表服务发布完默认落左边。
+        {/* 两条展示区：放的是"作品"，不是资源。表服务发布完默认落左边。
             开关只在顶栏和界面偏好里，栏自己不画任何按钮。
             偏好里关掉的那一侧整条不渲染——收起（is-closed）还留着 0 宽的壳子是为了过渡，
-            关掉是"这里就没有这个东西"，壳子也不该在 DOM 里 */}
+            关掉是"这里就没有这个东西"，壳子也不该在 DOM 里。
+            里面排什么（块、图、空态）由这里决定：展示区只做取景框 */}
         {prefs.boardLeft && (
-          <Showcase side="left" charts={board} services={services}
-                    open={leftOpen} blocks={catalogBlocks}
-                    onRemove={(id) => { void ws.detach(id) }}
-                    onMove={(id, slot) => { void ws.move(id, slot) }} />
+          <Showcase side="left" open={leftOpen} count={leftCharts.length}>
+            {catalogBlocks}
+            {leftCharts.length === 0 && !catalogBlocks && <ShowcaseEmpty />}
+            <ChartTiles charts={leftCharts} services={services}
+                        onRemove={(id) => { void ws.detach(id) }}
+                        onMove={(id, slot) => { void ws.move(id, slot) }} />
+          </Showcase>
         )}
         {prefs.boardRight && (
-          <Showcase side="right" charts={board} services={services}
-                    open={rightOpen} blocks={layerBlock}
-                    onRemove={(id) => { void ws.detach(id) }}
-                    onMove={(id, slot) => { void ws.move(id, slot) }} />
+          <Showcase side="right" open={rightOpen} count={rightCharts.length}>
+            {layerBlock}
+            {rightCharts.length === 0 && !layerBlock && <ShowcaseEmpty />}
+            <ChartTiles charts={rightCharts} services={services}
+                        onRemove={(id) => { void ws.detach(id) }}
+                        onMove={(id, slot) => { void ws.move(id, slot) }} />
+          </Showcase>
         )}
 
         {/* dock 落点：不占展示区，像图例一样贴在地图角上，换个更轻的样式 */}
         {dockCharts.length > 0 && (
           <div className="mgis-chart-dock">
-            {dockCharts.map((chart) => (
-              <ChartOnBoard key={chart.id} chart={chart} services={services}
-                            onRemove={(id) => { void ws.detach(id) }}
-                            onMove={(id, slot) => { void ws.move(id, slot) }} />
-            ))}
+            <ChartTiles charts={dockCharts} services={services}
+                        onRemove={(id) => { void ws.detach(id) }}
+                        onMove={(id, slot) => { void ws.move(id, slot) }} />
           </div>
         )}
 

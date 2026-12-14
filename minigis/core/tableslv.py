@@ -15,6 +15,8 @@ csv.reader + openpyxl 那一套了：类型推断、编码、NaN、Excel 的多 
 '''
 from __future__ import annotations
 
+import csv
+import io
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,6 +24,11 @@ from pathlib import Path
 import pandas as pd
 
 FORMATS = {".csv": "csv", ".xlsx": "xlsx", ".xlsm": "xlsx"}
+
+# 分隔符候选：国内常见的导出里，逗号之外就是分号（欧洲口径导出）、制表（Excel 复制）、
+# 竖线（日志/数据库导出）。嗅探按"每行字段数是否一致"投票，逗号在平手时优先。
+_DELIMITERS = (",", ";", "\t", "|")
+_SAMPLE_BYTES = 4096
 
 # 再大的表先裁一刀：pandas 读进来占的内存是文件的几倍，
 # 与其让进程被 OOM 杀掉，不如在这里说清"太大了，先筛一下"。
@@ -67,16 +74,131 @@ def _clean_names(names) -> tuple[str, ...]:
     return tuple(out)
 
 
-def _read_one(path: Path, fmt: str, sheet: str | None):
-    if fmt == "csv":
-        # UTF-8（含 BOM）优先，gb18030 兜底：gb18030 几乎能"解码成功"任何字节，
-        # 反过来试会把 UTF-8 的中文解成乱码而不报错。
-        for encoding in ("utf-8-sig", "gb18030"):
+def _sample_text(path: Path) -> tuple[str, str]:
+    '''(用哪种编码, 文件开头一段文本)。
+
+    两件事一起办：编码定了才能读，读了开头才能嗅分隔符和前导零。样本是从字节里
+    截的，末尾可能正切在多字节字符中间——切掉 0~3 个字节再试，别让一个截断
+    把 gb18030 的表误判成"utf-8 解不开"。
+    '''
+    try:
+        with path.open("rb") as handle:
+            raw = handle.read(_SAMPLE_BYTES)
+    except OSError as exc:
+        raise FileNotFoundError(f"文件读不动：{path}") from exc
+    # UTF-8（含 BOM）优先，gb18030 兜底：gb18030 几乎能"解码成功"任何字节，
+    # 反过来试会把 UTF-8 的中文解成乱码而不报错。
+    for encoding in ("utf-8-sig", "gb18030"):
+        for cut in (0, 1, 2, 3):
+            piece = raw[: len(raw) - cut] if cut else raw
             try:
-                return (), None, pd.read_csv(path, encoding=encoding)
+                return encoding, piece.decode(encoding)
             except UnicodeDecodeError:
                 continue
-        return (), None, pd.read_csv(path, encoding="utf-8", encoding_errors="replace")
+    return "utf-8", raw.decode("utf-8", "replace")
+
+
+def _rows_of(text: str, delimiter: str, limit: int = 40) -> list[list[str]]:
+    '''样本按分隔符切成行。带引号的逗号交给 csv 模块，不靠数逗号。'''
+    try:
+        parsed = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    except csv.Error:
+        return []
+    return [row for row in parsed if row][:limit]
+
+
+def _sniff_delimiter(text: str) -> str:
+    '''哪个分隔符切出来的表"最像个表"：字段数一致行数占比最高的那个。
+
+    平手时保留靠前的候选（逗号优先），所以干净的 csv 不会因为字段里有个分号
+    就被改判。
+    '''
+    lines = [line for line in text.splitlines() if line.strip()][:20]
+    if len(lines) < 2:
+        return ","
+    best, best_share = ",", 0.0
+    for delimiter in _DELIMITERS:
+        rows = _rows_of("\n".join(lines), delimiter)
+        widths = [len(row) for row in rows]
+        if not widths:
+            continue
+        mode = max(set(widths), key=widths.count)
+        if mode < 2:
+            continue                     # 一列的表：这个分隔符没切开任何东西
+        share = widths.count(mode) / len(widths)
+        if share > best_share:
+            best, best_share = delimiter, share
+    return best
+
+
+def _leading_zero_columns(text: str, delimiter: str) -> tuple[int, ...]:
+    '''样本里出现过 "010000" 这种带前导零的纯数字列，第几列。
+
+    这些列不能交给 pandas 推断：`010000` 会变成 `10000`，行政区代码、邮编、
+    卡号的前缀就这么没了，而且图上还看不出错。宁可这几列是文本（能数行数、
+    能当维度），也别变成一个错的数字。
+    '''
+    rows = _rows_of(text, delimiter)
+    if len(rows) < 2:
+        return ()
+    hits: list[int] = []
+    for index in range(len(rows[0])):
+        for row in rows[1:]:
+            if index >= len(row):
+                continue
+            cell = row[index].strip()
+            if len(cell) > 1 and cell[0] == "0" and cell.isdigit():
+                hits.append(index)
+                break
+    return tuple(hits)
+
+
+def _read_csv(path: Path):
+    '''读 csv：先定编码与分隔符，再把"带前导零的列"钉成文本。'''
+    encoding, sample = _sample_text(path)
+    delimiter = _sniff_delimiter(sample)
+    zeroed = _leading_zero_columns(sample, delimiter)
+    kwargs: dict = {"encoding": encoding, "sep": delimiter}
+    if zeroed:
+        # 只读表头一次，拿 pandas 自己给的列名（重名列会变成 a / a.1），
+        # 免得我们自己洗一遍列名、dtype 映射又对不上
+        header = pd.read_csv(path, **kwargs, nrows=0)
+        keep = {header.columns[index]: str
+                for index in zeroed if index < len(header.columns)}
+        kwargs["dtype"] = keep
+    try:
+        return (), None, pd.read_csv(path, **kwargs)
+    except UnicodeDecodeError:           # 样本干净、中段有坏字节：别整个读失败
+        kwargs["encoding"] = "utf-8"
+        try:
+            return (), None, pd.read_csv(path, **kwargs, encoding_errors="replace")
+        except pd.errors.EmptyDataError as exc:
+            raise TableError(f"这个文件是空的：{path.name}") from exc
+    except pd.errors.EmptyDataError as exc:
+        raise TableError(f"这个文件是空的：{path.name}") from exc
+
+
+def _read_xlsx(path: Path, sheet: str | None):
+    try:
+        book = pd.ExcelFile(path)
+    except Exception as exc:                    # noqa: BLE001 —— zip / 加密 / 损坏都归这类
+        raise TableError(f"打不开这个 xlsx：{path.name}（{exc}）") from exc
+    names = tuple(book.sheet_names)
+    if not names:
+        raise TableError("这个工作簿里一个 sheet 都没有")
+    chosen = sheet or names[0]
+    if chosen not in names:
+        raise TableError(f"没有这个 sheet：{chosen}（现有 {'/'.join(names)}）")
+    try:
+        return names, chosen, book.parse(chosen)
+    finally:
+        book.close()
+
+
+def _read_one(path: Path, fmt: str, sheet: str | None):
+    if fmt == "csv":
+        return _read_csv(path)
+    return _read_xlsx(path, sheet)
 
     try:
         book = pd.ExcelFile(path)
