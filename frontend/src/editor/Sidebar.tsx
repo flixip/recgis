@@ -12,7 +12,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  BoardLeftIcon, BoardRightIcon, FolderIcon, GearIcon, MoonIcon, ServiceIcon,
+  BoardLeftIcon, BoardRightIcon, FolderIcon, GearIcon, MapIcon, MoonIcon, ServiceIcon,
   SunIcon, XIcon,
 } from '../view/icons'
 import type { Theme } from './state/theme'
@@ -53,13 +53,46 @@ export function NavBar(props: {
   rightOpen: boolean
   onLeft: () => void
   onRight: () => void
+  /** 当前这张图：名字、存没存、保存。放顶栏是因为"改完要存"得随时看得见，
+   *  藏进侧栏就等于只有打开侧栏时才知道自己有未保存的改动 */
+  map: {
+    name: string
+    draft: boolean
+    dirty: boolean
+    saving: boolean
+    open: boolean
+    onToggle: () => void
+    onSave: () => void
+  }
 }) {
+  const { map } = props
   return (
     <header className="mgis-nav">
       <div className="mgis-brand-block">
         <b className="mgis-brand">minigis</b>
         <span className="mgis-sub">目录 · 渲染 · 瓦片</span>
       </div>
+
+      <div className="mgis-nav-map">
+        <button className={`mgis-nav-maptoggle${map.open ? ' is-on' : ''}`}
+                title={map.open ? '收起地图侧栏' : '展开地图侧栏'}
+                aria-pressed={map.open} onClick={map.onToggle}>
+          <MapIcon size={14} />
+          <span className="mgis-nav-mapname">{map.name || '未命名地图'}</span>
+          {map.draft
+            ? <em className="mgis-nav-badge is-draft">草稿</em>
+            : map.dirty
+              ? <em className="mgis-nav-badge is-dirty">未保存</em>
+              : <em className="mgis-nav-badge">已保存</em>}
+        </button>
+        <button className="mgis-btn mgis-btn-primary mgis-nav-save"
+                disabled={!map.dirty || map.saving}
+                title={map.dirty ? '把当前这张图写回磁盘' : '没有改动'}
+                onClick={map.onSave}>
+          {map.saving ? '保存中…' : '保存'}
+        </button>
+      </div>
+
       <div className="mgis-spacer" />
       {(props.boardLeft || props.boardRight) && (
         <div className="mgis-nav-pair" role="group" aria-label="展示区">

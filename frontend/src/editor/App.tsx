@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../contract/api'
 import { BASEMAPS, DEFAULT_BASEMAP_ID } from '../domain/basemap'
 import { LAYER_COLORS } from '../domain/layers'
@@ -19,14 +19,17 @@ import { ToolIcon, StackIcon } from '../view/icons'
 import { PreferenceDialog } from './PreferenceDialog'
 import { InfoDialog } from './info/InfoDialog'
 import { ServiceDialog } from './info/ServiceDialog'
+import { MapRail } from './MapRail'
 import { applyTheme, initialTheme, type Theme } from './state/theme'
 import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
 import { useLayers } from './state/useLayers'
-import { useWorkspace } from './state/useWorkspace'
+import { useMapDoc } from './state/useMapDoc'
+import { HOME } from './state/mapdoc'
 import { initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
 import type {
-  CogStateDto, Layer, RasterInfoDto, ResourceDto, ServiceDto, TableDto,
+  ChartSlotDto, ChartSpecDto, CogStateDto, Layer, MapDto, MapViewDto, RasterInfoDto, ResourceDto,
+  ServiceDto, TableDto,
   TablePageDto, TableStateDto, VectorInfoDto,
 } from '../contract/types'
 
@@ -39,20 +42,124 @@ const SLOTS = [
   { slot: 'dock', key: 'dockCorner' },
 ] as const
 
+/** 服务的瓦片地址：外部服务直接用它的模板；本地服务走代理，rev 破缓存 */
+const tilesOf = (service: ServiceDto) =>
+  service.source === 'external' && service.url
+    ? service.url
+    : api.tileUrl(service.id, service.rev)
+
+/**
+ * 服务 → 一层。**只有这一处**知道"一层要准备什么数据"：入图（`onAddService`）
+ * 和打开一张图（`hydrate`）都走它，两条路的层不会慢慢长成两个样子。
+ *
+ * 表格与失效服务抛错，由调用方决定怎么说——入图时是提示，hydrate 时是跳过。
+ */
+async function layerOf(service: ServiceDto): Promise<{ layer: Layer; note: string }> {
+  if (service.kind === 'table') throw new Error('表不进地图')
+  if (service.stale || (!service.path && service.source !== 'external')) {
+    throw new Error('这个服务的真源不在了，先重新发布')
+  }
+  const bare: Layer = {
+    id: service.id, service, kind: 'raster', visible: true, opacity: 1,
+    spec: null, feature: null, tiles: '', color: LAYER_COLORS[0],
+  }
+
+  if (service.source === 'external') {
+    return {
+      layer: { ...bare, tiles: service.url ?? '' },
+      note: `已加入外部服务：${service.name}`,
+    }
+  }
+
+  if (service.kind === 'vector') {
+    const dto = await api.vector(service.path as string)
+    const { returned, truncated } = dto.features
+    return {
+      layer: { ...bare, kind: 'vector', feature: dto.features.geojson },
+      note: truncated
+        ? `已加入地图：只画了前 ${returned} 个要素（共 ${dto.state.features} 个）`
+        : `已加入地图：${returned} 个要素（${dto.state.geometry ?? '未知几何'}）`,
+    }
+  }
+
+  const spec = await api.serviceSpec(service.id)
+  // 数据范围顺手拿一份：tileLayer 的 bounds 靠它挡掉视野里没数据的那几格
+  const box = await api.bounds(service.path as string).then((r) => r.bounds).catch(() => null)
+  return {
+    layer: { ...bare, kind: service.kind, spec, tiles: tilesOf(service), bounds: box },
+    note: spec.render_helper === 'recommend'
+      ? `已加入服务：${service.name}（服务端推荐渲染）`
+      : `已加入服务：${service.name}`,
+  }
+}
+
 export function App() {
   const { notice, notify, clear: clearNotice } = useNotice()
   const { roots, view, services, setServices, refresh, refreshServices } = useCatalog(notify)
   const {
-    layers, activeId, setActiveId,
+    layers, setLayers, activeId, setActiveId,
     add: addLayer, toggle, setOpacity, move, reorder, keep, remove: removeLayer, clear: clearLayers,
     patch: patchLayer,
   } = useLayers()
   /** 控件摆哪：dock 横竖、图层管理器与缩放按钮在哪个角。落 localStorage */
   const [prefs, setPrefs] = useState<Prefs>(initialPrefs)
   const [prefsOpen, setPrefsOpen] = useState(false)
-  /** 工作区那张文档：图挂在这儿，和图层无关——可以一张图层都没有、只有图。
-   *  布局偏好跟着文档走：发布出去的分享页照这一份排，而不是分享页自己定默认 */
-  const ws = useWorkspace({ layers: prefs.layersForm, catalog: prefs.catalogForm })
+  /** 相机：画布拖到哪儿就是哪儿，文档里存的就是它 */
+  const [camera, setCamera] = useState<MapViewDto>(() => ({ ...HOME }))
+  /** 让画布跳一次：打开一张图要落到它自己的相机上（同一台相机也可能要再跳） */
+  const [jump, setJump] = useState<{ center: [number, number]; zoom: number; key: number } | null>(null)
+  /** 地图侧栏开着没有 */
+  const [railOpen, setRailOpen] = useState(true)
+  /** 底图是单选：null = 不要底图；换一张就换一张。它跟着文档走 */
+  const [baseId, setBaseId] = useState<string | null>(DEFAULT_BASEMAP_ID)
+
+  /** 把一份文档铺到工作台上：层要现取（spec / 要素 / 范围），所以是异步的。
+   *  取不到的那一层先不画——服务面板里会显示"真源不在"，改完再打开一次。 */
+  const hydrate = useCallback(async (doc: MapDto) => {
+    const known = new Map(services.map((service) => [service.id, service]))
+    const built: Layer[] = []
+    for (const ref of doc.layers) {
+      const service = known.get(ref.service)
+      if (!service) continue
+      try {
+        const { layer } = await layerOf(service)
+        built.push({
+          ...layer,
+          visible: ref.visible,
+          opacity: ref.opacity,
+          color: LAYER_COLORS[built.length % LAYER_COLORS.length],
+        })
+      } catch {
+        // 真源不在了：这一层先空着，别让整张图打不开
+      }
+    }
+    setLayers(built)
+    setActiveId(null)
+    setBaseId(doc.basemap ?? null)
+    setCamera({ center: [doc.view.center[0], doc.view.center[1]], zoom: doc.view.zoom })
+    setJump({
+      center: [doc.view.center[0], doc.view.center[1]], zoom: doc.view.zoom, key: Date.now(),
+    })
+  }, [services])
+
+  /** 新草稿：清空层、回到默认相机 */
+  const resetTo = useCallback(() => {
+    setLayers([])
+    setActiveId(null)
+    setBaseId(DEFAULT_BASEMAP_ID)
+    setCamera({ center: [...HOME.center] as [number, number], zoom: HOME.zoom })
+    setJump({ center: [...HOME.center] as [number, number], zoom: HOME.zoom, key: Date.now() })
+  }, [])
+
+  /** 当前这张图：文档 + 草稿 + 保存。层与相机是工作台自己的状态，传进去算指纹 */
+  const doc = useMapDoc({
+    layers,
+    view: camera,
+    basemap: baseId,
+    layout: { layers: prefs.layersForm, catalog: prefs.catalogForm },
+    onOpen: hydrate,
+    onNew: resetTo,
+  })
   /** 两条展示区开合。收起时只剩一个小方块，和工作台其它角件一个语言 */
   /* 两条展示区：左边是主展示位（表服务默认落这里），所以默认开着；
      右边是副位，只在屏幕够宽时才占地方——浏览器窗口窄的时候两条一起开，
@@ -74,8 +181,6 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null)
   const [fit, setFit] = useState<{ id: string; key: number } | null>(null)
   const [picking, setPicking] = useState(false)
-  /** 底图是单选：null = 不要底图；换一张就换一张 */
-  const [baseId, setBaseId] = useState<string | null>(DEFAULT_BASEMAP_ID)
   const [serviceOpen, setServiceOpen] = useState<ServiceDto | null>(null)
   /** 目录区开着没有：默认开，收起后靠角上的目录把手再打开 */
   const [catalogOpen, setCatalogOpen] = useState(true)
@@ -189,67 +294,42 @@ export function App() {
     }
   }
 
-  /** 服务的瓦片地址：外部服务直接用它的模板；本地服务走代理，rev 破缓存 */
-  const tilesOf = (service: ServiceDto) =>
-    service.source === 'external' && service.url
-      ? service.url
-      : api.tileUrl(service.id, service.rev)
+  /** 服务的瓦片地址：**层怎么造**见 `layerOf`，这里不再另写一份 */
 
   /** 刚发布出来的服务要立刻进列表：以前得手动刷新目录才看得见自己刚发的东西 */
   const register = (service: ServiceDto) => setServices((current) =>
     current.some((item) => item.id === service.id) ? current : [...current, service])
 
-  /** 服务入图：本地栅格要 spec（图例+meta），本地矢量要要素页，外部服务什么都没有 */
+  /** 服务入图：层怎么准备全交给 `layerOf`，这里只管说一声 */
   const onAddService = (service: ServiceDto) => run('add', async () => {
     register(service)
     if (service.kind === 'table') {
       // 表不是地理数据：没有范围、没有瓦片，加不进地图。它不是失败，
       // 只是走另一条线——图表源，落点在展示区里挑。
-      notify({ kind: 'ok', text: `表不进地图，去「${'可视化'}」页签里放成图` })
+      notify({ kind: 'ok', text: '表不进地图，去「可视化」页签里放成图' })
       return
     }
-    if (service.source === 'external') {
-      addLayer({
-        id: service.id, service, kind: 'raster', visible: true, opacity: 1,
-        spec: null, feature: null, tiles: service.url ?? '', color: LAYER_COLORS[0],
-      })
-      notify({ kind: 'ok', text: `已加入外部服务：${service.name}` })
-      return
-    }
-    if (service.stale || !service.path) throw new Error('这个服务的真源不在了，先重新发布')
-
-    if (service.kind === 'vector') {
-      const dto = await api.vector(service.path)
-      addLayer({
-        id: service.id, service, kind: 'vector', visible: true, opacity: 1,
-        spec: null, feature: dto.features.geojson, tiles: '', color: LAYER_COLORS[0],
-      })
-      setFit({ id: service.id, key: Date.now() })
-      const { returned, truncated } = dto.features
-      notify({
-        kind: 'ok',
-        text: truncated
-          ? `已加入地图：只画了前 ${returned} 个要素（共 ${dto.state.features} 个）`
-          : `已加入地图：${returned} 个要素（${dto.state.geometry ?? '未知几何'}）`,
-      })
-      return
-    }
-
-    const spec = await api.serviceSpec(service.id)
-    // 数据范围顺手拿一份：tileLayer 的 bounds 靠它挡掉视野里没数据的那几格
-    const box = await api.bounds(service.path).then((r) => r.bounds).catch(() => null)
-    addLayer({
-      id: service.id, service, kind: service.kind, visible: true, opacity: 1,
-      spec, feature: null, tiles: tilesOf(service), color: LAYER_COLORS[0], bounds: box,
-    })
+    const { layer, note } = await layerOf(service)
+    addLayer(layer)
     setFit({ id: service.id, key: Date.now() })
-    notify({
-      kind: 'ok',
-      text: spec.render_helper === 'recommend'
-        ? `已加入服务：${service.name}（服务端推荐渲染）`
-        : `已加入服务：${service.name}`,
-    })
+    notify({ kind: 'ok', text: note })
   })
+
+  /** 图也进草稿：attach / detach / 换落点都只改这一份，保存才写盘——和工作台的层
+   *  同一个节奏。以前发布即写文档，等于"翻一眼就把别人的图改了"。 */
+  const chartOps = {
+    attach: async (service: string, spec: ChartSpecDto, slot: ChartSlotDto) => {
+      const id = Math.random().toString(36).slice(2, 10)
+      doc.setCharts((current) => [...current, { id, service, spec, slot }])
+    },
+    detach: async (id: string) => {
+      doc.setCharts((current) => current.filter((chart) => chart.id !== id))
+    },
+    move: async (id: string, slot: ChartSlotDto) => {
+      doc.setCharts((current) => current.map((chart) => (
+        chart.id === id ? { ...chart, slot } : chart)))
+    },
+  }
 
   /** 发布真源为服务：栅格/矢量发布成功就顺手入图，省一次点击；
    *  表发布完直接放一张建议图到左侧展示区——它进不了地图，但有个默认去处，
@@ -265,7 +345,7 @@ export function App() {
         notify({ kind: 'ok', text: `已发布 ${service.name}；这张表没有能当维度的列，去「可视化」里挑` })
         return
       }
-      await ws.attach(service.id, {
+      chartOps.attach(service.id, {
         by: suggestion.by, measure: suggestion.measure, agg: suggestion.agg,
         series_by: null, kind: suggestion.kind, limit: suggestion.limit, title: '',
         aspect: 4 / 3,
@@ -362,7 +442,7 @@ export function App() {
   }
 
   const base = BASEMAPS.find((item) => item.id === baseId) ?? null
-  const board = ws.doc?.charts ?? []
+  const board = doc.charts
   /** 落点是 dock 的图：像图例那样浮在地图右下，不占展示区的宽度 */
   const dockCharts = board.filter((chart) => chart.slot === 'dock')
   /* 左右两条排哪些图：slot 过滤是"文档怎么排"的事，归这里。
@@ -440,7 +520,16 @@ export function App() {
               boardLeft={prefs.boardLeft} boardRight={prefs.boardRight}
               leftOpen={leftOpen} rightOpen={rightOpen}
               onLeft={() => setLeftOpen((value) => !value)}
-              onRight={() => setRightOpen((value) => !value)} />
+              onRight={() => setRightOpen((value) => !value)}
+              map={{
+                name: doc.name,
+                draft: doc.id === null,
+                dirty: doc.dirty,
+                saving: doc.saving,
+                open: railOpen,
+                onToggle: () => setRailOpen((value) => !value),
+                onSave: () => { void doc.save() },
+              }} />
 
       <div className="mgis-body">
         {/* 侧栏常驻渲染、靠宽度开合：这样收起也有过渡（卸载就没得过渡了），
@@ -454,6 +543,10 @@ export function App() {
             {...catalog}
           />
         )}
+
+        {/* 地图侧栏：装"当前这一张"。放在目录侧栏和画布之间，
+            开合靠宽度推，和目录那一条是同一个语言 */}
+        {railOpen && <MapRail doc={doc} onClose={() => setRailOpen(false)} />}
 
         <div className="mgis-stage"
              style={{
@@ -471,7 +564,8 @@ export function App() {
           <div className={`mgis-toast mgis-toast--${notice.kind}`}>{notice.text}</div>
         )}
 
-        <MapCanvas layers={layers} fit={fit} base={base}
+        <MapCanvas layers={layers} fit={fit} base={base} jump={jump}
+                   onView={setCamera}
                    onMap={(map) => {
                      zoomApi.current = map
                        ? { in: () => map.zoomIn(), out: () => map.zoomOut() }
@@ -488,8 +582,8 @@ export function App() {
             {catalogBlocks}
             {leftCharts.length === 0 && !catalogBlocks && <ShowcaseEmpty />}
             <ChartTiles charts={leftCharts} services={services}
-                        onRemove={(id) => { void ws.detach(id) }}
-                        onMove={(id, slot) => { void ws.move(id, slot) }} />
+                        onRemove={(id) => { chartOps.detach(id) }}
+                        onMove={(id, slot) => { chartOps.move(id, slot) }} />
           </Showcase>
         )}
         {prefs.boardRight && (
@@ -497,8 +591,8 @@ export function App() {
             {layerBlock}
             {rightCharts.length === 0 && !layerBlock && <ShowcaseEmpty />}
             <ChartTiles charts={rightCharts} services={services}
-                        onRemove={(id) => { void ws.detach(id) }}
-                        onMove={(id, slot) => { void ws.move(id, slot) }} />
+                        onRemove={(id) => { chartOps.detach(id) }}
+                        onMove={(id, slot) => { chartOps.move(id, slot) }} />
           </Showcase>
         )}
 
@@ -506,8 +600,8 @@ export function App() {
         {dockCharts.length > 0 && (
           <div className="mgis-chart-dock">
             <ChartTiles charts={dockCharts} services={services}
-                        onRemove={(id) => { void ws.detach(id) }}
-                        onMove={(id, slot) => { void ws.move(id, slot) }} />
+                        onRemove={(id) => { chartOps.detach(id) }}
+                        onMove={(id, slot) => { chartOps.move(id, slot) }} />
           </div>
         )}
 
@@ -644,8 +738,8 @@ export function App() {
           onSaved={onServiceSaved}
           onAddToMap={(service) => { setServiceOpen(null); void onAddService(service) }}
           charts={board}
-          onAttachChart={ws.attach}
-          onDetachChart={ws.detach}
+          onAttachChart={chartOps.attach}
+          onDetachChart={chartOps.detach}
         />
       )}
 

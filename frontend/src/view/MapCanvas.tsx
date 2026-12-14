@@ -46,6 +46,11 @@ interface Props {
   onMap?: (map: L.Map | null) => void
   /** 建图时落在哪：工作台用默认位置，分享页按地图自己的相机。只在首帧读一次 */
   view?: { center: [number, number]; zoom: number } | null
+  /** 相机"跳"过去：打开一张存过的地图时用。`key` 每变一次跳一次——
+   *  同一台相机也可能要再跳（又从列表点开同一张），靠它区分 */
+  jump?: { center: [number, number]; zoom: number; key: number } | null
+  /** 视野变了（拖完 / 缩完）：文档里的相机要跟着改。上层存进草稿，不在这里写盘 */
+  onView?: (view: { center: [number, number]; zoom: number }) => void
 }
 
 /** 图层 pane 的起点：底图在 200，Leaflet 的 popup 在 700，中间这段归图层用。 */
@@ -67,7 +72,7 @@ function labelOf(properties: Record<string, unknown> | null, fallback: string): 
 /** 一层的 pane 名：id 是路径，得先洗成合法的 CSS/JS 标识符片段。 */
 const paneNameOf = (id: string) => `mgis-pane-${id.replace(/[^\w-]+/g, '_')}`
 
-export function MapCanvas({ layers, fit, base, onMap, view }: Props) {
+export function MapCanvas({ layers, fit, base, onMap, view, jump, onView }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const tilesRef = useRef<Map<string, L.TileLayer>>(new Map())
@@ -77,6 +82,9 @@ export function MapCanvas({ layers, fit, base, onMap, view }: Props) {
   /** 回调每渲染都是新的，存 ref 里，免得因为它重挂地图 */
   const onMapRef = useRef(onMap)
   onMapRef.current = onMap
+  /** 视野回调同理：moveend 的监听只在建图时挂一次 */
+  const onViewRef = useRef(onView)
+  onViewRef.current = onView
   /** 首帧的相机：建图时读它，之后地图自己管视野（用户拖到哪儿就是哪儿） */
   const viewRef = useRef(view)
   viewRef.current = view
@@ -89,6 +97,11 @@ export function MapCanvas({ layers, fit, base, onMap, view }: Props) {
     map.setView(home ? home.center : [34.8, 113.9], home ? home.zoom : 6)
     mapRef.current = map
     onMapRef.current?.(map)
+    /** 相机报出去：拖完/缩完才算一次，`move` 期间每帧都报太吵 */
+    map.on('moveend', () => {
+      const center = map.getCenter()
+      onViewRef.current?.({ center: [center.lat, center.lng], zoom: map.getZoom() })
+    })
     // 侧栏收起/展开会让画布整块变宽，Leaflet 不知道容器变了会留着旧瓦片、右下角露白
     const observer = new ResizeObserver(() => map.invalidateSize())
     observer.observe(host)
@@ -103,6 +116,14 @@ export function MapCanvas({ layers, fit, base, onMap, view }: Props) {
       baseRef.current = { id: '', tiles: [] }
     }
   }, [])
+
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !jump) return
+    // 打开一张存过的图：落到它自己的相机上。map 自己会再发一次 moveend，
+    // 那次报回来的就是这同一台相机，不会把草稿改成"未保存"
+    map.setView(jump.center, jump.zoom, { animate: false })
+  }, [jump])
 
   /** 底图换张 = 把旧的几张瓦片撤掉、按新底图的顺序重挂（永远垫在最下面的 tilePane） */
   useEffect(() => {

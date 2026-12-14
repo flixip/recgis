@@ -16,10 +16,12 @@ pytestmark = pytest.mark.e2e
 def test_prefs_dock_and_corner_queue(page, page_errors):
     prefs = open_prefs(page)
 
-    # 四块：工具条、目录（都是 .mgis-pref-block），图层、图例区、缩放（.mgis-pref-row）
-    assert prefs.locator(".mgis-pref-block").count() == 2
-    assert prefs.locator(".mgis-pref-row").count() == 3
-    catalog_block = prefs.locator(".mgis-pref-block").nth(1)
+    # 四块：工具条、展示区、图层管理器、目录（都是 .mgis-pref-block），图例区、缩放（.mgis-pref-row）
+    assert prefs.locator(".mgis-pref-block").count() == 4
+    assert prefs.locator(".mgis-pref-row").count() == 2
+    layer_block = prefs.locator(".mgis-pref-block").filter(has_text="图层管理器").first
+    zoom_row = prefs.locator(".mgis-pref-row").filter(has_text="缩放按钮").first
+    catalog_block = prefs.locator(".mgis-pref-block").filter(has_text="目录").first
     assert "目录" in catalog_block.inner_text()
     assert catalog_block.get_by_role("button", name="侧栏", exact=True).count() == 1
     assert catalog_block.get_by_role("button", name="停靠", exact=True).count() == 1
@@ -62,15 +64,15 @@ def test_prefs_dock_and_corner_queue(page, page_errors):
 
     # 图层搬到左上：浮层跟着按钮换角
     prefs = open_prefs(page)
-    prefs.locator(".mgis-pref-row").nth(0).get_by_role("button", name="左上").click()
+    layer_block.get_by_role("button", name="左上").click()
     page.wait_for_timeout(300)
     assert page.locator(".mgis-layer-panel--tl").count() == 1
 
     # 缩放搬去右下、再搬回左上：斜着挪没有方向感，顺着原来的竖排走
-    prefs.locator(".mgis-pref-row").nth(2).get_by_role("button", name="右下").click()
+    zoom_row.get_by_role("button", name="右下").click()
     page.wait_for_timeout(300)
     assert page.locator(".mgis-corner--br .mgis-zoom").count() == 1
-    prefs.locator(".mgis-pref-row").nth(2).get_by_role("button", name="左上").click()
+    zoom_row.get_by_role("button", name="左上").click()
     page.wait_for_timeout(350)
 
     top = stage_top(page)
@@ -80,18 +82,18 @@ def test_prefs_dock_and_corner_queue(page, page_errors):
     assert max(item[1] for item in cells) > top + 10, "后来的缩放竖着摞在下面"
 
     # 关掉贴角的图层：缩放自己补到角上
-    prefs.locator(".mgis-pref-row").nth(0).get_by_role("switch").click()
+    layer_block.get_by_role("switch").click()
     page.wait_for_timeout(350)
     assert page.locator(".mgis-layer-panel").count() == 0
     zoom_top = page.evaluate(
         "() => Math.round(document.querySelector('.mgis-corner--tl .mgis-zoom')"
         ".getBoundingClientRect().top)")
     assert zoom_top == top + 10, f"补齐后贴角：{zoom_top} vs {top + 10}"
-    assert prefs.locator(".mgis-pref-row").nth(0).locator(".mgis-choice.is-off").count() == 1, \
+    assert layer_block.locator(".mgis-choice.is-off").count() == 1, \
         "关掉后角位变灰"
 
     # 再打开：图层从右上角来的，按横排接在缩放右边，不再抢角落
-    prefs.locator(".mgis-pref-row").nth(0).get_by_role("switch").click()
+    layer_block.get_by_role("switch").click()
     page.wait_for_timeout(350)
     cells = corner_cells(page, "tl")
     assert len(cells) == 2
@@ -100,16 +102,16 @@ def test_prefs_dock_and_corner_queue(page, page_errors):
     assert page.locator(".mgis-corner--tl .mgis-layer-btn").count() == 1
 
     # 缩放整块关掉：地图上没有 +/−
-    prefs.locator(".mgis-pref-row").nth(2).get_by_role("switch").click()
+    zoom_row.get_by_role("switch").click()
     page.wait_for_timeout(300)
     assert page.locator(".mgis-zoom").count() == 0
-    prefs.locator(".mgis-pref-row").nth(2).get_by_role("switch").click()
+    zoom_row.get_by_role("switch").click()
     page.wait_for_timeout(300)
     assert page.locator(".mgis-zoom").count() == 1
 
     # 收回默认：图层右上、缩放左上
-    prefs.locator(".mgis-pref-row").nth(0).get_by_role("button", name="右上").click()
-    prefs.locator(".mgis-pref-row").nth(2).get_by_role("button", name="左上").click()
+    layer_block.get_by_role("button", name="右上").click()
+    zoom_row.get_by_role("button", name="左上").click()
     page.wait_for_timeout(300)
     assert page.locator(".mgis-layer-panel--tr").count() == 1
     assert page.locator(".mgis-dock--h-bottom").count() == 1
@@ -126,3 +128,4 @@ def test_prefs_dock_and_corner_queue(page, page_errors):
     close_prefs(page)
     assert page.locator(".mgis-prefs").count() == 0
     assert not page_errors
+

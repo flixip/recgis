@@ -35,7 +35,8 @@ def test_share_page_is_a_readonly_map(fresh: Api, browser) -> None:
         assert page.locator(".mgis-share-title").inner_text() == "分享出去的一张"
         assert page.locator(".mgis-share-badge").inner_text() == "只读"
         assert page.locator(".mgis-share-list .mgis-layer-row").count() == 2
-        assert page.locator(".mgis-share-zoom button").count() == 2
+        # 缩放不再有分享页专版：和工作台同一件控件（Viewer 的角落队列里）
+        assert page.locator(".mgis-zoom button").count() == 2
 
         # 栅格和矢量都真的画出来了（矢量端点回的是 FeaturePage，包里那层 geojson 才是几何）
         page.wait_for_selector(".leaflet-tile-loaded")

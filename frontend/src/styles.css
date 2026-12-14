@@ -334,7 +334,9 @@ body {
 .mgis-dock-layer > * { pointer-events: auto; }
 .mgis-dock { position: absolute; display: flex; gap: 8px; }
 .mgis-dock--h-bottom {
-  bottom: 14px; left: 50%; transform: translateX(-50%);
+  /* 56 = 角队列那一行（10 边距 + 32 按钮 + 14）之上：底边的横条不跟四角控件抢同一条带，
+     地图被侧栏压窄时（目录 + 地图侧栏同时开）也不会把目录把手盖住 */
+  bottom: 56px; left: 50%; transform: translateX(-50%);
   flex-direction: column; align-items: center;
 }
 .mgis-dock--h-top {
@@ -2006,3 +2008,115 @@ body {
    （要压过 .mgis-showcase .mgis-chart-card-head b 那条，特异性得给够） */
 .mgis-showcase .mgis-chart-card-head.mgis-showcase-block-head b { padding-right: 4px; }
 .mgis-showcase-block-head { gap: 8px; }
+
+/* ------------------------------------------------------------ 地图侧栏与顶栏的"这张图"
+ *
+ * 工程化的第一步是让"当前这张图"成为看得见、存得住的东西：顶栏写名字与状态，
+ * 侧栏列全部地图。两条都吃同一套变量，跟着主题走。
+ */
+.mgis-nav-map { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+.mgis-nav-maptoggle {
+  display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 320px;
+  height: 28px; padding: 0 9px; cursor: pointer;
+  border: 1px solid var(--mgis-line); border-radius: 999px;
+  background: var(--mgis-surface-2); color: var(--mgis-text-strong);
+  font-size: var(--mgis-fs); font-family: inherit;
+}
+.mgis-nav-maptoggle:hover { background: var(--mgis-btn-hover); }
+.mgis-nav-maptoggle.is-on { border-color: var(--mgis-accent-line, var(--mgis-accent)); }
+.mgis-nav-mapname {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-weight: 600;
+}
+.mgis-nav-badge {
+  flex: none; padding: 1px 6px; border-radius: 999px;
+  font-size: 10px; font-style: normal; letter-spacing: .02em;
+  color: var(--mgis-text-soft); background: var(--mgis-surface-3, rgba(127,127,127,.14));
+}
+.mgis-nav-badge.is-draft { color: var(--mgis-accent); background: var(--mgis-accent-soft, rgba(47,111,237,.14)); }
+.mgis-nav-badge.is-dirty { color: var(--mgis-warn, #b06a00); background: var(--mgis-warn-soft, rgba(214,138,0,.16)); }
+.mgis-nav-save { flex: none; }
+
+/* 侧栏本体：一条竖栏，宽度定死；中间的地图跟着让位（和目录侧栏一个语言） */
+.mgis-rail {
+  width: 260px; height: 100%; flex: none;
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--mgis-side-bg); border-right: 1px solid var(--mgis-line);
+}
+/* 抬头/脚注不复用 .mgis-side-head--那边是"目录列"的身份，这边是地图列，各有各的 */
+.mgis-rail-head {
+  flex: none; display: flex; align-items: center; gap: 8px;
+  height: 38px; padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--mgis-line);
+}
+.mgis-rail-title {
+  font-size: var(--mgis-fs); font-weight: 600; letter-spacing: .04em;
+  color: var(--mgis-text-mid);
+}
+.mgis-rail-foot {
+  flex: none; display: flex; flex-direction: column; gap: 4px;
+  padding: 6px 10px 8px; border-top: 1px solid var(--mgis-line);
+  background: var(--mgis-side-head-bg);
+}
+.mgis-rail-hint { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+
+.mgis-rail-current {
+  flex: none; padding: 10px 12px 12px;
+  border-bottom: 1px solid var(--mgis-line);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.mgis-rail-row { display: flex; align-items: center; gap: 6px; }
+.mgis-rail-name {
+  flex: 1; min-width: 0; height: 26px; padding: 0 7px;
+  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface-2); color: var(--mgis-text-strong);
+  font-size: var(--mgis-fs); font-family: inherit; font-weight: 600;
+}
+.mgis-rail-name:focus { outline: none; border-color: var(--mgis-accent); }
+.mgis-rail-badge {
+  flex: none; padding: 2px 7px; border-radius: 999px; font-size: 10px;
+  color: var(--mgis-text-soft); background: var(--mgis-surface-3, rgba(127,127,127,.14));
+}
+.mgis-rail-badge.is-draft { color: var(--mgis-accent); background: var(--mgis-accent-soft, rgba(47,111,237,.14)); }
+.mgis-rail-badge.is-dirty { color: var(--mgis-warn, #b06a00); background: var(--mgis-warn-soft, rgba(214,138,0,.16)); }
+.mgis-rail-actions { display: flex; gap: 6px; }
+.mgis-rail-actions .mgis-btn { flex: 1; text-align: center; }
+.mgis-rail-meta { font-size: var(--mgis-fs-sm); color: var(--mgis-text-soft); }
+.mgis-rail-error {
+  font-size: var(--mgis-fs-sm); color: var(--mgis-danger);
+  background: var(--mgis-danger-soft); border-radius: var(--mgis-radius-sm); padding: 6px 8px;
+}
+
+.mgis-rail-list { flex: 1; min-height: 0; overflow: auto; padding: 8px 8px 12px; }
+.mgis-rail-label {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 4px 6px; font-size: var(--mgis-fs-sm); color: var(--mgis-text-soft);
+}
+.mgis-rail-label em { font-style: normal; opacity: .8; }
+.mgis-rail-empty {
+  padding: 10px 6px; font-size: var(--mgis-fs-sm); color: var(--mgis-text-soft); line-height: 1.6;
+}
+.mgis-rail-item {
+  display: flex; align-items: center; gap: 2px; padding: 0 2px 0 0;
+  border-radius: var(--mgis-radius-sm);
+}
+.mgis-rail-item:hover { background: var(--mgis-row-hover, rgba(127,127,127,.08)); }
+.mgis-rail-item.is-current { background: var(--mgis-row-on, rgba(47,111,237,.12)); }
+.mgis-rail-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px;
+  padding: 7px 8px; border: 0; background: none; cursor: pointer; text-align: left;
+  color: var(--mgis-text-mid); font-size: var(--mgis-fs); font-family: inherit;
+}
+.mgis-rail-dot {
+  flex: none; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--mgis-line-strong);
+}
+.mgis-rail-item.is-current .mgis-rail-dot { background: var(--mgis-accent); }
+.mgis-rail-item-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--mgis-text-strong);
+}
+.mgis-rail-open em { flex: none; font-style: normal; font-size: 10px; color: var(--mgis-text-soft); }
+.mgis-rail-confirm { display: flex; gap: 6px; padding-right: 4px; }
+.mgis-link.is-danger { color: var(--mgis-danger); }
