@@ -42,13 +42,18 @@ VECTOR_EXT = {".shp", ".geojson", ".json", ".gpkg", ".kml", ".gml"}
 
 
 class CliError(Exception):
-    """一次可预期的失败：有退出码、有一句人话、最好还有下一步建议。"""
+    """一次可预期的失败：有退出码、有一句人话、最好还有下一步建议。
 
-    def __init__(self, code: int, message: str, hint: str = "") -> None:
+    `status` 是上游的 HTTP 码（连不上就是 0）：退出码只分"用法错了 / 被拒了 / 连不上"，
+    但有些动作要按 404 单独处理——比如删一批 id，中间有一条本来就没有，不该中断。
+    """
+
+    def __init__(self, code: int, message: str, hint: str = "", status: int = 0) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.hint = hint
+        self.status = status
 
 
 # ------------------------------------------------------------------ 传输
@@ -79,7 +84,8 @@ def call(method: str, path: str, payload: Any = None, *,
         if isinstance(detail, list):                  # FastAPI 的 422 是一串定位信息
             detail = "; ".join(str(item.get("msg", item)) for item in detail)
         code = CONFLICT if exc.code == 409 else REJECTED
-        raise CliError(code, f"{method} {path} 被拒（HTTP {exc.code}）：{detail}") from exc
+        raise CliError(code, f"{method} {path} 被拒（HTTP {exc.code}）：{detail}",
+                       status=exc.code) from exc
     except urllib.error.URLError as exc:
         raise CliError(UNREACHABLE, f"连不上 minigis（{url}）：{exc.reason}", HINT_DOWN) from exc
     except TimeoutError as exc:
@@ -215,7 +221,7 @@ def cmd_caps(args: argparse.Namespace) -> int:
             if fields:
                 lines.append(f"  {'':<12} 参数：{fields}")
         lines.append("")
-        lines.append("动词：status · caps · ls · publish · info · map · share · unshare · tool · serve")
+        lines.append("动词：status · caps · ls · publish · unpublish · info · map · share · unshare · tool · serve")
         return "\n".join(lines)
 
     return emit(args, data, human)
@@ -491,6 +497,38 @@ def cmd_unshare(args: argparse.Namespace) -> int:
     ]))
 
 
+def cmd_unpublish(args: argparse.Namespace) -> int:
+    """把服务从注册表里摘掉（`publish` 的反面）。
+
+    只动服务，不动数据：文件还在盘上，`.minigis` 里那条登记没了。图里引用过它的层
+    会变成"真源不在"，所以先把图打开看一眼再删——这里不替你检查引用，只在售后提示。
+    """
+    base = base_url(args)
+    ids = [str(item).strip() for item in (args.service or []) if str(item).strip()]
+    if not ids and args.stale:
+        services = call("GET", "/api/services", base=base).get("services", [])
+        ids = [item["id"] for item in services if item.get("stale")]
+        if not ids:
+            return emit(args, {"deleted": [], "missing": []}, lambda: "没有失效的服务（真源都还在）")
+    if not ids:
+        raise CliError(USAGE, "要给服务 id", "看服务：`mgis ls`；也可以 `--stale` 一次清掉失效的")
+    done, missing = [], []
+    for sid in ids:
+        try:
+            call("DELETE", f"/api/services/{urllib.parse.quote(sid)}", base=base)
+        except CliError as err:
+            if err.status == 404:
+                missing.append(sid)
+                continue
+            raise
+        done.append(sid)
+    data = {"deleted": done, "missing": missing}
+    return emit(args, data, lambda: "\n".join(
+        [f"✓ 删掉 {len(done)} 个服务：{', '.join(done)}" if done else "（没删到任何服务）"]
+        + ([f"  跳过 {len(missing)} 个（本来就没有）：{', '.join(missing)}"] if missing else [])
+        + ["  数据文件没动；引用过它的图层会显示“真源不在”。"]))
+
+
 def cmd_tool(args: argparse.Namespace) -> int:
     base = base_url(args)
     try:
@@ -595,6 +633,10 @@ def build() -> argparse.ArgumentParser:
     item = add("info", cmd_info, "看一个文件的属性（栅格/矢量自动认）")
     item.add_argument("-f", "--file", nargs=1, required=True, metavar="PATH")
     item.add_argument("-e", "--expression", help="栅格：按一条公式看结果（如 (b4-b3)/(b4+b3)）")
+
+    item = add("unpublish", cmd_unpublish, "删服务（摘掉登记，不动文件）")
+    item.add_argument("service", nargs="*", help="服务 id，可给多个")
+    item.add_argument("--stale", action="store_true", help="一次删掉所有失效的（真源不在了）")
 
     item = add("map", cmd_map, "建图 / 一次成型 / 切图 / 加层 / 移层 / 看图")
     item.add_argument("action", choices=["new", "create", "use", "add", "rm", "show"])

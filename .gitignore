@@ -25,3 +25,5 @@ node_modules/
 # 插件页单独构建的产物（拷进 dsh 插件的 web-dist，不进库）
 dist-embed/
 dist-dsh/
+# 提交信息用的临时文件
+run_msg.txt

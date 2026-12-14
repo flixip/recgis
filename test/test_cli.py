@@ -86,6 +86,35 @@ def test_publish_many_files_goes_mosaic(wire, capsys):
     assert sent["last"][1] == "/api/mosaic" and sent["last"][2]["paths"] == ["a.tif", "b.tif"]
 
 
+def test_unpublish_deletes_each_id(wire, capsys):
+    w, sent = wire
+    w.on("DELETE", "/api/services/s1", {"deleted": True, "id": "s1"})
+    w.on("DELETE", "/api/services/s2", {"deleted": True, "id": "s2"})
+    code, out = run(capsys, ["unpublish", "s1", "s2", "--json"])
+    assert code == cli.OK
+    assert json.loads(out.out)["data"]["deleted"] == ["s1", "s2"]
+
+
+def test_unpublish_skips_missing(wire, capsys):
+    """已经没了的服务不算失败：删十来个的时候，中间有一条对不上不该中断。"""
+    w, _ = wire
+
+    def gone(_payload=None):
+        raise cli.CliError(cli.REJECTED, "服务不存在（可能已被删除）", status=404)
+
+    w.on("DELETE", "/api/services/s1", gone)
+    code, out = run(capsys, ["unpublish", "s1", "--json"])
+    assert code == cli.OK
+    payload = json.loads(out.out)["data"]
+    assert payload["deleted"] == [] and payload["missing"] == ["s1"]
+
+
+def test_unpublish_needs_an_id(wire, capsys):
+    code, out = run(capsys, ["unpublish", "--json"])
+    assert code == cli.USAGE
+    assert "服务 id" in out.out
+
+
 def test_bad_params_json_is_usage_error(wire, capsys):
     code, out = run(capsys, ["tool", "cog", "-p", "{不是 json}"])
     assert code == cli.USAGE == 1
