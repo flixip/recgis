@@ -29,6 +29,14 @@ interface Row {
 /** 表不会出现在分享页的图层里（后端发布时就算 missing），补键只为类型闭合 */
 const KIND_LABEL: Record<ShareLayerDto['kind'], string> = { raster: '栅', vector: '矢', mosaic: '镶', table: '表' }
 
+/** 快照时刻：本地时区的一句话，只挂在 badge 的 tooltip 上，不占版面 */
+function stamp(seconds: number): string {
+  const at = new Date(seconds * 1000)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `快照 · ${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`
+    + ` ${pad(at.getHours())}:${pad(at.getMinutes())}`
+}
+
 export function SharedMap({ token }: { token: string }) {
   const [doc, setDoc] = useState<ShareViewDto | null>(null)
   const [rows, setRows] = useState<Row[]>([])
@@ -202,9 +210,12 @@ export function SharedMap({ token }: { token: string }) {
     <div className="mgis-share">
       <header className="mgis-share-bar">
         <b className="mgis-share-title">{doc.map.name}</b>
-        <span className="mgis-share-badge">只读</span>
+        {/* 这一页是快照，不是活引用：说清楚"定格在哪一刻"，省得观看者以为作者刚改完 */}
+        <span className="mgis-share-badge" title={doc.took_at ? stamp(doc.took_at) : undefined}>
+          只读
+        </span>
         {doc.missing > 0 && (
-          <span className="mgis-share-warn">{doc.missing} 个图层已失效</span>
+          <span className="mgis-share-warn">{doc.missing} 个图层当时已失效</span>
         )}
         <span className="mgis-spacer" />
         <span className="mgis-share-brand">minigis</span>

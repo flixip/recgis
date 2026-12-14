@@ -33,6 +33,7 @@ from __future__ import annotations
 import json
 import os
 import string
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -48,7 +49,7 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 
 from minigis.catalog import (
-    Catalog, MAP_UNSET, MapError, MapStore,
+    Catalog, MAP_UNSET, MapError, MapStore, Snapshot,
     ServiceError, ServiceStore, ShareStore, UNSET, parse_chart_spec,
     parse_map_charts, parse_map_layers, raster_brief,
 )
@@ -703,7 +704,8 @@ def api_service_delete(sid: str) -> dict[str, Any]:
 #
 # 地图是第四个一等对象：数据（catalog）、服务（service）、地图（maps.json）、分享（shares.json）。
 # 一条硬规则：地图只存 service id，不复制 render——服务是唯一真相。
-# 分享是**只读投影**：写路由在这个命名空间下根本不存在（POST 会 405，不是 403）。
+# 分享是**快照**：挂出去那一下把整份观看所需拍进 token 里，之后工作区怎么改都不动它；
+# 撤销 = 删 token，快照跟着没。写路由在分享命名空间下根本不存在（POST 会 405，不是 403）。
 
 
 def _need_map(mid: str):
@@ -850,19 +852,29 @@ def api_map_delete(mid: str) -> dict[str, Any]:
 
 @app.post("/api/maps/{mid}/share")
 def api_map_share(mid: str, request: Request) -> dict[str, Any]:
-    """把这张地图挂出去：一张图一个 token，重复调用返回同一个（要换链接先撤销）。"""
+    """把这张地图挂出去：先要 token（瓦片地址里要拼它），再把这一版拍成快照。
+
+    重复调用 = 用工作区**当前**这一版重拍，token 不变——链接不漂移，内容跟着作者走。
+    要撤就是删这条 token：快照住在记录里，一起没。
+    """
     doc = _need_map(mid)
     share = SHARES.create(doc.id)
+    frozen = SHARES.freeze(share.token, _build_snapshot(share))
+    share = frozen or share
     base = str(request.base_url).rstrip("/")
     return {"token": share.token, "map_id": doc.id,
-            "url": f"{base}/s/{share.token}", "created_at": share.created_at}
+            "url": f"{base}/s/{share.token}", "created_at": share.created_at,
+            "took_at": share.snapshot.took_at if share.snapshot else 0}
 
 
 @app.delete("/api/shares/{token}")
 def api_share_delete(token: str) -> dict[str, Any]:
-    if not SHARES.delete(token):
+    """撤分享：这条 token 连同它那份快照一起删，链接立刻失效。"""
+    share = SHARES.get(token)
+    if share is None or not SHARES.delete(token):
         raise HTTPException(404, "分享链接不存在（可能已撤销）")
-    return {"deleted": True, "token": token}
+    return {"deleted": True, "token": token, "map_id": share.map_id,
+            "snapshot": share.snapshot is not None}
 
 
 def _share_legend(service) -> dict[str, Any] | None:
@@ -883,13 +895,32 @@ def _share_legend(service) -> dict[str, Any] | None:
         return None                                # 色标算不出来不该让整张图打不开
 
 
-def _share_payload(share) -> dict[str, Any]:
-    """只读投影：只含这张图引用到的服务，瓦片地址已把 token 拼进去。"""
+def _frozen_tiles(service, path: Path | None) -> dict[str, Any]:
+    """这一刻这一层怎么出图：真源 + 那份 render + rev。
+
+    render 存服务自己那份 config（服务发布时就落好了具体值，不会等于"看情况"）。
+    快照之后服务改了渲染，观看者那屏**不动**——他要看的是作者拍的那一刻；
+    想让别人看到新画法就重拍一次（同一个 token）。
+    """
+    raw = service.render if isinstance(service.render, dict) else None
+    return {"kind": service.kind,
+            "path": path.as_posix() if path else None,
+            "render": dict(raw) if raw else None,
+            "rev": service.rev}
+
+
+def _build_snapshot(share) -> Snapshot:
+    """拍一张：这张图此刻的全部观看所需，一次算完，此后只读这份。
+
+    层只认服务的 id 与真源；图的数据在这里算一次——观看者不碰表、不碰 catalog，
+    表改了也不会让谁正在讲的这张图变样。
+    """
     doc = MAPS.get(share.map_id)
     if doc is None:
         raise HTTPException(404, "这张地图已被删除，分享链接失效")
 
     layers: list[dict[str, Any]] = []
+    sources: dict[str, dict[str, Any]] = {}
     missing = 0
     for item in doc.layers:
         service = SERVICES.get(item.service)
@@ -911,8 +942,11 @@ def _share_payload(share) -> dict[str, Any]:
                               f"/{{z}}/{{x}}/{{y}}.png?rev={service.rev}")
             entry["features"] = None
         layers.append(entry)
+        # 外部服务没有真源，也就没有能耗材出图的瓦片：记一条壳，观看者那边照原样列着
+        local = service.source == "local" and service.path is not None
+        sources[service.id] = _frozen_tiles(
+            service, service.path if local else None)
 
-    # 图不是图层，但它跟着地图走：数据在服务端一次算好，观看者不碰表、不碰 catalog
     charts: list[dict[str, Any]] = []
     for chart in doc.charts:
         spec, data = _chart_data(chart)
@@ -922,13 +956,30 @@ def _share_payload(share) -> dict[str, Any]:
                        "name": service.name if service else "",
                        "spec": spec, "data": data})
 
-    return {"token": share.token,
-            "map": {"id": doc.id, "name": doc.name,
-                    "view": doc.view.to_dict(), "basemap": doc.basemap,
-                    # 布局跟着图走：观看者看到的是发布者当初排的那一版
-                    # （图层管理器是浮块还是排进右列），不是分享页自己定的默认
-                    "layout": doc.layout.to_dict()},
-            "layers": layers, "missing": missing, "charts": charts,
+    return Snapshot(
+        map={"id": doc.id, "name": doc.name,
+             "view": doc.view.to_dict(), "basemap": doc.basemap,
+             # 布局跟着图走：观看者看到的是发布者当初排的那一版
+             # （图层管理器是浮块还是排进右列），不是分享页自己定的默认
+             "layout": doc.layout.to_dict()},
+        layers=tuple(layers), charts=tuple(charts), missing=missing,
+        sources=sources, took_at=time.time(),
+    )
+
+
+def _share_snapshot(share) -> Snapshot:
+    """拿这条链接的快照。老 token（有这个能力之前挂出去的）第一次被读时补拍一份，
+    从此也冻住——不然老链接会一直活着，而新链接冻着，同一种东西两种行为。"""
+    if share.snapshot is not None:
+        return share.snapshot
+    made = _build_snapshot(share)
+    SHARES.freeze(share.token, made)
+    return made
+
+
+def _share_payload(share) -> dict[str, Any]:
+    """只读投影：整份来自快照，一个字段都不现查。"""
+    return {"token": share.token, **_share_snapshot(share).view(),
             "allow": {"toggle": True, "opacity": True},
             "created_at": share.created_at}
 
@@ -939,35 +990,57 @@ def api_share_view(token: str) -> dict[str, Any]:
     return _share_payload(_need_share(token))
 
 
+def _snapshot_tile(token: str, info: dict[str, Any], z: int, x: int, y: int) -> Response:
+    """按快照里那份 render 出一张瓦片：和工作台同一条 titiler 链，只是参数不再现查服务。"""
+    raw = info.get("path")
+    if not raw:
+        raise HTTPException(404, "这一层是外部服务：快照里没有它的瓦片")
+    path = Path(raw)
+    if not path.exists():
+        raise HTTPException(404, f"快照指向的真源不在了：{raw}")
+    if not _tile_covers(z, x, y, path.as_posix()):
+        return Response(content=BLANK_TILE, media_type="image/png",
+                        headers={"Cache-Control": f"public, max-age={TILE_TTL}, immutable",
+                                 "X-Minigis-Cache": "blank"})
+    config = info.get("render")
+    key = ("share", token, z, x, y)
+    if info.get("kind") == "mosaic":
+        first, _count = _mosaic_first(path)
+        spec = (render.parse_render(config, strict=True) if config
+                else _auto(str(first)))
+        row = None if spec.base.stretch.spans else _row(str(first), spec.base.expression)
+        params = spec.to_titiler(source=path.as_posix(), row=row)
+        return _tile_response(key, f"{TITILER}/mosaic/tiles/WebMercatorQuad/{z}/{x}/{y}.png?"
+                                   + urllib.parse.urlencode(params))
+    spec = render.parse_render(config, strict=True) if config else _auto(str(path))
+    return _tile_response(
+        key, _titiler_url(str(path), spec, f"/tiles/WebMercatorQuad/{z}/{x}/{y}.png"))
+
+
 @app.get("/api/share/{token}/tiles/{sid}/{z}/{x}/{y}.png")
 def api_share_tile(token: str, sid: str, z: int, x: int, y: int) -> Response:
-    """分享瓦片：先验 sid 在这张图的集合里，再走与工作台完全同一条出图链。
+    """分享瓦片：先验 sid 在快照里，再按快照冻住的那份渲染出图。
 
-    token 的作用域是"一组引用"——拿着它读不到别的服务，这是只读的第三道闸。
+    token 的作用域是"一组引用"——拿着它读不到快照之外的服务，这是只读的第三道闸。
     """
-    share = _need_share(token)
-    doc = MAPS.get(share.map_id)
-    if doc is None:
-        raise HTTPException(404, "这张地图已被删除，分享链接失效")
-    if sid not in {item.service for item in doc.layers}:
+    snapshot = _share_snapshot(_need_share(token))
+    info = snapshot.sources.get(sid)
+    if info is None:
         raise HTTPException(404, "这个服务不在这张图里")
-    return api_service_tile(sid, z, x, y)
+    return _snapshot_tile(token, info, z, x, y)
 
 
 @app.get("/api/share/{token}/features/{sid}")
 def api_share_features(token: str, sid: str, layer: str | None = None) -> dict[str, Any]:
     """分享里的矢量层：要素已转 WGS84，与工作台同一条读取路径。"""
-    share = _need_share(token)
-    doc = MAPS.get(share.map_id)
-    if doc is None:
-        raise HTTPException(404, "这张地图已被删除，分享链接失效")
-    if sid not in {item.service for item in doc.layers}:
+    snapshot = _share_snapshot(_need_share(token))
+    info = snapshot.sources.get(sid)
+    if info is None:
         raise HTTPException(404, "这个服务不在这张图里")
-    service = SERVICES.get(sid)
-    if service is None or service.path is None or service.kind != "vector":
+    if info.get("kind") != "vector" or not info.get("path"):
         raise HTTPException(404, "这一层不是矢量服务")
     try:
-        return CATALOG.features(service.path, layer=layer).to_dict()
+        return CATALOG.features(Path(str(info["path"])), layer=layer).to_dict()
     except Exception as exc:                       # noqa: BLE001
         raise _catalog_failure(exc) from exc
 

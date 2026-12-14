@@ -211,7 +211,7 @@ def cmd_caps(args: argparse.Namespace) -> int:
             if fields:
                 lines.append(f"  {'':<12} 参数：{fields}")
         lines.append("")
-        lines.append("动词：status · caps · ls · publish · info · map · share · tool · serve")
+        lines.append("动词：status · caps · ls · publish · info · map · share · unshare · tool · serve")
         return "\n".join(lines)
 
     return emit(args, data, human)
@@ -293,8 +293,10 @@ def cmd_map(args: argparse.Namespace) -> int:
         doc = call("GET", f"/api/maps/{urllib.parse.quote(mid)}", base=base)
 
         def human() -> str:
+            shares = doc.get("shares") or []
             meta = (f"{doc['id']}「{doc['name']}」  中心 {doc['view']['center']} z{doc['view']['zoom']}"
-                    f"  底图 {doc.get('basemap') or '无'}")
+                    f"  底图 {doc.get('basemap') or '无'}"
+                    f"  分享 {', '.join(shares) or '（未挂出）'}")
             rows = [[index, item["service"], "是" if item["visible"] else "否",
                      f"{round(item['opacity'] * 100)}%"] for index, item in enumerate(doc["layers"])]
             body = table(["#", "服务", "显示", "透明度"], rows) if rows else "（空图）"
@@ -334,7 +336,34 @@ def cmd_share(args: argparse.Namespace) -> int:
     data = {**result, "url": url}
     return emit(args, data, lambda: "\n".join([
         f"✓ 已挂出：{url}",
-        "  （只读页；撤销用 DELETE /api/shares/" + result["token"] + "）",
+        "  （这一版已拍成快照，之后工作区再改也不动它；重跑一次 = 按当前这版重拍）",
+        f"  撤销：`mgis unshare --token {result['token']}`",
+    ]))
+
+
+def cmd_unshare(args: argparse.Namespace) -> int:
+    """撤分享：删的是那条 token，快照住在里面，一起没。
+
+    `--token` 直接指一条；不给就从当前图上找——一张图最多一条，多于一条让用户挑，
+    不替他猜（撤错的那一条没法撤销撤销）。
+    """
+    base = base_url(args)
+    token = (args.token or "").strip()
+    if not token:
+        mid = current_map(args, base)
+        doc = call("GET", f"/api/maps/{urllib.parse.quote(mid)}", base=base)
+        tokens = doc.get("shares") or []
+        if not tokens:
+            raise CliError(REJECTED, f"图 {mid} 没挂出去（没有分享链接）",
+                           "挂出去：`mgis share`")
+        if len(tokens) > 1:
+            raise CliError(USAGE, f"图 {mid} 有 {len(tokens)} 条分享链接",
+                           "用 --token 指定撤哪条，先 `mgis map show` 看")
+        token = tokens[0]
+    gone = call("DELETE", f"/api/shares/{urllib.parse.quote(token)}", base=base)
+    return emit(args, gone, lambda: "\n".join([
+        f"✓ 已撤销 {token}（链接立刻失效，那份快照也删了）",
+        f"  图 {gone.get('map_id', '?')} 本身还在工作区，要再挂一条：`mgis share`",
     ]))
 
 
@@ -451,9 +480,13 @@ def build() -> argparse.ArgumentParser:
     item.add_argument("--opacity", type=float, default=1.0, help="add 用：0–1，默认 1")
     item.add_argument("--hidden", action="store_true", help="add 用：加进去但先不显示")
 
-    item = add("share", cmd_share, "把当前图挂成只读链接")
+    item = add("share", cmd_share, "把当前图挂成只读链接（顺带拍一份快照）")
     item.add_argument("--map", help="哪张图（默认上次用的那张）")
     item.add_argument("--public", metavar="URL", help="对外地址（反代/端口映射时用）")
+
+    item = add("unshare", cmd_unshare, "撤销分享链接（连带删掉那份快照）")
+    item.add_argument("--map", help="哪张图（默认上次用的那张）")
+    item.add_argument("--token", help="撤哪条链接（不给就从当前图上找）")
 
     item = add("tool", cmd_tool, "跑一个工具（cog / mosaic / expression）")
     item.add_argument("tool", help="工具 id，见 `mgis caps`")

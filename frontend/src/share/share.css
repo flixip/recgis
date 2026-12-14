@@ -147,15 +147,9 @@
    两者用不同强度，才分得清"随手划过"和"我在这层上调" */
 .mgis-share-list .mgis-layer-row { cursor: pointer; }
 
-/* 缩放：被推出来的角件，按钮是 工作台 那套。底子还是给一块，
-   否则按钮边界在影像上看不出来 */
-.mgis-share-tray .mgis-zoom {
-  box-shadow: 0 6px 20px rgba(0, 0, 0, .45);
-  background: rgba(8, 15, 26, .5);
-  border: 1px solid var(--mgis-glass-line);
-  border-radius: var(--mgis-radius-sm);
-  overflow: hidden;
-}
+/* 缩放：位置归这里的托盘，皮归工作台的 .mgis-zoom（底色/描边/圆角/阴影都在那边）。
+   以前这儿自己刷了一层半透明底，等于给分享页开了第二个特例——同一排按钮挪个地方
+   就换了个人。控件主题以后统一排，这里先不搞特例。 */
 
 /* 图例：左下角一叠，不套盒子——它本来就是一堆色块，再加个框反而碎 */
 .mgis-share-legends {
@@ -209,10 +203,7 @@
 /* 饼和柱的字色不在这里写：画布上的字是 canvas 画的，CSS 管不到。
    分享页没有压在影像上，ChartView 读页面变量就是一套深色字。 */
 
-/* 收起态的方块还留一小块底：它是按钮，得看得出能点 */
-.mgis-share .mgis-cube {
-  background: rgba(10, 18, 30, .55); border-color: var(--mgis-glass-line);
-}
+/* 收起态的方块也不另刷底：皮归工作台的 .mgis-cube */
 
 /* 窗口窄的时候两列会吃掉大半张图：clamp 的下限 210 已经在兜这一档了，
    这里不再单独改宽度，只把图层面板的高度再收一点 */

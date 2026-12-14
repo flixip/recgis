@@ -246,7 +246,8 @@ export interface MapDto {
   shares?: string[]
 }
 
-/** GET /api/share/{token}：只读投影。层已按集合过滤，失效层的服务不在 services 里。 */
+/** GET /api/share/{token}：一份**快照**（挂出去那一刻拍的），不是活引用。
+ *  层已按快照过滤；之后工作区怎么改、服务怎么删，这一份都不动。 */
 export interface ShareLayerDto {
   service: string
   name: string
@@ -272,12 +273,14 @@ export interface ShareViewDto {
          /** 发布者当初的布局：观看者看到的就是那一版（缺省按 float / sidebar） */
          layout?: MapLayoutDto }
   layers: ShareLayerDto[]
-  /** 图表面板：数据已在服务端聚合好，观看者不碰表也不碰 catalog */
+  /** 图表面板：数据已在服务端聚合好；这一份也跟着快照冻住，表改了它也不变 */
   charts: ShareChartDto[]
-  /** 地图引用了、但服务已不在的层数（前端据此提示"有图层失效"） */
+  /** 拍快照那一刻就失效、没冻进去的层数（前端据此提示"有图层已失效"） */
   missing: number
   allow: { toggle: boolean; opacity: boolean }
   created_at: number
+  /** 快照拍下来的时间（秒）；老 token 第一次被读时会补拍一份 */
+  took_at?: number
 }
 
 /** 图表的画法：一个维度、一个度量、一种聚合、一种图型。

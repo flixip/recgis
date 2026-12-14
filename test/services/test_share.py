@@ -1,9 +1,11 @@
-'''地图与分享：只读投影的口径 + 越权边界。
+'''地图与分享：快照的口径 + 越权边界。
 
-这一层守三件事：
-  1. 地图只存服务 id——投影时现查服务表，删了服务就是"失效层"，不是"图坏了"；
-  2. 分享 token 的作用域是一组引用——拿着它读不到别的服务；
-  3. 分享命名空间下没有写接口（不是 403，是"根本没有这个动作"）。
+这一层守四件事：
+  1. 地图只存服务 id——地图本身不复制渲染；
+  2. 分享是**快照**：挂出去那一下拍定，此后工作区怎么改都不动它，
+     要更新就重拍（同一个 token），要撤就删 token（快照跟着没）；
+  3. 分享 token 的作用域是一组引用——拿着它读不到快照之外的服务；
+  4. 分享命名空间下没有写接口（不是 403，是"根本没有这个动作"）。
 '''
 from __future__ import annotations
 
@@ -214,13 +216,134 @@ def test_share_is_readonly_and_scoped(root, registry):
 
 
 def test_share_marks_missing_layers(root, registry):
+    """拍的时候就已经失效的层：算 missing，不进快照（那一刻就画不出来，冻也没用）。"""
+    a = publish(root / "cat" / "a.tif")
+    mid = client.post("/api/maps", json={"layers": [a["id"]]}).json()["id"]
+    assert client.delete(f"/api/services/{a['id']}").status_code == 200
+    token = client.post(f"/api/maps/{mid}/share").json()["token"]
+
+    view = client.get(f"/api/share/{token}").json()
+    assert view["layers"] == [] and view["missing"] == 1
+
+
+def test_share_freezes_and_survives_workspace_edits(root, registry):
+    """快照拍完就独立：工作区加层、换底图、挪相机，观看者那屏一点没变。"""
+    a = publish(root / "cat" / "a.tif")
+    b = publish(root / "cat" / "b.tif")
+    mid = client.post("/api/maps", json={
+        "name": "冻结", "layers": [a["id"]], "basemap": None,
+        "view": {"center": [34.0, 113.0], "zoom": 8},
+    }).json()["id"]
+    token = client.post(f"/api/maps/{mid}/share").json()["token"]
+
+    client.patch(f"/api/maps/{mid}", json={
+        "layers": [a["id"], b["id"]], "basemap": "amap-img",
+        "view": {"center": [35.0, 114.0], "zoom": 11},
+    })
+
+    view = client.get(f"/api/share/{token}").json()
+    assert [layer["service"] for layer in view["layers"]] == [a["id"]]
+    assert view["map"]["basemap"] is None
+    assert view["map"]["view"] == {"center": [34.0, 113.0], "zoom": 8}
+    assert view["took_at"] > 0
+
+
+def test_republishing_refreshes_the_same_token(root, registry):
+    """重拍：token 不变（链接不漂移），内容换成工作区当前这一版。"""
+    a = publish(root / "cat" / "a.tif")
+    b = publish(root / "cat" / "b.tif")
+    mid = client.post("/api/maps", json={"layers": [a["id"]]}).json()["id"]
+    first = client.post(f"/api/maps/{mid}/share").json()["token"]
+
+    client.patch(f"/api/maps/{mid}", json={"layers": [a["id"], b["id"]]})
+    again = client.post(f"/api/maps/{mid}/share").json()["token"]
+    assert again == first
+    assert [layer["service"] for layer in client.get(f"/api/share/{first}").json()["layers"]] \
+        == [a["id"], b["id"]]
+
+
+def test_snapshot_keeps_what_was_deleted_from_the_workspace(root, registry):
+    """删服务是工作区里的事：快照里那层还站着，连真源路径与那份画法都还留着。"""
     a = publish(root / "cat" / "a.tif")
     mid = client.post("/api/maps", json={"layers": [a["id"]]}).json()["id"]
     token = client.post(f"/api/maps/{mid}/share").json()["token"]
 
     assert client.delete(f"/api/services/{a['id']}").status_code == 200
     view = client.get(f"/api/share/{token}").json()
-    assert view["layers"] == [] and view["missing"] == 1
+    assert [layer["service"] for layer in view["layers"]] == [a["id"]]
+    assert view["missing"] == 0
+
+    frozen = server.SHARES.get(token).snapshot.sources[a["id"]]
+    assert frozen["kind"] == "raster" and frozen["path"].endswith("a.tif")
+    assert isinstance(frozen["render"], dict)          # 那一刻的画法，不是"到时候再说"
+
+
+def test_chart_data_is_frozen_with_the_snapshot(root, registry):
+    """图的数据也是快照的一部分：表改了、图从文档里撤了，观看者那张图都不变。"""
+    sheet = root / "cat" / "cities.csv"
+    sheet.write_text("城市,人口\n郑州,100\n洛阳,80\n", encoding="utf-8")
+    table = publish(sheet)
+
+    mid = client.post("/api/maps", json={"charts": [{
+        "id": "c1", "service": table["id"], "slot": "left",
+        "spec": {"by": "城市", "measure": "人口", "agg": "sum", "kind": "bar"},
+    }]}).json()["id"]
+    token = client.post(f"/api/maps/{mid}/share").json()["token"]
+
+    sheet.write_text("城市,人口\n郑州,900\n洛阳,800\n", encoding="utf-8")
+    client.patch(f"/api/maps/{mid}", json={"charts": []})
+
+    view = client.get(f"/api/share/{token}").json()
+    assert len(view["charts"]) == 1
+    assert view["charts"][0]["data"]["series"][0]["values"] == [100, 80]
+
+
+def test_revoke_deletes_the_snapshot_with_the_token(root, registry):
+    """撤销分享 = 删 token：快照住在里面，一起没，没有第二处要清。"""
+    a = publish(root / "cat" / "a.tif")
+    mid = client.post("/api/maps", json={"layers": [a["id"]]}).json()["id"]
+    token = client.post(f"/api/maps/{mid}/share").json()["token"]
+    assert server.SHARES.get(token).snapshot is not None
+
+    gone = client.delete(f"/api/shares/{token}").json()
+    assert gone == {"deleted": True, "token": token, "map_id": mid, "snapshot": True}
+    assert server.SHARES.get(token) is None
+    assert client.get(f"/api/share/{token}").status_code == 404
+    # 图还在工作区，重新挂出来是一条新链接（新快照）
+    fresh = client.post(f"/api/maps/{mid}/share").json()["token"]
+    assert fresh != token
+
+
+def test_old_share_record_is_snapshotted_on_first_read(root, registry):
+    """这个能力之前挂出去的老 token：第一次被读到就补拍一份，从此也冻住。"""
+    a = publish(root / "cat" / "a.tif")
+    mid = client.post("/api/maps", json={"layers": [a["id"]]}).json()["id"]
+
+    path = registry[1].path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"version": 1, "shares": [
+        {"token": "oldtoken", "map_id": mid, "created_at": 1.0}]}, ensure_ascii=False),
+        encoding="utf-8")
+    from minigis.catalog import ShareStore
+
+    server.SHARES = ShareStore(path)                # 重新读盘，别用内存里那一份
+
+    view = client.get("/api/share/oldtoken").json()
+    assert [layer["service"] for layer in view["layers"]] == [a["id"]]
+    # 补拍之后落盘了：换一个 store 实例读回来，快照也在
+    assert ShareStore(path).get("oldtoken").snapshot is not None
+
+
+def test_snapshot_parser_is_forgiving():
+    """快照要么读全、要么当没有：一条坏记录不该让整条链接变成 500。"""
+    from minigis.catalog import parse_map_snapshot
+
+    assert parse_map_snapshot(None) is None
+    assert parse_map_snapshot({"layers": []}) is None           # 没有 map 就不算快照
+    made = parse_map_snapshot({"map": {"id": "x"}, "layers": [1, {"service": "s"}],
+                               "missing": "不是数", "took_at": "昨天"})
+    assert made is not None and [item["service"] for item in made.layers] == ["s"]
+    assert made.missing == 0 and made.took_at == 0.0
 
 
 def test_share_token_is_stable_and_revocable(root, registry):

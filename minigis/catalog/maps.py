@@ -7,10 +7,17 @@
 服务是唯一真相（改渲染 = bump rev，瓦片 URL 跟着变）；地图若复制一份 render，
 就出现第二个真相：服务改了色带，这张图还是旧的，且没人能解释为什么。
 
-所以分享是"活引用"：制图人改服务，观看者看到的图跟着变。要冻结是另一个开关
-（把 path + render 内联进地图），不是默认。
+**分享是快照，不是活引用。** 挂出去的那一下把"这张图此刻长什么样"整份拍下来
+（层、相机、底图、图表与它们的数据、排版、每层的画法），存进那条 token 里；
+此后工作区怎么改都不再影响它，观看者看到的就是发布者拍的那一刻。
+这不是浪费：活引用时"我看到的这一版"没有事实地位——制图人挪一张图、删一个服务，
+别人正在讲的这张图就悄悄变了，谁也说不清是哪一版。要更新就重拍（同一个 token），
+要撤就删 token，快照跟着没了。
 
-分享 token 的作用域是**一组引用**，不是"只读账号"：它能读的集合在创建时固定，
+一条硬规则仍不变：**地图只存服务 id，不复制渲染。** 快照里那份 render 是
+"此刻的画法"，是观看用的；它不回流、不成为服务的第二个真相。
+
+分享 token 的作用域是**一组引用**，不是"只读账号"：它能读的集合在快照那一刻固定，
 之后新发布的服务不会自动进来。写接口在分享命名空间下根本不存在（404，不是 403）——
 只读不能靠前端藏按钮。
 '''
@@ -383,21 +390,88 @@ class MapStore:
 
 
 @dataclass(frozen=True, slots=True)
+class Snapshot:
+    """一份冻住的只读投影：拍的那一刻是什么样，之后就一直是什么样。
+
+    为什么要有它：分享还是活引用时，制图人在工作区挪一张图、换个底图、删个服务，
+    观看者那屏跟着变——两条线互相干扰，"我看到的就是他给我的那一版"没有事实地位。
+    分成"一张文档"和"一份快照"两个概念之后：文档归工作区，快照归链接，
+    **撤销分享 = 删快照**，而工作区里那张图还在。
+
+    sources 是服务端自己用的冻结件（真源路径 + 那一刻的渲染 + rev），不进只读页：
+    观看者要知道"画成什么样"，不需要知道"文件在哪"。
+    """
+
+    map: dict[str, Any]
+    layers: tuple[dict[str, Any], ...] = ()
+    charts: tuple[dict[str, Any], ...] = ()
+    missing: int = 0
+    sources: dict[str, dict[str, Any]] = field(default_factory=dict)
+    took_at: float = 0.0
+
+    def view(self) -> dict[str, Any]:
+        """给观看者的那一份：有"画成什么样"，没有"文件在哪"。"""
+        return {"map": self.map, "layers": list(self.layers),
+                "charts": list(self.charts), "missing": self.missing,
+                "took_at": self.took_at}
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**self.view(), "sources": self.sources}
+
+
+def _num(raw: Any, default: float = 0.0) -> float:
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+def parse_snapshot(raw: Any) -> Snapshot | None:
+    """快照要么读全，要么当没有（回落到"读的时候再拍一份"，不炸整条链接）。
+
+    这里不判内容对不对：快照是已经拍完的成品，读的时候不该再解释一遍渲染参数。
+    """
+    if isinstance(raw, Snapshot):
+        return raw
+    if not isinstance(raw, dict) or not isinstance(raw.get("map"), dict):
+        return None
+    layers = raw.get("layers")
+    charts = raw.get("charts")
+    sources = raw.get("sources")
+    return Snapshot(
+        map=dict(raw["map"]),
+        layers=tuple(item for item in layers if isinstance(item, dict))
+        if isinstance(layers, list) else (),
+        charts=tuple(item for item in charts if isinstance(item, dict))
+        if isinstance(charts, list) else (),
+        missing=int(_num(raw.get("missing"))),
+        sources={str(key): value for key, value in sources.items()
+                 if isinstance(value, dict)} if isinstance(sources, dict) else {},
+        took_at=_num(raw.get("took_at")),
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class Share:
     token: str
     map_id: str
     created_at: float = 0.0
+    snapshot: Snapshot | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"token": self.token, "map_id": self.map_id, "created_at": self.created_at}
+        return {"token": self.token, "map_id": self.map_id,
+                "created_at": self.created_at,
+                "snapshot": self.snapshot.to_dict() if self.snapshot else None}
 
 
 class ShareStore:
-    """分享 token 表：一张地图一个 token（重复 share 返回同一个，撤销后重新生成）。
+    """分享 token 表：一张地图一个 token（重复 share 用同一个，撤销后重新生成）。
 
     不做"一个地图多个链接"：多链接意味着多个有效期、多套权限，而现在的语义只有
     "这张图能被看"。要换链接就撤销再建——旧链接立刻失效，这比"同时有三个活链接、
     不知道谁在用什么"更好解释。
+
+    快照就住在这条记录里：撤销一条 token，它那份快照跟着没了，没有第二处要清。
     """
 
     def __init__(self, path: str | Path | None = None) -> None:
@@ -423,7 +497,8 @@ class ShareStore:
                 try:
                     items[str(row["token"])] = Share(
                         token=str(row["token"]), map_id=str(row["map_id"]),
-                        created_at=float(row.get("created_at") or 0))
+                        created_at=float(row.get("created_at") or 0),
+                        snapshot=parse_snapshot(row.get("snapshot")))
                 except (KeyError, TypeError, ValueError):
                     continue
         self._items = items
@@ -450,6 +525,7 @@ class ShareStore:
                          if item.map_id == map_id), None)
 
     def create(self, map_id: str) -> Share:
+        """要一条链接（不带快照）：先拿 token，瓦片地址里要拼它，快照得之后再拍。"""
         with self._lock:
             items = self._load()
             existing = next((item for item in items.values() if item.map_id == map_id), None)
@@ -459,6 +535,18 @@ class ShareStore:
             while token in items:
                 token = uuid.uuid4().hex[:TOKEN_LEN]
             made = Share(token=token, map_id=map_id, created_at=time.time())
+            items[token] = made
+            self._save(items)
+            return made
+
+    def freeze(self, token: str, snapshot: Snapshot) -> Share | None:
+        """把快照拍进这条链接。重复调用 = 用工作区当前这一版重拍，token 不变。"""
+        with self._lock:
+            items = self._load()
+            share = items.get(token)
+            if share is None:
+                return None
+            made = replace(share, snapshot=snapshot)
             items[token] = made
             self._save(items)
             return made
@@ -486,7 +574,8 @@ __all__ = [
     'CHART_SLOTS', 'Chart', 'DEFAULT_SLOT', 'MAX_CHARTS', 'MAX_LAYERS', 'MAX_LAT',
     'MAX_NAME', 'MAX_ZOOM', 'MIN_ZOOM',
     'MapDoc', 'MapError', 'MapLayer', 'MapStore', 'MapView', 'UNSET',
-    'Share', 'ShareStore', 'parse_charts', 'parse_layers', 'parse_view',
+    'Share', 'ShareStore', 'Snapshot', 'parse_charts', 'parse_layers', 'parse_snapshot',
+    'parse_view',
 ]
 
 
