@@ -7,9 +7,9 @@
     "dev": "vite",
     "check": "node scripts/check-layers.mjs",
     "build": "node scripts/check-layers.mjs && tsc --noEmit && vite build",
-    "build:embed": "node scripts/check-layers.mjs && tsc --noEmit && vite build --mode dsh",
+    "build:dsh": "node scripts/check-layers.mjs && tsc --noEmit && vite build --mode dsh",
     "preview": "vite preview",
-    "preview:embed": "vite preview --outDir dist-embed"
+    "preview:dsh": "vite preview --outDir dist-dsh"
   },
   "dependencies": {
     "chart.js": "^4.6.3",

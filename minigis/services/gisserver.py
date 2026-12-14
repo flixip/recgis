@@ -909,6 +909,70 @@ def _frozen_tiles(service, path: Path | None) -> dict[str, Any]:
             "rev": service.rev}
 
 
+def _project_layer(service, item, *, tiles: str | None,
+                   features: str | None) -> dict[str, Any]:
+    """一层给观看者看的样子：画成什么样 + 去哪拿瓦片/要素。
+
+    快照和实时视图共用这一份组装，差别只在两个地址指向谁——快照指向 `?rev=` 冻住的
+    那一版，实时指向服务当前这一版。字段名不许在两处分叉。
+    """
+    return {"service": service.id, "name": service.name, "kind": service.kind,
+            "source": service.source, "mode": service.mode, "rev": service.rev,
+            "visible": item.visible, "opacity": item.opacity,
+            "legend": service.legend, "legend_spec": _share_legend(service),
+            "bounds": _layer_bounds(service),
+            "tiles": tiles, "features": features}
+
+
+def _project_layers(doc, *, tiles_for, features_for) -> tuple[list[dict[str, Any]], int]:
+    """文档的层 → 观看者的层。服务没了/失效了/是表：记一笔缺失，不报错。
+
+    一个服务坏了不该让整张图打不开——观看者该看到"其余部分 + 有层失效了"。
+    """
+    layers: list[dict[str, Any]] = []
+    missing = 0
+    for item in doc.layers:
+        service = SERVICES.get(item.service)
+        if service is None or service.stale or service.kind == "table":
+            missing += 1
+            continue
+        layers.append(_project_layer(service, item,
+                                     tiles=tiles_for(service),
+                                     features=features_for(service)))
+    return layers, missing
+
+
+def _project_charts(doc) -> list[dict[str, Any]]:
+    """图表：数据在服务端聚合成一份，观看者不碰表。"""
+    charts: list[dict[str, Any]] = []
+    for chart in doc.charts:
+        spec, data = _chart_data(chart)
+        service = SERVICES.get(chart.service)
+        charts.append({"id": chart.id, "slot": chart.slot,
+                       "service": chart.service,
+                       "name": service.name if service else "",
+                       "spec": spec, "data": data})
+    return charts
+
+
+def _live_tiles(service) -> str | None:
+    """实时视图的瓦片：外部服务用它自己的模板（我们本来就不出图），本地走服务路由。"""
+    if service.kind == "vector":
+        return None
+    if service.source == "external" and service.url:
+        return service.url
+    return (f"/api/services/{service.id}/tiles/{{z}}/{{x}}/{{y}}.png"
+            f"?rev={service.rev}")
+
+
+def _live_features(service) -> str | None:
+    if service.kind != "vector":
+        return None
+    if service.source == "external" and service.url:
+        return service.url
+    return f"/api/services/{service.id}/features"
+
+
 def _build_snapshot(share) -> Snapshot:
     """拍一张：这张图此刻的全部观看所需，一次算完，此后只读这份。
 
@@ -919,42 +983,27 @@ def _build_snapshot(share) -> Snapshot:
     if doc is None:
         raise HTTPException(404, "这张地图已被删除，分享链接失效")
 
-    layers: list[dict[str, Any]] = []
+    token = share.token
+
+    def tiles_for(service):
+        if service.kind == "vector":
+            return None
+        return (f"/api/share/{token}/tiles/{service.id}"
+                f"/{{z}}/{{x}}/{{y}}.png?rev={service.rev}")
+
+    def features_for(service):
+        return f"/api/share/{token}/features/{service.id}" if service.kind == "vector" else None
+
+    layers, missing = _project_layers(doc, tiles_for=tiles_for, features_for=features_for)
+
+    # 冻结件：服务端自己用（出瓦片要真源 + 那一刻的渲染），不进只读页
     sources: dict[str, dict[str, Any]] = {}
-    missing = 0
     for item in doc.layers:
         service = SERVICES.get(item.service)
         if service is None or service.stale or service.kind == "table":
-            missing += 1
             continue
-        entry: dict[str, Any] = {
-            "service": service.id, "name": service.name, "kind": service.kind,
-            "source": service.source, "mode": service.mode, "rev": service.rev,
-            "visible": item.visible, "opacity": item.opacity,
-            "legend": service.legend, "legend_spec": _share_legend(service),
-            "bounds": _layer_bounds(service),
-        }
-        if service.kind == "vector":
-            entry["tiles"] = None
-            entry["features"] = f"/api/share/{share.token}/features/{service.id}"
-        else:
-            entry["tiles"] = (f"/api/share/{share.token}/tiles/{service.id}"
-                              f"/{{z}}/{{x}}/{{y}}.png?rev={service.rev}")
-            entry["features"] = None
-        layers.append(entry)
-        # 外部服务没有真源，也就没有能耗材出图的瓦片：记一条壳，观看者那边照原样列着
         local = service.source == "local" and service.path is not None
-        sources[service.id] = _frozen_tiles(
-            service, service.path if local else None)
-
-    charts: list[dict[str, Any]] = []
-    for chart in doc.charts:
-        spec, data = _chart_data(chart)
-        service = SERVICES.get(chart.service)
-        charts.append({"id": chart.id, "slot": chart.slot,
-                       "service": chart.service,
-                       "name": service.name if service else "",
-                       "spec": spec, "data": data})
+        sources[service.id] = _frozen_tiles(service, service.path if local else None)
 
     return Snapshot(
         map={"id": doc.id, "name": doc.name,
@@ -962,7 +1011,7 @@ def _build_snapshot(share) -> Snapshot:
              # 布局跟着图走：观看者看到的是发布者当初排的那一版
              # （图层管理器是浮块还是排进右列），不是分享页自己定的默认
              "layout": doc.layout.to_dict()},
-        layers=tuple(layers), charts=tuple(charts), missing=missing,
+        layers=tuple(layers), charts=tuple(_project_charts(doc)), missing=missing,
         sources=sources, took_at=time.time(),
     )
 
@@ -988,6 +1037,24 @@ def _share_payload(share) -> dict[str, Any]:
 def api_share_view(token: str) -> dict[str, Any]:
     """只读投影。前端只读页拿这一份就能画出整张图，不需要再问服务表。"""
     return _share_payload(_need_share(token))
+
+
+@app.get("/api/maps/{mid}/view")
+def api_map_view(mid: str) -> dict[str, Any]:
+    """实时只读投影：结构与 `/api/share/{token}` 一模一样，但不冻。
+
+    为什么要有它：分享是"给别人看、并且冻结"的东西；自己在右栏看自己的图，要的是
+    此刻这一版。插件直接吃这一份，于是既不用先挂分享，也不会看到过期的画面。
+    """
+    doc = _need_map(mid)
+    layers, missing = _project_layers(doc, tiles_for=_live_tiles,
+                                      features_for=_live_features)
+    return {"live": True, "token": None,
+            "map": {"id": doc.id, "name": doc.name, "view": doc.view.to_dict(),
+                    "basemap": doc.basemap, "layout": doc.layout.to_dict()},
+            "layers": layers, "charts": _project_charts(doc), "missing": missing,
+            "allow": {"toggle": True, "opacity": True},
+            "created_at": doc.created_at, "updated_at": doc.updated_at}
 
 
 def _snapshot_tile(token: str, info: dict[str, Any], z: int, x: int, y: int) -> Response:
@@ -1041,6 +1108,25 @@ def api_share_features(token: str, sid: str, layer: str | None = None) -> dict[s
         raise HTTPException(404, "这一层不是矢量服务")
     try:
         return CATALOG.features(Path(str(info["path"])), layer=layer).to_dict()
+    except Exception as exc:                       # noqa: BLE001
+        raise _catalog_failure(exc) from exc
+
+
+@app.get("/api/services/{sid}/features")
+def api_service_features(sid: str, layer: str | None = None) -> dict[str, Any]:
+    """服务级要素：实时视图里矢量层的取数口。
+
+    分享那份走 `/api/share/{token}/features/{sid}`（token 是作用域闸）；这一条是
+    "在本机看自己的图"，没有 token 一说，作用域就是这一个服务。
+    """
+    service = _need_service(sid)
+    if service.kind != "vector":
+        raise HTTPException(404, "这一层不是矢量服务")
+    # 矢量不走 _service_source：那条是"栅格真源"，对矢量会报"没有渲染参数"
+    if not service.path:
+        raise HTTPException(400, "这一层没有本地真源（外部模板），要素自己取")
+    try:
+        return CATALOG.features(Path(str(service.path)), layer=layer).to_dict()
     except Exception as exc:                       # noqa: BLE001
         raise _catalog_failure(exc) from exc
 

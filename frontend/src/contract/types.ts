@@ -268,7 +268,10 @@ export interface ShareLayerDto {
 }
 
 export interface ShareViewDto {
-  token: string
+  /** 只有分享投影才有 token；实时投影（`/api/maps/{id}/view`）没有这条 */
+  token?: string
+  /** 实时投影的标志：看的是工作区此刻这一版，不是某一份快照 */
+  live?: boolean
   map: { id: string; name: string; view: MapViewDto; basemap: string | null
          /** 发布者当初的布局：观看者看到的就是那一版（缺省按 float / sidebar） */
          layout?: MapLayoutDto }
@@ -281,6 +284,8 @@ export interface ShareViewDto {
   created_at: number
   /** 快照拍下来的时间（秒）；老 token 第一次被读时会补拍一份 */
   took_at?: number
+  /** 实时投影另给：文档最后一次修改时间 */
+  updated_at?: number
 }
 
 /** 图表的画法：一个维度、一个度量、一种聚合、一种图型。

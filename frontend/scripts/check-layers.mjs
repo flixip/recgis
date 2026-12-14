@@ -14,10 +14,14 @@ import { dirname, resolve, relative, join } from 'node:path'
 const HERE = import.meta.dirname
 const SRC = resolve(HERE, '..', 'src')
 
-/** 只读入口：它们不许碰到 editor/（工作台自己的入口不在其中） */
+/** 只读入口：它们不许碰到 editor/（工作台自己的入口不在其中）
+ *
+ * plugin 是"削弱版工作台"：它能写（连目录、发服务、删服务），但写的是**能力面**，
+ * 不是深度编辑（波段/分级/排版）。所以它同样不许拖进 editor/——那些面板只属于工作台。 */
 const READONLY_ENTRIES = [
   'entries/share/main.tsx',
   'entries/embed/main.tsx',
+  'entries/plugin/main.tsx',
 ]
 
 /** 这些目录内部互相 import 也不行：view/ 是纯渲染，不许反向依赖编辑器 */

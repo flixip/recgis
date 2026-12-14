@@ -148,6 +148,13 @@ export const api = {
   shareView: (token: string) =>
     request<ShareViewDto>(`/api/share/${encodeURIComponent(token)}`),
 
+  /** 实时只读投影：结构与 `shareView` 一致，但不冻——插件右栏看的是此刻这一版 */
+  mapView: (id: string) =>
+    request<ShareViewDto>(`/api/maps/${encodeURIComponent(id)}/view`),
+
+  /** 分享地址：宿主只拿来开新标签页，不嵌进侧栏 */
+  shareUrl: (token: string) => `${BASE}/s/${encodeURIComponent(token)}`,
+
   /* -------------------------------------------------------------- 服务层 */
 
   /** 服务列表：没有真源的（stale）也在里面，前端自己标 */
