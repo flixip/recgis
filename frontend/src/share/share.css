@@ -39,6 +39,11 @@
   /* 两侧列宽与 工作台展示区 同一个数：26vw，比例固定不夹上限，只留一个下限
      给很窄的窗口兜底；暗带宽度也从这里来，两处永远对得上 */
   --mgis-share-w: max(210px, 26vw);
+  /* 列把角落件往里推的距离。工作台那边是 --mgis-tray-l/r = 栏宽 + 10，
+     这儿多给 6px：分享页的列贴边 8px 起，卡片右缘在 8 + 栏宽，控件再贴上去会留
+     一条缝一样的间隙；16 让"被推出来"这件事看得出来。 */
+  --mgis-tray-l: calc(var(--mgis-share-w) + 16px);
+  --mgis-tray-r: calc(var(--mgis-share-w) + 16px);
 }
 
 /* 左右两条带：从屏幕边缘压暗，向中间渐隐到全透明。
@@ -82,7 +87,8 @@
 /* 版权条被压在带底下会看不清，抬到带上面 */
 .mgis-share-stage .leaflet-bottom { z-index: 1030; }
 
-/* 左右两列：图、图层、图例、缩放都挂在列里顺排，不再各自 absolute 抢四角。
+/* 左右两列：只排图。图、块各归各列，控件不在这儿——
+   控件是被列推出来的角落件（下面 .mgis-share-tray），和 工作台 同一套关系。
    整列不接鼠标：列里那些空隙要能透过去拖地图，只有卡片自己 pointer-events。 */
 .mgis-share-side {
   position: absolute; top: 8px; bottom: 8px;
@@ -99,27 +105,49 @@
 /* 中间的弹性空隙：把下半截的东西顶到列底 */
 .mgis-share-gap { flex: 1 1 auto; min-height: 0; pointer-events: none !important; }
 
-/* 图层：右列上半块，和工作台的图层管理器同一副骨架，只是少了拖拽/排序/删除那排按钮。
+/* 角落件：缩放贴左上、图例垫左下、图层管理器贴右上——正好是工作台里
+   zoom / legends / layers 三个控件的默认角。列一摆上去，它们从屏幕角往里让
+   --mgis-tray-l/r，这就是"被侧栏推出来"。以前它们挂在列里顺排，缩放贴着
+   屏幕最左压在暗带上，图层面板长在暗带正中间，和工作台是两种语言。 */
+.mgis-share-tray {
+  position: absolute; z-index: 1024;
+  display: flex; flex-direction: column; gap: 8px;
+  pointer-events: none;
+}
+.mgis-share-tray > * { pointer-events: auto; }
+.mgis-share-tray.is-left-top {
+  top: 8px; left: var(--mgis-tray-l); align-items: flex-start;
+}
+.mgis-share-tray.is-left-bottom {
+  bottom: 8px; left: var(--mgis-tray-l); align-items: flex-start;
+  max-width: calc(100% - var(--mgis-tray-l) - 24px);
+  max-height: 46vh;
+}
+.mgis-share-tray.is-right-top {
+  top: 8px; right: var(--mgis-tray-r); align-items: flex-end;
+  max-width: calc(100% - var(--mgis-tray-r) - 24px);
+}
+
+/* 图层：被推出来的浮块，和工作台的图层管理器同一副骨架，只是少了拖拽/排序/删除那排按钮。
    它比图多一层极淡的底——图是"看"的，图层是"点"的，点的地方得让人看出边界在哪。 */
 .mgis-share-layers {
-  width: 100%; max-height: min(38%, 320px);
+  width: min(300px, 26vw); max-height: min(52vh, 420px);
   display: flex; flex-direction: column;
   background: rgba(6, 12, 22, .26);
   border: 1px solid var(--mgis-glass-line);
   border-radius: var(--mgis-radius-sm);
   overflow: hidden;
 }
-/* 收起后只剩右列里一个方块，和工作台那块图层按钮同一个形状与位置语言 */
+/* 收起后只剩一个方块，和工作台那块图层按钮同一个形状与位置语言 */
 .mgis-share-layers-cube { flex: none; }
 .mgis-share-list { overflow-y: auto; padding: 2px 0 6px; }
 /* hover 只是"鼠标在哪"，浅底就够；真正的选中是 is-active（底+左边），
    两者用不同强度，才分得清"随手划过"和"我在这层上调" */
 .mgis-share-list .mgis-layer-row { cursor: pointer; }
 
-/* 缩放：左列最下，按钮是 工作台 那套。它现在压在暗带上，
-   给一块自己的底，否则按钮边界在暗带里看不出来 */
-.mgis-share-zoom { flex: none; }
-.mgis-share-zoom .mgis-zoom {
+/* 缩放：被推出来的角件，按钮是 工作台 那套。底子还是给一块，
+   否则按钮边界在影像上看不出来 */
+.mgis-share-tray .mgis-zoom {
   box-shadow: 0 6px 20px rgba(0, 0, 0, .45);
   background: rgba(8, 15, 26, .5);
   border: 1px solid var(--mgis-glass-line);
@@ -127,10 +155,10 @@
   overflow: hidden;
 }
 
-/* 图例：左列下半，图下面一叠，不套盒子——它本来就是一堆色块，再加个框反而碎 */
+/* 图例：左下角一叠，不套盒子——它本来就是一堆色块，再加个框反而碎 */
 .mgis-share-legends {
   display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
-  max-height: 34%; overflow-y: auto; flex: 0 1 auto;
+  max-height: 46vh; overflow-y: auto;
 }
 .mgis-share-legends .mgis-legend-box {
   background: none; border: 0; box-shadow: none; padding: 0;

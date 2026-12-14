@@ -152,13 +152,31 @@ export function SharedMap({ token }: { token: string }) {
           }}
         />
 
-        {/* 左右两列 dock：图、图层、图例、缩放按列排，谁也不盖谁。
-            以前各自 absolute 定位在四角，加一列图就会打架——大屏本来就是一列一列的东西。
-            整列 pointer-events 关掉，只有卡片自己接鼠标，中间的空隙还能拖地图。
-            图例归左列：右列要给图层让位，三样挤一起谁都得让；左下角本来就是图例的老位置。 */}
+        {/* 左右两列只排图：这两条就是工作台的展示区，列里装"作品"，不装控件。
+            控件（缩放、图层、图例）是被这两列"推出来"的角落件——工作台那一套
+            --mgis-tray-l/r 的同一口径：列一摆上去，控件就从屏幕角往中间让
+            栏宽 + 间距，而不是压进暗带里贴着边。以前它们挂在列里顺排，
+            结果缩放贴着屏幕最左、图层面板在暗带正中间，跟工作台完全两种语言。
+            整列 pointer-events 关掉，只有卡片自己接鼠标，中间的空隙还能拖地图。 */}
         <aside className="mgis-share-side is-left" aria-label="左列">
           {chartsAt('left').map(chartCard)}
-          {/* 图例：跟着显隐走，和图层管理器里那几块同一份色标 */}
+        </aside>
+
+        <aside className="mgis-share-side is-right" aria-label="右列">
+          {chartsAt('right').map(chartCard)}
+          {/* 落点选了 dock 的图：分享页本来就是一列浮层，跟着右列排到底就行，
+              不另开一层，免得右下角三样东西抢同一块地 */}
+          {chartsAt('dock').map(chartCard)}
+        </aside>
+
+        {/* 被左列推出来的角落件：缩放贴左上（工作台 zoom 的默认角），图例垫左下 */}
+        <div className="mgis-share-tray is-left-top">
+          <ZoomPad onZoom={(delta) => {
+            if (delta > 0) zoomApi.current?.in()
+            else zoomApi.current?.out()
+          }} />
+        </div>
+        <div className="mgis-share-tray is-left-bottom">
           <div className="mgis-share-legends">
             {rows.filter((row) => row.visible && row.dto.legend?.visible).map((row) => (
               <div className="mgis-legend-box" key={`legend-${row.dto.service}`}>
@@ -173,17 +191,11 @@ export function SharedMap({ token }: { token: string }) {
               </div>
             ))}
           </div>
-          <div className="mgis-share-zoom">
-            <ZoomPad onZoom={(delta) => {
-              if (delta > 0) zoomApi.current?.in()
-              else zoomApi.current?.out()
-            }} />
-          </div>
-        </aside>
+        </div>
 
-        <aside className="mgis-share-side is-right" aria-label="右列">
-          {chartsAt('right').map(chartCard)}
-
+        {/* 被右列推出来的图层管理器：贴右上，和「在工作区浮层那个形态」同一副骨架，
+            只是少了拖拽/排序/删除那排按钮 */}
+        <div className="mgis-share-tray is-right-top">
           {panelOpen ? (
             <section className="mgis-share-layers" aria-label="图层">
               <header className="mgis-layer-head">
@@ -245,11 +257,7 @@ export function SharedMap({ token }: { token: string }) {
               <StackIcon size={16} />
             </button>
           )}
-
-          {/* 落点选了 dock 的图：分享页本来就是一列浮层，跟着右列排到底就行，
-              不另开一层，免得右下角三样东西抢同一块地 */}
-          {chartsAt('dock').map(chartCard)}
-        </aside>
+        </div>
       </div>
     </div>
   )
