@@ -1,7 +1,11 @@
 """mgis：minigis 的命令行。
 
-**动词先行。** 第一词就是动作，`mgis publish -f a.tif`、`mgis map add <sid>`、
-`mgis share`——不靠两个短选项的顺序凑语义（`-f x -p` 和 `-p -f x` 会变成两件事）。
+**动词先行。** 第一词就是动作，`mgis publish -f a.tif`、`mgis map create 概览 --layer a`
+、`mgis share`——不靠两个短选项的顺序凑语义（`-f x -p` 和 `-p -f x` 会变成两件事）。
+
+**一次成型优先。** `map create` 一条命令把整张图描述完（层、相机、底图、图、排版），
+`map add` / `map rm` 是"边看边改"那一档。给 agent 和脚本用的入口必须是前者：
+它们本来就知道要什么，不该为了凑一张图跑五轮往返、中间还留四个中间态。
 
 **CLI 是 HTTP 客户端，不是第二套实现。** 发布、镶嵌、表达式、地图、分享全都
 转成一次请求打到在跑的那个 gisserver 上，规则仍只在服务端判断一次。这样面板
@@ -271,6 +275,102 @@ def cmd_info(args: argparse.Namespace) -> int:
     ]))
 
 
+# ------------------------------------------------------------------ 一张图的写法
+#
+# `map create` 一次就把整张图描述完：层、相机、底图、图、排版。分五条命令凑一张图
+# 是给"边改边看"用的，一次成型是给"我知道要什么"用的——脚本和 agent 都属于后者。
+#
+# 这几个形态名与 minigis.catalog.maps 的 LAYER_FORMS / CATALOG_FORMS 同名。
+# CLI 不 import 那个包：它是 HTTP 客户端，不该为了三个字符串把 rasterio 拖进来。
+LAYER_FORMS = ("float", "showcase")
+CATALOG_FORMS = ("sidebar", "dock", "showcase")
+
+
+def _layers_arg(values: list[str] | None, *, opacity: float, hidden: bool) -> list[dict[str, Any]]:
+    """一层一条，也能一格塞好几条：`--layer a,b:0.5,c:hidden`。
+
+    `:0.5` 是这一层的不透明度（0–1），`:hidden` 是加进去但先不显示；没写的沿用
+    `--opacity` / `--hidden`。一把过和逐层点名都走这一条路，不另设一套语法。
+    """
+    out: list[dict[str, Any]] = []
+    for chunk in values or []:
+        for piece in chunk.split(","):
+            raw = piece.strip()
+            if not raw:
+                continue
+            sid, _, tail = raw.partition(":")
+            sid, tail = sid.strip(), tail.strip().lower()
+            if not sid:
+                raise CliError(USAGE, f"--layer 缺服务 id：{raw}", "看服务：`mgis ls`")
+            entry: dict[str, Any] = {"service": sid, "visible": not hidden, "opacity": opacity}
+            if tail == "hidden":
+                entry["visible"] = False
+            elif tail:
+                try:
+                    entry["opacity"] = float(tail)
+                except ValueError as exc:
+                    raise CliError(USAGE, f"--layer 的透明度不是数：{raw}",
+                                   "写法：`sid`、`sid:0.5`、`sid:hidden`") from exc
+            out.append(entry)
+    return out
+
+
+def _view_arg(text: str) -> dict[str, Any]:
+    """`纬度,经度,层级`——与 Leaflet 的 [lat, lng] 同序，也就是文档里那份 view。"""
+    parts = [piece.strip() for piece in text.split(",")]
+    if len(parts) != 3:
+        raise CliError(USAGE, f"--view 要 `纬度,经度,层级`：{text}", "例：--view 34.8,113.9,7")
+    try:
+        lat, lng, zoom = float(parts[0]), float(parts[1]), int(float(parts[2]))
+    except ValueError as exc:
+        raise CliError(USAGE, f"--view 里有非数字：{text}", "例：--view 34.8,113.9,7") from exc
+    return {"center": [lat, lng], "zoom": zoom}
+
+
+def _layout_arg(text: str) -> dict[str, str]:
+    """`图层形态` 或 `图层形态,目录形态`：观看者看到的就是这一版排法。"""
+    parts = [piece.strip().lower() for piece in text.split(",") if piece.strip()]
+    if not 1 <= len(parts) <= 2:
+        raise CliError(USAGE, f"--layout 要 `图层形态[,目录形态]`：{text}",
+                       "图层 float|showcase；目录 sidebar|dock|showcase")
+    if parts[0] not in LAYER_FORMS:
+        raise CliError(USAGE, f"没有这个图层形态：{parts[0]}", "可用：" + " / ".join(LAYER_FORMS))
+    out = {"layers": parts[0]}
+    if len(parts) == 2:
+        if parts[1] not in CATALOG_FORMS:
+            raise CliError(USAGE, f"没有这个目录形态：{parts[1]}",
+                           "可用：" + " / ".join(CATALOG_FORMS))
+        out["catalog"] = parts[1]
+    return out
+
+
+def _chart_arg(values: list[str] | None) -> list[dict[str, Any]]:
+    """一张图：内联 JSON 或 `@图.json`，字段与 /api/maps 的 charts[] 一模一样。
+
+    CLI 不发明第二套画法语法——就是面板上那一份 `{service, spec, slot}`。
+    一次给八张就别挤成八行参数：`@charts.json` 里放一个数组。
+    """
+    out: list[dict[str, Any]] = []
+    for text in values or []:
+        raw = text.strip()
+        if raw.startswith("@"):
+            path = Path(raw[1:])
+            try:
+                raw = path.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise CliError(USAGE, f"读不了图表文件 {path}：{exc}") from exc
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise CliError(USAGE, f"--chart 不是合法 JSON：{exc}",
+                           '内联：--chart \'{"service": "…", "spec": {"by": "城市"}}\'，或 @文件.json') from exc
+        for item in (data if isinstance(data, list) else [data]):
+            if not isinstance(item, dict):
+                raise CliError(USAGE, "--chart 里每张图要是对象（service + spec）")
+            out.append(item)
+    return out
+
+
 def cmd_map(args: argparse.Namespace) -> int:
     base = base_url(args)
     action = args.action
@@ -279,6 +379,30 @@ def cmd_map(args: argparse.Namespace) -> int:
         doc = call("POST", "/api/maps", {"name": args.name or "未命名地图"}, base=base)
         remember(map=doc["id"])
         return emit(args, doc, lambda: f"✓ 建图 {doc['id']}「{doc['name']}」（现在是当前图）")
+
+    if action == "create":
+        body: dict[str, Any] = {
+            "name": args.name or "未命名地图",
+            "layers": _layers_arg(args.layer, opacity=args.opacity, hidden=args.hidden),
+        }
+        if args.view:
+            body["view"] = _view_arg(args.view)
+        if args.basemap is not None:
+            base_id = args.basemap.strip()
+            body["basemap"] = None if base_id.lower() in ("", "none", "无") else base_id
+        charts = _chart_arg(args.chart)
+        if charts:
+            body["charts"] = charts
+        if args.layout:
+            body["layout"] = _layout_arg(args.layout)
+        doc = call("POST", "/api/maps", body, base=base)
+        remember(map=doc["id"])
+        return emit(args, doc, lambda: "\n".join([
+            f"✓ 建图 {doc['id']}「{doc['name']}」"
+            f" · {len(doc['layers'])} 层 · {len(doc.get('charts') or [])} 图"
+            f" · 底图 {doc.get('basemap') or '无'}（现在是当前图）",
+            "  挂出去：`mgis share`",
+        ]))
 
     if action == "use":
         if not args.service:
@@ -323,7 +447,7 @@ def cmd_map(args: argparse.Namespace) -> int:
         dropped = len(doc["layers"]) - len(changed["layers"])
         return emit(args, changed, lambda: f"✓ 移出 {dropped} 层，剩 {len(changed['layers'])} 层")
 
-    raise CliError(USAGE, f"不认识的 map 动作：{action}", "可用：new · use · add · rm · show")
+    raise CliError(USAGE, f"不认识的 map 动作：{action}", "可用：new · create · use · add · rm · show")
 
 
 def cmd_share(args: argparse.Namespace) -> int:
@@ -472,13 +596,21 @@ def build() -> argparse.ArgumentParser:
     item.add_argument("-f", "--file", nargs=1, required=True, metavar="PATH")
     item.add_argument("-e", "--expression", help="栅格：按一条公式看结果（如 (b4-b3)/(b4+b3)）")
 
-    item = add("map", cmd_map, "建图 / 切图 / 加层 / 移层 / 看图")
-    item.add_argument("action", choices=["new", "use", "add", "rm", "show"])
+    item = add("map", cmd_map, "建图 / 一次成型 / 切图 / 加层 / 移层 / 看图")
+    item.add_argument("action", choices=["new", "create", "use", "add", "rm", "show"])
     item.add_argument("service", nargs="*", help="add/rm 用：服务 id；use 用：地图 id")
-    item.add_argument("-n", "--name", help="new 用：地图名")
+    item.add_argument("-n", "--name", help="new/create 用：地图名")
     item.add_argument("--map", help="操作哪张图（默认上次用的那张）")
-    item.add_argument("--opacity", type=float, default=1.0, help="add 用：0–1，默认 1")
-    item.add_argument("--hidden", action="store_true", help="add 用：加进去但先不显示")
+    item.add_argument("--opacity", type=float, default=1.0, help="add/create 用：0–1，默认 1")
+    item.add_argument("--hidden", action="store_true", help="add/create 用：加进去但先不显示")
+    item.add_argument("--layer", action="append", metavar="SID[:透明度|:hidden]",
+                      help="create 用：一层一条，可逗号连写（a,b:0.5,c:hidden）")
+    item.add_argument("--view", metavar="纬度,经度,层级", help="create 用：相机，如 34.8,113.9,7")
+    item.add_argument("--basemap", metavar="ID", help="create 用：底图 id，none = 无底图")
+    item.add_argument("--chart", action="append", metavar="JSON|@文件",
+                      help="create 用：一张图（对象或数组），可给多次")
+    item.add_argument("--layout", metavar="图层形态[,目录形态]",
+                      help="create 用：float|showcase[,sidebar|dock|showcase]")
 
     item = add("share", cmd_share, "把当前图挂成只读链接（顺带拍一份快照）")
     item.add_argument("--map", help="哪张图（默认上次用的那张）")

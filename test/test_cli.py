@@ -153,6 +153,73 @@ def test_map_add_same_service_moves_to_top(wire, capsys):
     assert [item["service"] for item in sent["last"][2]["layers"]] == ["b", "a"]
 
 
+def test_map_create_sends_the_whole_map_in_one_request(wire, capsys, tmp_path):
+    """一次成型：层/相机/底图/图/排版塞进一个 POST，不留中间态。"""
+    w, sent = wire
+    chart_file = tmp_path / "charts.json"
+    chart_file.write_text(json.dumps([
+        {"service": "t1", "spec": {"by": "城市", "measure": "人口", "agg": "sum", "kind": "bar"}},
+        {"service": "t1", "spec": {"by": "城市", "measure": "面积", "agg": "sum",
+                                   "kind": "pie"}, "slot": "right"},
+    ], ensure_ascii=False), encoding="utf-8")
+    w.on("POST", "/api/maps", {"id": "m9", "name": "概览", "layers": [{"service": "a"}],
+                               "charts": [{}, {}]})
+
+    code, out = run(capsys, [
+        "map", "create", "-n", "概览",
+        "--layer", "a,b:0.5", "--layer", "c:hidden",
+        "--view", "34.8,113.9,7", "--basemap", "amap-img",
+        "--chart", f"@{chart_file}",
+        "--chart", '{"service": "t1", "spec": {"by": "城市"}}',
+        "--layout", "showcase,dock", "--json",
+    ])
+    assert code == cli.OK
+    method, path, body = sent["last"]
+    assert (method, path) == ("POST", "/api/maps")
+    assert body["name"] == "概览"
+    assert body["layers"] == [
+        {"service": "a", "visible": True, "opacity": 1.0},
+        {"service": "b", "visible": True, "opacity": 0.5},
+        {"service": "c", "visible": False, "opacity": 1.0},
+    ]
+    assert body["view"] == {"center": [34.8, 113.9], "zoom": 7}
+    assert body["basemap"] == "amap-img"
+    assert [item["spec"]["by"] for item in body["charts"]] == ["城市", "城市", "城市"]
+    assert body["charts"][1]["slot"] == "right"
+    assert body["layout"] == {"layers": "showcase", "catalog": "dock"}
+    assert json.loads(out.out)["data"]["id"] == "m9"
+
+
+def test_map_create_minimal_body_and_becomes_current(wire, capsys):
+    """什么都没给也能建：只发名字 + 空的层数组，相机/底图交给服务端的默认。"""
+    w, sent = wire
+    w.on("POST", "/api/maps", {"id": "m0", "name": "空图", "layers": [], "charts": []})
+    code, out = run(capsys, ["map", "create"])
+    assert code == cli.OK
+    assert sent["last"][2] == {"name": "未命名地图", "layers": []}
+    assert cli.state()["map"] == "m0"                        # 建完即当前图
+    assert "空图" in out.out
+
+
+def test_map_create_rejects_bad_view_and_layout(wire, capsys):
+    w, _ = wire
+    code, out = run(capsys, ["map", "create", "--view", "34.8,113.9"])
+    assert code == cli.USAGE and "纬度,经度,层级" in out.err
+
+    code, out = run(capsys, ["map", "create", "--layout", "悬浮"])
+    assert code == cli.USAGE and "图层形态" in out.err
+
+    code, out = run(capsys, ["map", "create", "--layer", "a:透明"])
+    assert code == cli.USAGE and "sid:hidden" in out.err
+
+
+def test_map_create_basemap_none_means_null(wire, capsys):
+    w, sent = wire
+    w.on("POST", "/api/maps", {"id": "m1", "name": "无底图", "layers": [], "charts": []})
+    run(capsys, ["map", "create", "--basemap", "none"])
+    assert sent["last"][2]["basemap"] is None
+
+
 def test_share_uses_current_map(wire, capsys):
     w, sent = wire
     w.on("POST", "/api/maps/m1/share",
