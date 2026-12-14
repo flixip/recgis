@@ -29,7 +29,7 @@ createRoot(document.getElementById('root')!).render(
           editUrl={params.get('edit')}
           bar={params.get('bar') !== '0'}
           collapsedLayers={params.get('layers') === 'closed'}
-          charts={params.get('charts') === '1'}
+          charts={params.get('charts') === '0' ? 'none' : 'dock'}
         />
       )
       : <div className="mgis-share-msg">这一栏没拿到地图（缺 token）。</div>}

@@ -127,6 +127,24 @@
   top: 8px; right: var(--mgis-tray-r); align-items: flex-end;
   max-width: calc(100% - var(--mgis-tray-r) - 24px);
 }
+/* 小图 dock：右下角一个方块，点开就地长成一个面板。
+   宽度夹在 320：再宽就是第二个 showcase——插件右栏里那一套没有位置，
+   这里只回答"这张表长什么样"，不做多张、不做切换。 */
+.mgis-share-tray.is-right-bottom {
+  /* 22 而不是 8：右下角被 Leaflet 的版权条占着，压上去就点不到了 */
+  bottom: 22px; right: var(--mgis-tray-r); align-items: flex-end;
+  max-width: calc(100% - var(--mgis-tray-r) - 24px);
+}
+.mgis-share-tray.is-right-bottom .mgis-share-chart {
+  position: static;                       /* 托盘已经放好它了，别再自己绝对一次 */
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(56vh, 420px);
+  display: flex; flex-direction: column;
+}
+.mgis-share-chart-body { padding: 6px 6px 8px; overflow-y: auto; }
+/* dock 里那张卡不再带自己的标题条：面板那道框和面板头已经是"这一块"的边界，
+   再叠一条深蓝标题条就是同一句话写两遍（截图上明摆着：两行一模一样的标题） */
+.mgis-share-chart .mgis-chart-card-head { display: none; }
 
 /* 图层：皮肤直接吃工作台那一套 .mgis-layer-panel——背景、描边、圆角、阴影都在那边，
    这里只说"在哪、多大"。以前这儿自己刷了一层半透明底，等于给分享页开了个特例：

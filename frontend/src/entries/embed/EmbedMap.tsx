@@ -21,8 +21,9 @@ interface Props {
   bar?: boolean
   /** 图层面板一进来收着（窄栏里通常要收） */
   collapsedLayers?: boolean
-  /** 要不要跟着排图表列（默认不要：这一栏是看地图的，图由宿主当插件挂） */
-  charts?: boolean
+  /** 图表插件：`dock`（默认，一个方块点开只看一张）或 `none`。
+   *  这一栏只有三分之一屏宽，没有 showcase 那套两列的位置。 */
+  charts?: 'dock' | 'none'
 }
 
 /** 告诉父窗口"画完了"。宿主不是同源也能收到，所以不校验 origin——里面没有秘密 */
@@ -37,7 +38,7 @@ function announce(token: string, view: ShareViewDto | null, error: string | null
   }, '*')
 }
 
-export function EmbedMap({ token, editUrl, bar = true, collapsedLayers = false, charts = false }: Props) {
+export function EmbedMap({ token, editUrl, bar = true, collapsedLayers = false, charts = 'dock' }: Props) {
   const [doc, setDoc] = useState<ShareViewDto | null>(null)
   const [error, setError] = useState<string | null>(null)
 

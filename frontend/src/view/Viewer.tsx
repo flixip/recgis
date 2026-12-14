@@ -19,7 +19,7 @@ import { ZoomPad } from './ZoomPad'
 import { ChartCard } from './chart/ChartCard'
 import { SIDE_MIN_ASPECT } from './Showcase'
 import { Legend } from './legend/Legend'
-import { EyeIcon, EyeOffIcon, RasterIcon, StackIcon, VectorIcon, XIcon } from './icons'
+import { EyeIcon, EyeOffIcon, RasterIcon, StackIcon, TableIcon, VectorIcon, XIcon } from './icons'
 import type {
   ChartSlotDto, FeatureCollection, ShareChartDto, ShareLayerDto, ShareViewDto,
 } from '../contract/types'
@@ -41,18 +41,26 @@ interface Props {
   header?: ReactNode
   /** 图层这块一进来是不是收着（插件页地方小，可以从收起态起） */
   collapsedLayers?: boolean
-  /** 要不要排图表列。分享页要；插件右栏默认不要——那一栏是"看地图"的地方，
-      图由宿主自己当插件挂上去（`?charts=1` 才跟着排）。 */
-  charts?: boolean
+  /** 图表怎么摆——三种形态，不是三个开关：
+   *  - `columns`：左右两列排（分享页/大屏，一屏看六张）；
+   *  - `dock`：角落一个小按钮，点开一个 dock，**只放一张**（插件右栏：三分之一宽，
+   *    两列摆不下，showcase 那套在这里根本不成立）；
+   *  - `none`：不排（`?charts=0`）。
+   */
+  charts?: ChartsMode
 }
 
-export function Viewer({ view, header, collapsedLayers = false, charts = true }: Props) {
+type ChartsMode = 'columns' | 'dock' | 'none'
+
+export function Viewer({ view, header, collapsedLayers = false, charts = 'columns' }: Props) {
   const [rows, setRows] = useState<Row[]>([])
   /** 展开着透明度的那一层：点开/再点收起，和工作台同一个语义（只是这里不涉及属性） */
   const [selected, setSelected] = useState<string | null>(null)
   /** 图层这块本身也能收：图看整屏时，一列图层行是纯占地方 */
   const [panelOpen, setPanelOpen] = useState(!collapsedLayers)
   const [features, setFeatures] = useState<Record<string, FeatureCollection>>({})
+  /** 小图 dock 开着没有（只有 `charts='dock'` 用） */
+  const [chartOpen, setChartOpen] = useState(false)
   /** 缩放按钮要摸到地图实例（Leaflet 自带控件关掉了，和工作台同一条路） */
   const zoomApi = useRef<{ in: () => void; out: () => void } | null>(null)
   /** 窄栏（插件右栏 / 手机）：两列 210 摆不下，改成单列 + 角落件不往中间让。
@@ -130,10 +138,17 @@ export function Viewer({ view, header, collapsedLayers = false, charts = true }:
      这里不自己发明一套，控件主题以后统一安排，先不搞特例。 */
   const layout = view.map.layout ?? { layers: 'float', catalog: 'sidebar' }
   const layersInColumn = layout.layers === 'showcase'
-  /** 有没有图要排：没有图的时候两列本身就不存在，控件贴真角落、暗带不画 */
-  const hasCharts = charts && view.charts.length > 0
+  /** 有没有图要"排成列"：没有列的时候角落件贴真角落、暗带不画。
+      注意 `dock` 不算——dock 是浮出来的一个，不占列，也不推角落件。 */
+  const columns = charts === 'columns' && view.charts.length > 0
   /** 图层这块进不进列：窄栏有图时进（不然和第一张图抢右上），否则按发布者的排版 */
-  const layerInAside = hasCharts && (narrow || layersInColumn)
+  const layerInAside = columns && (narrow || layersInColumn)
+  /** dock 里放哪一张：作者指定放右下那一张（slot='dock'）优先，其次就第一张。
+      固定一张、不做切换——窄栏里"翻图表"比"看地图"还费手，插件只回答一个问题。 */
+  const dockChart = useMemo(() => {
+    if (!view.charts.length) return null
+    return view.charts.find((chart) => chart.slot === 'dock') ?? view.charts[0]
+  }, [view])
 
   /** 图层这块：皮肤直接吃工作台那份 .mgis-layer-panel，这里只多两句位置说明 */
   const layerBlock = panelOpen ? (
@@ -199,18 +214,20 @@ export function Viewer({ view, header, collapsedLayers = false, charts = true }:
     </button>
   )
 
-  /** 一张图卡片：标题优先用图自己的标题，没有就用表服务名。
-   *  宽高比跟工作台展示区同一个夹法——这一列也是"一屏放几张"的取景框，
+  /** 一张图的标题：图自己的标题优先，没有就用表服务名 */
+  const chartTitle = (chart: ShareChartDto) => chart.spec.title || chart.name || chart.spec.by
+
+  /** 一张图卡片：宽高比跟工作台展示区同一个夹法——这一列也是"一屏放几张"的取景框，
    *  作者按 4:3 排的图在这儿一张就吃掉半屏，观看者一眼只能看一张。 */
   const chartCard = (chart: ShareChartDto) => (
     <ChartCard key={chart.id}
-               title={chart.spec.title || chart.name || chart.spec.by}
+               title={chartTitle(chart)}
                data={chart.data}
                aspect={Math.max(chart.spec.aspect ?? 4 / 3, SIDE_MIN_ASPECT)} />
   )
 
   return (
-    <div className={`mgis-share${narrow ? ' is-narrow' : ''}${hasCharts ? '' : ' is-bare'}`}>
+    <div className={`mgis-share${narrow ? ' is-narrow' : ''}${columns ? '' : ' is-bare'}`}>
       {header}
 
       <div className="mgis-share-stage">
@@ -234,7 +251,7 @@ export function Viewer({ view, header, collapsedLayers = false, charts = true }:
 
             窄栏只有一列：左右两侧的图按 左 → 右 → 右下 的顺序并进右列往下滚，
             一张都不丢——丢图比挤一点难解释。 */}
-        {hasCharts && (narrow ? (
+        {columns && (narrow ? (
           <aside className="mgis-share-side is-right" aria-label="图与图层">
             {/* 窄栏里图层这块进列：它要是还浮在右上，就和第一张图抢同一块地 */}
             {!layersInColumn && layerBlock}
@@ -288,6 +305,34 @@ export function Viewer({ view, header, collapsedLayers = false, charts = true }:
             窄栏有图时它已经进列了（见上），只有"没有图"或宽屏浮着两种在这里 */}
         {!layerInAside && (
           <div className="mgis-share-tray is-right-top">{layerBlock}</div>
+        )}
+
+        {/* 小图插件：一个方块按钮，点开右下角一个 dock，里面**只有一张**。
+            插件右栏只有三分之一屏宽，showcase 那套两列在这里没有位置——能做的
+            就是"地图 + 一个随手能看的表"，所以这里不做切换、不做多张。
+            皮吃两块现成的：收起态是 .mgis-cube（和图层面板那块同形），
+            展开态是 .mgis-layer-panel 的框——这页不开自己的特例。 */}
+        {charts === 'dock' && dockChart && (
+          <div className="mgis-share-tray is-right-bottom">
+            {chartOpen ? (
+              <section className="mgis-layer-panel mgis-share-chart" aria-label="图表">
+                <header className="mgis-layer-head">
+                  <b>{chartTitle(dockChart)}</b>
+                  <span className="mgis-spacer" />
+                  <button className="mgis-icon-btn" title="收起" aria-label="收起图表"
+                          onClick={() => setChartOpen(false)}>
+                    <XIcon size={12} />
+                  </button>
+                </header>
+                <div className="mgis-share-chart-body">{chartCard(dockChart)}</div>
+              </section>
+            ) : (
+              <button className="mgis-cube" title={chartTitle(dockChart)}
+                      aria-label="看这张表" onClick={() => setChartOpen(true)}>
+                <TableIcon size={16} />
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
