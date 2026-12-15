@@ -951,6 +951,28 @@ body {
   display: flex; flex-direction: column; gap: 1px; min-height: 0; overflow: auto;
   padding-right: 8px; border-right: 1px solid var(--mgis-line-soft);
 }
+/* 树行：左边一个展开箭头，右边名字。三个起点平级、一律单行，长了就省略 */
+.mgis-ad-node {
+  display: flex; align-items: center; height: 26px; padding-right: 6px;
+}
+.mgis-ad-node:hover { background: var(--mgis-surface-hover); }
+.mgis-ad-node.is-on { background: var(--mgis-selected); }
+.mgis-ad-caret {
+  width: 16px; height: 16px; padding: 0; display: grid; place-items: center; flex: none;
+  background: none; border: 0; color: var(--mgis-text-faint); cursor: pointer;
+}
+.mgis-ad-caret:hover { color: var(--mgis-text); }
+.mgis-ad-caret svg { transform: rotate(-90deg); transition: transform .12s ease; }
+.mgis-ad-caret.is-open svg { transform: rotate(0); }
+.mgis-ad-caret.is-blank { cursor: default; }
+.mgis-ad-name {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+  height: 100%; padding: 0; background: none; border: 0; color: inherit;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.mgis-ad-name > span {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .mgis-adddata-main { display: flex; flex-direction: column; min-height: 0; gap: 6px; }
 .mgis-adddata-list { flex: 1; min-height: 0; max-height: none; overflow: auto; }
 .mgis-tool-line { font-size: var(--mgis-fs-xs); line-height: 1.5; }

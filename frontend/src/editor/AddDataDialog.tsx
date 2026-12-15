@@ -1,8 +1,8 @@
 /** 添加数据：从这台机器上挑一个文件，加进这张图。
  *
- *  三个入口——此电脑 / 默认目录 / 文件夹连接。**一律按需读**：点开哪个目录才去列哪个，
- *  不预先扫盘（从 C: 里找 tif 这种事，扫一遍能把界面拖死）；认不出来的文件服务端就
- *  不返回，所以这边只看得见能入图的东西（tif/cog、geojson/shp、csv/xlsx、.mapjson）。
+ *  左边是一棵树，三个起点平级——此电脑 / 默认目录 / 文件夹连接。**全部按需读**：哪一节
+ *  展开才去列哪一节（从 C: 里找 tif 这种事，扫一遍能把界面拖死），认不出来的文件服务端
+ *  就不返回，所以这边只看得见能入图的东西（tif/cog、geojson/shp、csv/xlsx、.mapjson）。
  *
  *  选中之后：地图工程（.mapjson）走"打开这张图"，其它走"发布成服务并上图"——
  *  图上的一层本来就是服务，这条链路和目录里点 ⤴ 是同一条。
@@ -25,7 +25,24 @@ interface Props {
   onClose: () => void
 }
 
+interface Node {
+  key: string
+  label: string
+  /** 这一节要读的目录；null = 只读盘符 */
+  path: string | null
+  title?: string
+  /** 子节点是现成的（文件夹连接那几个根），不用读盘 */
+  fixed?: string[]
+  /** 连一个子节点都不许展开（文件夹连接为空时） */
+  leaf?: boolean
+}
+
+const PC = '@pc'
+const CONNECTED = '@connected'
+
 const baseOf = (path: string) => path.split(/[\\/]/).pop() || path
+/** 同一个目录从不同地方进来要认成同一个节点，键里统一斜杠和大小写 */
+const foldPath = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
 function human(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -37,8 +54,11 @@ export function AddDataDialog(props: Props) {
   const [listing, setListing] = useState<BrowseDto | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** 树上展开过的节点：键是目录，值是那一层的子目录（只留目录，文件在右边） */
+  const [kids, setKids] = useState<Record<string, BrowseEntry[] | 'loading'>>({})
+  const [openSet, setOpenSet] = useState<Record<string, boolean>>({})
 
-  /** 读一个目录（null = 此电脑，只回盘符）。懒：只有点了才读 */
+  /** 右边读一个目录（null = 此电脑，只回盘符）。懒：只有点到才读 */
   const load = async (path: string | null) => {
     setBusy(true)
     setError(null)
@@ -51,9 +71,45 @@ export function AddDataDialog(props: Props) {
     }
   }
 
+  /** 展开一节：第一次展开才去读，之后走缓存 */
+  const expand = async (key: string, path: string | null) => {
+    setOpenSet((prev) => ({ ...prev, [key]: true }))
+    if (kids[key]) return
+    setKids((prev) => ({ ...prev, [key]: 'loading' }))
+    try {
+      const data = await api.browse(path, true)
+      setKids((prev) => ({ ...prev, [key]: data.entries.filter((entry) => entry.type === 'dir') }))
+    } catch {
+      setKids((prev) => ({ ...prev, [key]: [] }))
+    }
+  }
+
+  const toggle = (key: string, path: string | null) => {
+    if (openSet[key]) {
+      setOpenSet((prev) => ({ ...prev, [key]: false }))
+      return
+    }
+    void expand(key, path)
+  }
+
   const linked = props.roots.filter((root) => root !== props.space)
   const here = listing?.path ?? null
   const crumbs = (here ?? '').split(/[\\/]/).filter(Boolean)
+
+  const roots: Node[] = [
+    { key: PC, label: '此电脑', path: null, title: '按需读：展开哪一节，才列哪一节' },
+    ...(props.space
+      ? [{ key: foldPath(props.space), label: '默认目录', path: props.space, title: props.space }]
+      : []),
+    {
+      key: CONNECTED,
+      label: linked.length ? `文件夹连接 ${linked.length}` : '文件夹连接',
+      path: null,
+      title: linked.length ? '接进来的目录，展开才读' : '还没接文件夹：从「此电脑」里找',
+      fixed: linked,
+      leaf: linked.length === 0,
+    },
+  ]
 
   const icon = (entry: BrowseEntry) => {
     if (entry.type === 'dir') return <FolderIcon size={13} />
@@ -63,46 +119,54 @@ export function AddDataDialog(props: Props) {
     return <RasterIcon size={13} />
   }
 
-  const rootRow = (opts: {
-    label: string
-    title: string
-    on: boolean
-    onClick: () => void
-    sub?: boolean
-  }) => (
-    <button type="button" title={opts.title}
-            className={`mgis-path-row${opts.sub ? ' is-sub' : ''}${opts.on ? ' is-on' : ''}`}
-            onClick={opts.onClick}>
-      <span className="mgis-path-row-icon"><FolderIcon size={13} /></span>
-      <span className="mgis-path-row-name">{opts.label}</span>
-    </button>
-  )
+  /** 树的一行 + 它展开出来的子行 */
+  const treeRow = (node: Node, depth: number) => {
+    const open = !!openSet[node.key]
+    const fixed = node.fixed
+    const children: Node[] = fixed
+      ? fixed.map((path) => ({
+          key: foldPath(path), label: baseOf(path), path, title: path,
+        }))
+      : (kids[node.key] && kids[node.key] !== 'loading' ? kids[node.key] as BrowseEntry[] : [])
+          .map((entry) => ({ key: foldPath(entry.path), label: entry.name, path: entry.path }))
+    const canOpen = !node.leaf
+    const on = node.path
+      ? !!here && foldPath(here) === foldPath(node.path)
+      : node.key === PC && listing !== null && here === null
+    const loadingKid = kids[node.key] === 'loading'
+
+    return (
+      <div key={`${node.key}:${depth}`}>
+        <div className={`mgis-ad-node${on ? ' is-on' : ''}`}
+             style={{ paddingLeft: 4 + depth * 13 }}>
+          {canOpen ? (
+            <button type="button" className={`mgis-ad-caret${open ? ' is-open' : ''}`}
+                    aria-label={open ? '收起' : '展开'} aria-expanded={open}
+                    onClick={() => toggle(node.key, node.path)}>
+              <ChevronIcon size={10} />
+            </button>
+          ) : <span className="mgis-ad-caret is-blank" />}
+          <button type="button" className="mgis-ad-name" title={node.title ?? node.label}
+                  onClick={() => {
+                    if (node.path || node.key === PC) void load(node.path)
+                    if (canOpen && !open) void expand(node.key, node.path)
+                  }}>
+            <FolderIcon size={13} />
+            <span>{node.label}</span>
+          </button>
+        </div>
+        {open && loadingKid && <div className="mgis-path-note" style={{ paddingLeft: 22 + depth * 13 }}>读取…</div>}
+        {open && children.map((child) => treeRow(child, depth + 1))}
+      </div>
+    )
+  }
 
   return (
-    <Modal title="添加数据" subtitle="从这台机器上挑一个文件，加进这张图" width={720}
+    <Modal title="添加数据" subtitle="从这台机器上挑一个文件，加进这张图" width={760}
            onClose={props.onClose}>
       <div className="mgis-adddata">
         <div className="mgis-adddata-roots" role="tree" aria-label="从哪儿找">
-          {rootRow({
-            label: '此电脑', title: '按需读盘符和目录，不会预先扫盘',
-            on: listing !== null && here === null,
-            onClick: () => void load(null),
-          })}
-          {props.space && rootRow({
-            label: '默认目录', title: props.space, sub: true,
-            on: here !== null && here === props.space,
-            onClick: () => void load(props.space),
-          })}
-          <div className="mgis-path-group">
-            <span className="mgis-path-group-name">文件夹连接 <em>{linked.length}</em></span>
-          </div>
-          {linked.map((root) => rootRow({
-            label: baseOf(root), title: root, sub: true, on: here === root,
-            onClick: () => void load(root),
-          }))}
-          {linked.length === 0 && (
-            <div className="mgis-path-note">还没连文件夹：从「此电脑」里找</div>
-          )}
+          {roots.map((node) => treeRow(node, 0))}
         </div>
 
         <div className="mgis-adddata-main">
