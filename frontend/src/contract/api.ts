@@ -6,8 +6,9 @@
 import type {
   BrowseDto, ChartDataDto, ChartSpecDto, ChartSuggestionDto, ClassifyDto, CogStateDto,
   ConversionDto, Counts, DeletionDto, ExpressionDto,
-  LegendConfigDto, LegendDto, MapDto, MapLayoutDto, MosaicDto, RampDto, RasterInfoDto, ServiceDto,
-  ShareViewDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto, ToolInfoDto,
+  LegendConfigDto, LegendDto, MapDto, MapLayoutDto, MapsDto, MosaicDto, RampDto, RasterInfoDto,
+  ServiceDto, ShareViewDto, SpaceDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto,
+  ToolInfoDto,
   ToolJobDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
 } from './types'
 
@@ -120,12 +121,20 @@ export const api = {
 
   /* -------------------------------------------------------- 地图与只读分享 */
 
-  maps: () => request<{ maps: MapDto[]; home: string }>('/api/maps'),
+  maps: () => request<MapsDto>('/api/maps'),
+
+  /** 默认空间：没连文件夹时也能放东西的那个目录（服务端启动就挂成 catalog 根） */
+  space: () => request<SpaceDto>('/api/space'),
 
   mapCreate: (body: {
     name?: string; layers?: unknown[]; charts?: unknown[]; view?: unknown
     basemap?: string | null; layout?: MapLayoutDto
+    /** 存到哪儿：folder = 目录（文件名按图名起）；path = 就存成这个文件 */
+    folder?: string; path?: string
   }) => request<MapDto>('/api/maps', json(body)),
+
+  /** 按文件打开一张图（`*.map.json`）：内容为准，认下来之后进最近工程 */
+  mapOpen: (path: string) => request<MapDto>('/api/maps/open', json({ path })),
 
   mapUpdate: (id: string, patch: Record<string, unknown>) =>
     request<MapDto>(`/api/maps/${encodeURIComponent(id)}`,
@@ -184,6 +193,11 @@ export const api = {
   /** 服务自己的 spec（渲染来自服务，不是调用方） */
   serviceSpec: (id: string) =>
     request<SpecDto & { service: ServiceDto }>(`/api/services/${encodeURIComponent(id)}/spec`),
+
+  /** 单个服务的只读预览：开始页"选一个服务先看一眼"用。
+   *  形状与 `mapView` 一致，但是现攒的一份——不落盘、不进最近工程。 */
+  servicePreview: (id: string) =>
+    request<ShareViewDto>(`/api/services/${encodeURIComponent(id)}/preview`),
 
   /** 矢量详情：不读几何，面板选中时用 */
   vectorState: (path: string, layer?: string | null) =>

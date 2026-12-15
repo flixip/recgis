@@ -11,7 +11,7 @@
 import { useMemo, useState } from 'react'
 import { BASEMAPS, baseMapUrl } from '../domain/basemap'
 import {
-  ChevronIcon, FolderIcon, FolderOpenIcon, GlobeIcon, MoreIcon, PlusIcon, PublishIcon,
+  ChevronIcon, FolderIcon, FolderOpenIcon, GlobeIcon, MapIcon, MoreIcon, PlusIcon, PublishIcon,
   RasterIcon, ServiceIcon, TableIcon, TrashIcon, VectorIcon, XIcon,
 } from '../view/icons'
 import { buildMounts, type DirNode, type MountNode } from '../domain/tree'
@@ -40,6 +40,8 @@ export interface CatalogProps {
   onDeleteService: (service: ServiceDto) => void
   onPublishUrl: (url: string) => void
   onBase: (id: string | null) => void
+  /** 目录里的工程文件（`*.map.json`）：点一下 = 打开这张图。不传就当普通文件看属性 */
+  onOpenMap?: (path: string) => void
 }
 
 function human(bytes: number): string {
@@ -125,36 +127,53 @@ export function FilesPanel(props: CatalogProps) {
 
   const fileRow = (resource: ResourceDto, depth: number) => {
     const active = selected?.path === resource.path
+    const project = resource.kind === 'map'
+    const openable = project && Boolean(props.onOpenMap)
     return (
       <div key={resource.path}
            className={`mgis-row mgis-row--file${active ? ' is-active' : ''}`}
            style={{ paddingLeft: 6 + depth * 13 }}
-           title={`${resource.path}\n点击看属性`}
-           onClick={() => props.onSelect(resource)}>
+           title={openable
+             ? `${resource.path}\n点一下打开这张图`
+             : `${resource.path}\n点击看属性`}
+           onClick={() => (openable ? props.onOpenMap?.(resource.path) : props.onSelect(resource))}>
         <span className="mgis-row-caret" />
         <span className={`mgis-row-icon is-${resource.kind}`}>
           {resource.kind === 'vector'
             ? <VectorIcon />
-            : resource.kind === 'table' ? <TableIcon /> : <RasterIcon />}
+            : resource.kind === 'table' ? <TableIcon />
+              : resource.kind === 'map' ? <MapIcon /> : <RasterIcon />}
         </span>
         <span className="mgis-row-name">{resource.name}</span>
         {resource.kind === 'mosaic' && <span className="mgis-tag">镶嵌</span>}
         {resource.kind === 'table' && <span className="mgis-tag">表</span>}
+        {resource.kind === 'map' && <span className="mgis-tag">工程</span>}
         {'has_external_overview' in resource && resource.has_external_overview && (
           <span className="mgis-tag">.ovr</span>
         )}
-        <span className="mgis-row-ops">
-          <button className="mgis-icon-btn" title="发布为服务" disabled={busy === 'publish'}
-                  aria-label={`发布：${resource.name}`}
-                  onClick={(event) => { event.stopPropagation(); props.onPublish(resource) }}>
-            <PublishIcon />
-          </button>
-          <button className="mgis-icon-btn is-danger" title="删除数据集（连带旁车与服务）"
-                  aria-label={`删除：${resource.name}`}
-                  onClick={(event) => { event.stopPropagation(); props.onDelete(resource) }}>
-            <TrashIcon />
-          </button>
-        </span>
+        {!project && (
+          <span className="mgis-row-ops">
+            <button className="mgis-icon-btn" title="发布为服务" disabled={busy === 'publish'}
+                    aria-label={`发布：${resource.name}`}
+                    onClick={(event) => { event.stopPropagation(); props.onPublish(resource) }}>
+              <PublishIcon />
+            </button>
+            <button className="mgis-icon-btn is-danger" title="删除数据集（连带旁车与服务）"
+                    aria-label={`删除：${resource.name}`}
+                    onClick={(event) => { event.stopPropagation(); props.onDelete(resource) }}>
+              <TrashIcon />
+            </button>
+          </span>
+        )}
+        {project && openable && (
+          <span className="mgis-row-ops">
+            <button className="mgis-icon-btn" title="打开这张图"
+                    aria-label={`打开工程：${resource.name}`}
+                    onClick={(event) => { event.stopPropagation(); props.onOpenMap?.(resource.path) }}>
+              <MapIcon />
+            </button>
+          </span>
+        )}
         <span className="mgis-row-size">
           {inspecting && active ? '…' : human(resource.size)}
         </span>

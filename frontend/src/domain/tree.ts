@@ -22,6 +22,8 @@ export interface MountNode {
   raster: number
   vector: number
   table: number
+  /** 工程文件（`*.map.json`）：能打开，不是数据 */
+  map: number
 }
 
 const norm = (path: string): string => path.replace(/\\/g, '/').replace(/\/+$/, '')
@@ -35,6 +37,7 @@ export function buildMounts(roots: string[], resources: ResourceDto[]): MountNod
     let raster = 0
     let vector = 0
     let table = 0
+    let maps = 0
 
     for (const resource of resources) {
       const full = norm(resource.path)
@@ -54,6 +57,7 @@ export function buildMounts(roots: string[], resources: ResourceDto[]): MountNod
       node.files.push(resource)
       if (resource.kind === 'vector') vector += 1
       else if (resource.kind === 'table') table += 1
+      else if (resource.kind === 'map') maps += 1
       else raster += 1
     }
 
@@ -63,7 +67,7 @@ export function buildMounts(roots: string[], resources: ResourceDto[]): MountNod
       node.dirs.forEach(sort)
     }
     sort(tree)
-    return { root: base, name: tree.name, tree, raster, vector, table }
+    return { root: base, name: tree.name, tree, raster, vector, table, map: maps }
   })
 }
 

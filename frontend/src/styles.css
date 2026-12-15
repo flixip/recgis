@@ -2118,5 +2118,19 @@ body {
   color: var(--mgis-text-strong);
 }
 .mgis-rail-open em { flex: none; font-style: normal; font-size: 10px; color: var(--mgis-text-soft); }
+/* 一行里的第二排：这份工程落在哪个文件上。列表里只给文件名，全路径在 tooltip 里 */
+.mgis-rail-open { flex-wrap: wrap; row-gap: 1px; }
+.mgis-rail-item-path {
+  flex-basis: 100%; padding-left: 13px;
+  font-size: 10px; color: var(--mgis-text-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mgis-rail-item.is-current .mgis-rail-item-path { color: var(--mgis-text-soft); }
+/* 当前这张的落点：和列表里同一个口径，只是常驻在名字底下 */
+.mgis-rail-file {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+}
+.mgis-rail-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mgis-rail-confirm { display: flex; gap: 6px; padding-right: 4px; }
 .mgis-link.is-danger { color: var(--mgis-danger); }

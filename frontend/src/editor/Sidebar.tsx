@@ -12,8 +12,8 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  BoardLeftIcon, BoardRightIcon, FolderIcon, GearIcon, MapIcon, MoonIcon, ServiceIcon,
-  SunIcon, XIcon,
+  BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, GearIcon, MapIcon, MoonIcon,
+  ServiceIcon, SunIcon, XIcon,
 } from '../view/icons'
 import type { Theme } from './state/theme'
 import {
@@ -44,6 +44,8 @@ export function NavBar(props: {
   theme: Theme
   onTheme: () => void
   onPrefs: () => void
+  /** 回开始页（`/`）：换一张图、看预览、接文件夹都在那一屏，工作台里得有条退路 */
+  onHome: () => void
   /** 两条展示区的开关：放在这里是因为它是"界面布局"，不属于任何一块内容。
    *  栏头那个叉只关得掉自己，收起来之后就没处点了；这两个一直在。
    *  偏好里关掉的那一侧，这里连按钮都不画——一个不存在的东西不该留开关 */
@@ -114,6 +116,10 @@ export function NavBar(props: {
           )}
         </div>
       )}
+      <button className="mgis-icon-btn mgis-icon-btn--lg" title="回到开始页（最近工程 / 服务预览）"
+              aria-label="开始页" onClick={props.onHome}>
+        <ChevronLeftIcon />
+      </button>
       <button className="mgis-icon-btn mgis-icon-btn--lg" title="界面偏好：控件摆哪"
               aria-label="界面偏好" onClick={props.onPrefs}>
         <GearIcon />

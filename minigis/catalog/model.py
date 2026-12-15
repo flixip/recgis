@@ -14,7 +14,9 @@ from typing import Any, ClassVar, Literal
 
 # table 是第四种资源，但它不是地理数据：没有范围、不进地图的 layers。
 # 这条口径在类型层面就分开，不靠"有没有坐标列"来判断（见 catalog.table）。
-ResourceKind = Literal["raster", "vector", "mosaic", "table"]
+# map 是第五种：*.map.json 是"一张图"的工程文件，不是数据——能打开、能删，
+# 不能发布成服务，也不进任何服务的真源。
+ResourceKind = Literal["raster", "vector", "mosaic", "table", "map"]
 SidecarRole = Literal["aux", "overview", "world", "projection", "style", "metadata", "part"]
 OverviewSource = Literal["internal", "external", "none"]
 SkipReason = Literal["hidden", "junk", "sidecar", "unrecognized", "directory"]
@@ -110,9 +112,14 @@ class View:
         return tuple(r for r in self.resources if r.kind == "table")
 
     @property
+    def map(self) -> tuple[Resource, ...]:
+        return tuple(r for r in self.resources if r.kind == "map")
+
+    @property
     def counts(self) -> dict[str, int]:
         return {"raster": len(self.raster), "vector": len(self.vector),
                 "mosaic": len(self.mosaic), "table": len(self.table),
+                "map": len(self.map),
                 "resources": len(self.resources), "skipped": len(self.skipped)}
 
     def find(self, relative: str | Path) -> Resource | None:

@@ -46,7 +46,9 @@ interface Props {
 }
 
 /** 表进不了图层面板：这里的映射只为了类型闭合，不会真的渲染出"表" */
-const KIND_LABEL: Record<Layer['kind'], string> = { raster: '栅', vector: '矢', mosaic: '镶', table: '表' }
+const KIND_LABEL: Record<Layer['kind'], string> = {
+  raster: '栅', vector: '矢', mosaic: '镶', table: '表', map: '工程',
+}
 
 export function LayerPanel(props: Props) {
   const { layers, activeId } = props

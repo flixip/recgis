@@ -114,9 +114,21 @@ export function App() {
   const [baseId, setBaseId] = useState<string | null>(DEFAULT_BASEMAP_ID)
 
   /** 把一份文档铺到工作台上：层要现取（spec / 要素 / 范围），所以是异步的。
-   *  取不到的那一层先不画——服务面板里会显示"真源不在"，改完再打开一次。 */
+   *  取不到的那一层先不画——服务面板里会显示"真源不在"，改完再打开一次。
+   *
+   *  直接进 `/map/{id}` 时目录可能还没读完服务表：那就现读一次，不然"图有 2 层、
+   *  打开却是空的"——文档没坏，是查不到服务而已。 */
   const hydrate = useCallback(async (doc: MapDto) => {
-    const known = new Map(services.map((service) => [service.id, service]))
+    let known = new Map(services.map((service) => [service.id, service]))
+    if (doc.layers.some((ref) => !known.has(ref.service))) {
+      try {
+        const { services: fresh } = await api.services()
+        setServices(fresh)
+        known = new Map(fresh.map((service) => [service.id, service]))
+      } catch {
+        // 读不到服务表就按手里这份来：能铺几层是几层
+      }
+    }
     const built: Layer[] = []
     for (const ref of doc.layers) {
       const service = known.get(ref.service)
@@ -475,6 +487,8 @@ export function App() {
     onDeleteService,
     onPublishUrl,
     onBase: setBaseId,
+    // 目录里的工程文件：点一下就是打开那张图（和工作台开图同一条路）
+    onOpenMap: (path) => { void doc.openPath(path) },
   }
   const counts = catalogCounts(roots, view)
 
@@ -517,6 +531,7 @@ export function App() {
   return (
     <div className="mgis-app">
       <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)}
+              onHome={() => { window.location.href = '/' }}
               boardLeft={prefs.boardLeft} boardRight={prefs.boardRight}
               leftOpen={leftOpen} rightOpen={rightOpen}
               onLeft={() => setLeftOpen((value) => !value)}
@@ -546,7 +561,7 @@ export function App() {
 
         {/* 地图侧栏：装"当前这一张"。放在目录侧栏和画布之间，
             开合靠宽度推，和目录那一条是同一个语言 */}
-        {railOpen && <MapRail doc={doc} onClose={() => setRailOpen(false)} />}
+        {railOpen && <MapRail doc={doc} roots={roots} onClose={() => setRailOpen(false)} />}
 
         <div className="mgis-stage"
              style={{

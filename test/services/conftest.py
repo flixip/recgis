@@ -15,13 +15,24 @@ from minigis.catalog import MapStore, ServiceStore, ShareStore
 
 @pytest.fixture(autouse=True)
 def isolated_stores(tmp_path):
-    """`_state/` 与数据目录分开：catalog 扫的是数据目录，别把 JSON 扫进去。"""
+    """`_state/` 与数据目录分开：catalog 扫的是数据目录，别把 JSON 扫进去。
+
+    catalog 的根也一起兜住：进程启动时默认把 `.minigis/workspace` 挂上去了，
+    留着它，凡是数 counts / 数 roots 的断言都会被"用户本机那几个文件"影响。
+    """
     state = tmp_path / "_state"
     services, maps, shares = server.SERVICES, server.MAPS, server.SHARES
+    roots = tuple(server.CATALOG.roots)
     server.SERVICES = ServiceStore(state / "services.json")
     server.MAPS = MapStore(state / "maps.json")
     server.SHARES = ShareStore(state / "shares.json")
+    for root in roots:
+        server.CATALOG.unmount(root)
     try:
         yield server.SERVICES
     finally:
         server.SERVICES, server.MAPS, server.SHARES = services, maps, shares
+        for root in server.CATALOG.roots:
+            server.CATALOG.unmount(root)
+        for root in roots:
+            server.CATALOG.mount(root)

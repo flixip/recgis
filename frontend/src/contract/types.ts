@@ -1,8 +1,10 @@
 /** 这些类型是 gisserver 的 DTO 形状（见 minigis/catalog/model.py 的 to_dict）。
  *  字段名就是契约：改这里必须同时改 Python 侧和测试。 */
 
-/** 四种资源：table 不是地理数据——没有范围、不进地图，只当属性表与图表的源。 */
-export type ResourceKind = 'raster' | 'vector' | 'mosaic' | 'table'
+/** 五种资源：table 不是地理数据——没有范围、不进地图，只当属性表与图表的源；
+ *  map 是工程文件（`*.map.json`）——它是"一张图"的落盘形态，不是一个数据集，
+ *  能打开、不能发布。 */
+export type ResourceKind = 'raster' | 'vector' | 'mosaic' | 'table' | 'map'
 
 export interface SidecarDto {
   path: string
@@ -32,6 +34,7 @@ export interface Counts {
   vector: number
   mosaic: number
   table: number
+  map: number
   resources: number
   skipped: number
 }
@@ -242,8 +245,24 @@ export interface MapDto {
   layout?: MapLayoutDto
   created_at: number
   updated_at: number
+  /** 工程文件落在哪儿（`*.map.json` 的绝对路径）——文件才是真源 */
+  path?: string
   /** GET /api/maps 补上的：这张图当前的分享 token（没有就是空数组） */
   shares?: string[]
+}
+
+/** GET /api/maps：`space` 是默认空间（没连文件夹时东西放这儿），也是它的存档目录 */
+export interface MapsDto {
+  maps: MapDto[]
+  home: string
+  space: string
+}
+
+/** GET /api/space */
+export interface SpaceDto {
+  path: string
+  /** 默认空间此刻是不是一个 catalog 根（服务端启动时挂最前） */
+  mounted: boolean
 }
 
 /** GET /api/share/{token}：一份**快照**（挂出去那一刻拍的），不是活引用。
@@ -272,6 +291,8 @@ export interface ShareViewDto {
   token?: string
   /** 实时投影的标志：看的是工作区此刻这一版，不是某一份快照 */
   live?: boolean
+  /** 单服务预览（`/api/services/{id}/preview`）：现攒的一份投影，不落盘 */
+  preview?: boolean
   map: { id: string; name: string; view: MapViewDto; basemap: string | null
          /** 发布者当初的布局：观看者看到的就是那一版（缺省按 float / sidebar） */
          layout?: MapLayoutDto }

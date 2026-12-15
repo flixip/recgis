@@ -27,6 +27,10 @@ class Rule:
     # 表：不是地理数据，永远不进地图；能发布成服务，只作为属性表与图表的源。
     # .xls（老二进制格式）不认：pandas 读它要 xlrd，为一个过时格式多带一个依赖不值。
     TABLE: ClassVar[frozenset[str]] = frozenset({".csv", ".xlsx", ".xlsm"})
+    # 工程文件：一张图的文档（层引用 + 相机 + 底图 + 图 + 排版）。它不是数据，
+    # 也不是表——点它等于"打开这张图"，所以从名字上就单列一类。
+    # 判据是**双后缀**，`Path(name).suffix` 只会给出 ".json"，所以要单独先比一遍。
+    MAP_SUFFIX: ClassVar[str] = ".map.json"
 
     # shapefile 是一个家族：.shp 是本体，其余是旁车（.prj 单独给 projection）
     SHAPEFILE: ClassVar[dict[str, SidecarRole]] = {
@@ -52,6 +56,9 @@ class Rule:
 
     @classmethod
     def kind_of(cls, name: str) -> ResourceKind | None:
+        lowered = name.lower()
+        if lowered.endswith(cls.MAP_SUFFIX) and len(lowered) > len(cls.MAP_SUFFIX):
+            return "map"
         suffix = Path(name).suffix.lower()
         if suffix in cls.RASTER:
             return "raster"

@@ -20,6 +20,13 @@
 分享 token 的作用域是**一组引用**，不是"只读账号"：它能读的集合在快照那一刻固定，
 之后新发布的服务不会自动进来。写接口在分享命名空间下根本不存在（404，不是 403）——
 只读不能靠前端藏按钮。
+
+**地图的落盘形式是文件，不是注册表。** 一张图 = 一个 `*.map.json`（层引用 + 相机 +
+底图 + 图 + 排版），放在默认空间或用户自己连的任何一个文件夹里；任何能看见这个文件的
+目录视图都能打开它。`maps.json` 只剩"最近打开过哪几个文件"这条索引——它是快捷方式，
+不是真源：文件被人拷走、改名、删掉，索引跟着失效，而不是反过来替文件作主。
+这条顺序决定了几个看起来别扭的规矩：`delete` 会删文件本身（删的是一张图，不是一个收藏）、
+`open(path)` 以文件里的内容为准（含 id），索引只记 id → 路径。
 '''
 from __future__ import annotations
 
@@ -36,6 +43,15 @@ from typing import Any, Final
 # `from minigis.catalog import legend` 会踩到半初始化的包。这里只复制两样小东西。
 UNSET: Any = object()
 _HOME: Final = Path(__file__).resolve().parents[2] / ".minigis"
+
+# 工程文件的形状：`文件名.map.json`。双后缀是有意的——目录视图按后缀认人，
+# 而".json"太泛（配置、导出、别人家的数据都可能是），单靠它认不出"这是一张图"。
+MAP_SUFFIX: Final = ".map.json"
+MAP_FORMAT: Final = "minigis.map"
+MAP_VERSION: Final = 1
+# 没连文件夹时也能干活的地方：默认空间。地图文件默认落这儿，它同时被当成一个
+# 普通的 catalog 根挂上，所以"默认空间里的文件"和"连进来的文件夹里的文件"没有两套待遇。
+SPACE_NAME: Final = "workspace"
 
 MAX_NAME: Final = 120
 MAX_LAYERS: Final = 64
@@ -184,6 +200,9 @@ class MapDoc:
     layout: Layout = field(default_factory=Layout)
     created_at: float = 0.0
     updated_at: float = 0.0
+    # 这份文档住在哪个 .map.json 里（最近工程的索引反过来记一遍，所以这里只是
+    # "读出来时是从哪儿读的"，不参与文档本身的内容比较）
+    path: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name,
@@ -191,7 +210,8 @@ class MapDoc:
                 "charts": [chart.to_dict() for chart in self.charts],
                 "view": self.view.to_dict(), "basemap": self.basemap,
                 "layout": self.layout.to_dict(),
-                "created_at": self.created_at, "updated_at": self.updated_at}
+                "created_at": self.created_at, "updated_at": self.updated_at,
+                "path": self.path}
 
 
 def parse_layers(raw: Any) -> tuple[MapLayer, ...]:
@@ -261,64 +281,204 @@ def _basemap(raw: Any) -> str | None:
     return text
 
 
-class MapStore:
-    """地图注册表：一个 JSON 文件，进程内一把锁。
+def _home() -> Path:
+    return Path(os.environ.get("MINIGIS_HOME") or _HOME)
 
-    与 ServiceStore 同一套落盘：临时文件 + os.replace，中途崩了不留半个 JSON；
-    坏行跳过——一张图坏了不该拖垮整张表。
+
+def _safe_stem(name: str) -> str:
+    """文件名用：去掉路径分隔符和 Windows 不认的字符，再兜一个空名。"""
+    cleaned = "".join(ch for ch in str(name) if ch not in '\\/:*?"<>|' and ord(ch) >= 32)
+    cleaned = cleaned.strip().strip(".").strip()
+    return cleaned[:60] or "未命名地图"
+
+
+def _doc_from_row(row: dict[str, Any], path: Path | None = None) -> MapDoc:
+    """一行（文件内容或老索引里的整份文档）→ MapDoc。坏字段就抛，让调用方跳过。"""
+    rid = str(row.get("id") or "").strip()
+    fallback_name = Path(path).name[: -len(MAP_SUFFIX)] if path is not None else ""
+    return MapDoc(
+        id=rid or uuid.uuid4().hex[:10],
+        name=str(row.get("name") or fallback_name or "未命名地图")[:MAX_NAME],
+        layers=parse_layers(row.get("layers")),
+        view=parse_view(row.get("view")),
+        basemap=_basemap(row.get("basemap")),
+        charts=parse_charts(row.get("charts")),
+        layout=parse_layout(row.get("layout")),
+        created_at=float(row.get("created_at") or 0),
+        updated_at=float(row.get("updated_at") or 0),
+        path=Path(path).as_posix() if path is not None else (row.get("path") or None),
+    )
+
+
+def read_map_file(path: str | Path) -> MapDoc:
+    """读一个 .map.json。认 format 字段，但不认"必须是我写的"——老版本的文件没有
+    format 也照读（那时候它就是裸文档），别因为少一行元信息打不开自己的图。"""
+    target = Path(path).expanduser()
+    if not target.name.lower().endswith(MAP_SUFFIX):
+        raise MapError(f"不是工程文件（要 *{MAP_SUFFIX}）：{target.name}")
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise MapError(f"读不了这个工程文件：{target.name}") from exc
+    if not isinstance(raw, dict):
+        raise MapError(f"工程文件的内容不是一个对象：{target.name}")
+    if str(raw.get("format") or MAP_FORMAT) != MAP_FORMAT:
+        raise MapError(f"这不是 minigis 工程文件：{target.name}")
+    return _doc_from_row(raw, target)
+
+
+def write_map_file(doc: MapDoc, path: str | Path) -> Path:
+    """原子写一份工程文件：临时文件 + os.replace，中途崩了不留半个 JSON。"""
+    target = Path(path).expanduser()
+    if not target.name.lower().endswith(MAP_SUFFIX):
+        target = target.with_name(target.name + MAP_SUFFIX)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"format": MAP_FORMAT, "version": MAP_VERSION, **doc.to_dict()}
+    payload.pop("path", None)
+    tmp = target.with_name(target.name + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, target)
+    return target
+
+
+class MapStore:
+    """最近工程索引 + 工程文件读写。
+
+    - **文件是真源**：`maps.json` 里每条只记 `{id, path}`，读文档一律回文件里取；
+    - **索引是可丢的**：文件不在了，这一行就划掉（图是真的没了，快捷方式留着只会骗人）；
+    - **打开别人的文件**：`open_path()` 认文件里的 id；同一个 id 已被别的路径占了就发新的，
+      免得两张同名拷贝互相顶掉最近记录。
     """
 
-    def __init__(self, path: str | Path | None = None) -> None:
-        home = Path(os.environ.get("MINIGIS_HOME") or _HOME)
+    def __init__(self, path: str | Path | None = None, space: str | Path | None = None) -> None:
+        home = _home()
         self._path = Path(path) if path else home / "maps.json"
+        # 默认空间跟着索引走：显式给了路径就用它旁边那个 workspace，测试才不会被写进仓库
+        self._space = Path(space) if space else (
+            self._path.parent / SPACE_NAME if path else home / SPACE_NAME)
         self._lock = threading.RLock()
-        self._items: dict[str, MapDoc] | None = None
+        self._index: dict[str, Path] | None = None
 
     @property
     def path(self) -> Path:
         return self._path
 
-    def _load(self) -> dict[str, MapDoc]:
-        if self._items is not None:
-            return self._items
-        items: dict[str, MapDoc] = {}
-        if self._path.exists():
-            try:
-                raw = json.loads(self._path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                raw = {}
-            for row in raw.get("maps", []) if isinstance(raw, dict) else []:
-                try:
-                    items[str(row["id"])] = MapDoc(
-                        id=str(row["id"]),
-                        name=str(row.get("name") or row["id"]),
-                        layers=parse_layers(row.get("layers")),
-                        view=parse_view(row.get("view")),
-                        basemap=_basemap(row.get("basemap")),
-                        charts=parse_charts(row.get("charts")),
-                        layout=parse_layout(row.get("layout")),
-                        created_at=float(row.get("created_at") or 0),
-                        updated_at=float(row.get("updated_at") or 0),
-                    )
-                except (KeyError, TypeError, ValueError):
-                    continue
-        self._items = items
-        return items
+    @property
+    def space(self) -> Path:
+        """默认空间：没连文件夹时，文件与地图都落这儿。"""
+        return self._space
 
-    def _save(self, items: dict[str, MapDoc]) -> None:
+    def ensure_space(self) -> Path:
+        self._space.mkdir(parents=True, exist_ok=True)
+        return self._space
+
+    # ------------------------------------------------------------ 索引
+
+    def _ensure(self) -> dict[str, Path]:
+        with self._lock:
+            if self._index is not None:
+                return self._index
+            index: dict[str, Path] = {}
+            legacy: list[dict[str, Any]] = []
+            payload: dict[str, Any] = {}
+            if self._path.exists():
+                try:
+                    raw = json.loads(self._path.read_text(encoding="utf-8"))
+                    payload = raw if isinstance(raw, dict) else {}
+                except (OSError, json.JSONDecodeError):
+                    payload = {}
+            for row in payload.get("maps", []) if isinstance(payload.get("maps"), list) else []:
+                if not isinstance(row, dict):
+                    continue
+                rid = str(row.get("id") or "").strip()
+                raw_path = row.get("path")
+                if isinstance(raw_path, str) and raw_path.strip():
+                    if rid:
+                        index[rid] = Path(raw_path).expanduser()
+                    continue
+                legacy.append(row)               # 老格式：整份文档躺在索引里
+
+            self._index = index
+            if legacy:
+                # 一次性搬家：老索引里的图落到默认空间，各变成一份工程文件。
+                # 这一步只做一次——搬完索引里就只剩 {id, path} 了。
+                self.ensure_space()
+                for row in legacy:
+                    try:
+                        doc = _doc_from_row(row)
+                    except (KeyError, TypeError, ValueError):
+                        continue                  # 坏行跳过，别拖垮整张表
+                    stored = write_map_file(doc, self._unique_path(doc.name))
+                    index[doc.id] = stored
+                self._save_index()
+            return index
+
+    def _save_index(self) -> None:
+        assert self._index is not None
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"version": 1, "maps": [item.to_dict() for item in items.values()]}
+        payload = {"version": 2,
+                   "maps": [{"id": rid, "path": path.as_posix()}
+                            for rid, path in self._index.items()]}
         tmp = self._path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, self._path)
 
+    def _unique_path(self, name: str, folder: Path | None = None) -> Path:
+        """在某个文件夹里给这张图找个不撞的文件名：``名.map.json`` / ``名 v1.map.json``。
+
+        不给 folder 就是默认空间；给了也不覆盖人家的同名文件（可能根本不是我们的图）。
+        """
+        if folder is None:
+            self.ensure_space()
+            folder = self._space
+        base = _safe_stem(name)
+        taken = {path.resolve() for path in (self._index or {}).values()}
+        candidate = folder / f"{base}{MAP_SUFFIX}"
+        index = 1
+        while candidate.exists() or candidate.resolve() in taken:
+            candidate = folder / f"{base} v{index}{MAP_SUFFIX}"
+            index += 1
+        return candidate
+
+    def _read(self, rid: str, index: dict[str, Path]) -> MapDoc | None:
+        path = index.get(rid)
+        if path is None:
+            return None
+        try:
+            doc = read_map_file(path)
+        except (MapError, OSError, ValueError):
+            return None
+        return doc if doc.id == rid else replace(doc, id=rid)
+
+    # ------------------------------------------------------------ 读
+
     def all(self) -> list[MapDoc]:
         with self._lock:
-            return sorted(self._load().values(), key=lambda item: (item.created_at, item.id))
+            index = self._ensure()
+            docs: list[MapDoc] = []
+            gone: list[str] = []
+            for rid in list(index):
+                doc = self._read(rid, index)
+                if doc is None:
+                    gone.append(rid)
+                    continue
+                docs.append(doc)
+            if gone:
+                for rid in gone:
+                    index.pop(rid, None)
+                self._save_index()
+            return sorted(docs, key=lambda item: (item.created_at, item.id))
 
     def get(self, mid: str) -> MapDoc | None:
         with self._lock:
-            return self._load().get(mid)
+            index = self._ensure()
+            doc = self._read(mid, index)
+            if doc is None and mid in index:
+                index.pop(mid, None)              # 文件没了：索引跟着清
+                self._save_index()
+            return doc
+
+    # ------------------------------------------------------------ 写
 
     @staticmethod
     def _free_name(taken: set[str], base: str) -> str:
@@ -329,16 +489,25 @@ class MapStore:
             index += 1
         return f"{base} v{index}"
 
+    def _names(self, index: dict[str, Path]) -> set[str]:
+        names: set[str] = set()
+        for rid in index:
+            doc = self._read(rid, index)
+            if doc is not None:
+                names.add(doc.name)
+        return names
+
     def create(self, *, name: str | None = None, layers: Any = None,
                view: Any = None, basemap: Any = None,
-               charts: Any = None, layout: Any = None) -> MapDoc:
+               charts: Any = None, layout: Any = None,
+               path: str | Path | None = None) -> MapDoc:
         with self._lock:
-            items = self._load()
+            index = self._ensure()
             now = time.time()
             text = (name or "").strip()[:MAX_NAME] or "未命名地图"
             made = MapDoc(
                 id=uuid.uuid4().hex[:10],
-                name=self._free_name({item.name for item in items.values()}, text),
+                name=self._free_name(self._names(index), text),
                 layers=parse_layers(layers),
                 view=parse_view(view),
                 basemap=_basemap(basemap),
@@ -346,16 +515,27 @@ class MapStore:
                 layout=parse_layout(layout),
                 created_at=now, updated_at=now,
             )
-            items[made.id] = made
-            self._save(items)
-            return made
+            if path is not None:
+                target = Path(path).expanduser()
+                if target.is_dir():
+                    # 给的是一个文件夹：文件名按图名起，落在那个文件夹里
+                    target = self._unique_path(made.name, folder=target)
+                elif not target.name.lower().endswith(MAP_SUFFIX):
+                    target = target.with_name(target.name + MAP_SUFFIX)
+            else:
+                target = self._unique_path(made.name)
+            made = replace(made, path=target.as_posix())
+            stored = write_map_file(made, target)
+            index[made.id] = stored
+            self._save_index()
+            return replace(made, path=stored.as_posix())
 
     def update(self, mid: str, *, name: Any = UNSET, layers: Any = UNSET,
                view: Any = UNSET, basemap: Any = UNSET,
                charts: Any = UNSET, layout: Any = UNSET) -> MapDoc:
         with self._lock:
-            items = self._load()
-            doc = items.get(mid)
+            index = self._ensure()
+            doc = self._read(mid, index)
             if doc is None:
                 raise KeyError(mid)
             changed = doc
@@ -376,16 +556,44 @@ class MapStore:
             if changed == doc:
                 return doc
             changed = replace(changed, updated_at=time.time())
-            items[mid] = changed
-            self._save(items)
+            stored = write_map_file(changed, index[mid])
+            changed = replace(changed, path=stored.as_posix())
+            index[mid] = stored
+            self._save_index()
             return changed
 
-    def delete(self, mid: str) -> bool:
+    def open_path(self, path: str | Path) -> MapDoc:
+        """打开一个工程文件 = 认下它。文件内容为准，索引只更新这条快捷方式。"""
+        target = Path(path).expanduser()
+        if not target.is_file():
+            raise FileNotFoundError(f"文件不在了：{target}")
+        doc = read_map_file(target)
         with self._lock:
-            items = self._load()
-            if items.pop(mid, None) is None:
+            index = self._ensure()
+            resolved = target.resolve()
+            known = next((rid for rid, item in index.items()
+                          if item.resolve() == resolved), None)
+            rid = known or (doc.id if doc.id not in index else uuid.uuid4().hex[:10])
+            if rid != doc.id:
+                doc = replace(doc, id=rid)
+                write_map_file(doc, target)       # 把认下来的 id 写回去，下次打开还是同一张
+            doc = replace(doc, path=target.as_posix())
+            index[doc.id] = target
+            self._save_index()
+            return doc
+
+    def delete(self, mid: str) -> bool:
+        """删一张图 = 删它的工程文件。索引条目跟着走，不留下指向空处的快捷方式。"""
+        with self._lock:
+            index = self._ensure()
+            path = index.pop(mid, None)
+            if path is None:
                 return False
-            self._save(items)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass                              # 文件被占用/只读：索引先撤，别卡住界面
+            self._save_index()
             return True
 
 

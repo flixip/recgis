@@ -29,7 +29,7 @@ def test_mount_and_view(root):
     assert str(root.resolve()).replace("\\", "/") in mounted["roots"]
 
     view = client.get("/api/catalog/view").json()
-    assert view["counts"] == {"raster": 3, "vector": 0, "mosaic": 0, "table": 0,
+    assert view["counts"] == {"raster": 3, "vector": 0, "mosaic": 0, "table": 0, "map": 0,
                               "resources": 3, "skipped": 1}
     assert {r["name"] for r in view["resources"]} == {"a.tif", "b.tif", "big.tif"}
     assert view["skipped"][0]["reason"] == "unrecognized"
@@ -367,6 +367,7 @@ def test_stale_service_is_listed_but_404s(services, tmp_path, make_tif):
     listed = client.get("/api/services").json()["services"]
     assert [s["stale"] for s in listed if s["id"] == sid] == [True]
     assert client.get(f"/api/services/{sid}/spec").status_code == 404
+
 
 
 

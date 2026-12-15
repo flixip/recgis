@@ -7,6 +7,10 @@
  * - **新建** = 一张空草稿，不建文档——存下来才该在列表里占一行；
  * - **保存**是唯一的写入口，一次把名字、层、相机、底图、图、排版写进去。
  *
+ * 工程化第二步之后，"当前这张"还有了**地址**：`/map/{id}`（草稿是 `/map/draft`）。
+ * 地址是这一页的真源——刷新回来还是那张图，粘给别人也还是那张图；localStorage 只
+ * 用来记"上次离开时看的是哪张"，作为没有地址时的兜底。
+ *
  * 这份 hook 只管"哪个 id、叫什么、有哪些图、存没存过"；层与相机是工作台自己的状态
  * （画布、图层管理器都在用），由外面传进来算指纹——两边各管一半，谁也不复制谁。
  */
@@ -20,6 +24,9 @@ import {
 const KEY = 'mgis.currentMap'
 /** 老版本"工作区大屏"只记了一个 id，换到这一套时接着用它 */
 const LEGACY_KEY = 'mgis.workspaceMap'
+/** 地址里的"草稿"：一张还没存过的图也有自己的地址，刷新不会变成空白的新图 */
+const DRAFT_ID = 'draft'
+const IN_MAP_PAGE = /^\/map(\/|$)/
 
 function readKey(): string | null {
   try {
@@ -36,6 +43,21 @@ function remember(id: string | null) {
   } catch {
     // 记不住就记不住，本次会话仍然能用
   }
+}
+
+/** 地址里的那张图：`/map/abc` → 'abc'，`/map/draft` → 'draft'，别的页面 → null */
+function fromUrl(): string | null {
+  if (!IN_MAP_PAGE.test(window.location.pathname)) return null
+  const rest = window.location.pathname.replace(/^\/map\/?/, '').split('/')[0]
+  return rest ? decodeURIComponent(rest) : ''
+}
+
+/** 换地址但不刷新：切换地图是页面内的事，不该整页重载 */
+function toUrl(id: string | null) {
+  if (!IN_MAP_PAGE.test(window.location.pathname)) return    // 插件页/分享页不掺和
+  const want = `/map/${id ?? DRAFT_ID}`
+  if (window.location.pathname === want) return
+  window.history.replaceState(null, '', want)
 }
 
 interface Input {
@@ -66,6 +88,8 @@ export interface MapDoc {
   setName: (name: string) => void
   setCharts: (next: ChartDto[] | ((current: ChartDto[]) => ChartDto[])) => void
   open: (id: string) => Promise<void>
+  /** 按文件打开（`*.map.json`）：认下来之后与 `open(id)` 同一套 */
+  openPath: (path: string) => Promise<void>
   newDraft: () => void
   save: (name?: string) => Promise<MapDto | null>
   remove: (id: string) => Promise<void>
@@ -112,14 +136,8 @@ export function useMapDoc(input: Input): MapDoc {
     }
   }, [])
 
-  /** 打开一张：先认列表里的文档，再把它铺到工作台（层是异步取的，等它铺完再算干净） */
-  const open = useCallback(async (target: string) => {
-    const list = maps.length ? maps : await reload()
-    const doc = list.find((item) => item.id === target)
-    if (!doc) {
-      remember(null)
-      return
-    }
+  /** 把一份**已经拿到手**的文档铺到工作台上（打开和"按文件打开"共用这一步） */
+  const adopt = useCallback(async (doc: MapDto) => {
     setSwitching(true)
     setError(null)
     setId(doc.id)
@@ -135,6 +153,7 @@ export function useMapDoc(input: Input): MapDoc {
       layout: doc.layout ?? layout,
     }))
     remember(doc.id)
+    toUrl(doc.id)
     try {
       await openRef.current(doc)
     } finally {
@@ -142,7 +161,32 @@ export function useMapDoc(input: Input): MapDoc {
     }
     // layout 故意不进依赖：换偏好不该把"有没有改动"翻一遍
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [maps, reload])
+  }, [])
+
+  /** 打开一张：先认列表里的文档，再把它铺到工作台（层是异步取的，等它铺完再算干净） */
+  const open = useCallback(async (target: string) => {
+    const list = maps.length ? maps : await reload()
+    const doc = list.find((item) => item.id === target)
+    if (!doc) {
+      newRef.current()
+      toUrl(null)
+      return
+    }
+    await adopt(doc)
+  }, [adopt, maps, reload])
+
+  /** 按文件打开：服务端认下这份工程文件（文件里的 id 为准），再走同一条路。
+   *  这样"目录里点开一个 *.map.json"和"最近工程里点一张"是同一件事。
+   *  打不开（文件没了、不是工程文件）只说一声，不把当前这张图换掉。 */
+  const openPath = useCallback(async (path: string) => {
+    try {
+      const doc = await api.mapOpen(path)
+      setMaps((current) => [doc, ...current.filter((item) => item.id !== doc.id)])
+      await adopt(doc)
+    } catch (err) {
+      setError((err as Error).message)
+    }
+  }, [adopt])
 
   const newDraft = useCallback(() => {
     setId(null)
@@ -150,18 +194,21 @@ export function useMapDoc(input: Input): MapDoc {
     setChartsState([])
     setBase(null)
     remember(null)
+    toUrl(null)
     newRef.current()
   }, [])
 
-  /** 第一次进来：接着上次那张；没记住/被删了就留一张空草稿 */
+  /** 第一次进来：地址里写的是哪张就看哪张；地址只说 `/map`（或没有）才回退到"上次那张" */
   const booted = useRef(false)
   useEffect(() => {
     if (booted.current) return
     booted.current = true
-    const key = readKey()
+    const wanted = fromUrl()
+    const key = wanted === DRAFT_ID ? null : (wanted || readKey())
     void reload().then((list) => {
+      if (wanted === DRAFT_ID) { newRef.current(); toUrl(null); return }
       if (key && list.some((item) => item.id === key)) void open(key)
-      else { remember(null); newRef.current() }
+      else { newRef.current(); toUrl(null) }
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -183,6 +230,7 @@ export function useMapDoc(input: Input): MapDoc {
       setId(doc.id)
       setName(doc.name)
       remember(doc.id)
+      toUrl(doc.id)                 // 草稿存下来就有地址了：刷新不会退回一张空的
       // 存下来那一刻的样子：用发出去的那一份算，不用回包——回包可能补了默认值
       setBase(fingerprint({ ...body, name: doc.name, charts: doc.charts ?? charts }))
       setMaps((current) => {
@@ -210,7 +258,7 @@ export function useMapDoc(input: Input): MapDoc {
 
   return {
     maps, id, name, charts, draft, dirty, loading, saving, error,
-    setName, setCharts, open, newDraft, save, remove, reload,
+    setName, setCharts, open, openPath, newDraft, save, remove, reload,
   }
 }
 

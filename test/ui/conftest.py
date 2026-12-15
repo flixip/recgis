@@ -34,18 +34,27 @@ def registry_backup():
 
     fresh 夹具要 clear / clear_maps，清的是**正在跑的那个服务**的落盘文件，
     本机攒的服务、地图、分享快照会一起没。所以先拷到 .minigis/e2e-backup-<时间>/：
-    真要还原就停服务 → 把里面的 json 拷回 .minigis/ → 起服务（注册表是启动时读进内存的，
+    真要还原就停服务 → 把里面的 json 拷回 .minigis/ → 把 workspace/ 里那几份
+    工程文件拷回 .minigis/workspace/ → 起服务（注册表是启动时读进内存的，
     只拷文件不重启不生效）。
+
+    工程文件（`*.map.json`）也要拷：地图是文件，`DELETE /api/maps/{id}` 连文件一起删，
+    只备份 json 的话还原出来是一张指向空处的图。
     """
     files = sorted(REGISTRY.glob("*.json")) if REGISTRY.exists() else []
+    projects = sorted((REGISTRY / "workspace").glob("*.map.json")) if REGISTRY.exists() else []
     empty = all(path.stat().st_size < 60 for path in files)
-    if not files or empty:
+    if (not files and not projects) or (files and empty and not projects):
         yield None
         return
     dest = REGISTRY / f"e2e-backup-{datetime.now():%Y%m%d-%H%M%S}"
     dest.mkdir(parents=True, exist_ok=True)
     for path in files:
         shutil.copy2(path, dest / path.name)
+    if projects:
+        (dest / "workspace").mkdir(exist_ok=True)
+        for path in projects:
+            shutil.copy2(path, dest / "workspace" / path.name)
     print(f"\n[e2e] 注册表已备份：{dest}")
     yield dest
 
@@ -94,11 +103,15 @@ def page_errors() -> list[str]:
 
 @pytest.fixture
 def page(browser, fresh: Api, page_errors: list[str], request):
-    """一个用例一个干净 context（偏好从默认开始），浏览器复用。"""
+    """一个用例一个干净 context（偏好从默认开始），浏览器复用。
+
+    从 `/map/draft` 进：`/` 现在是开始页（最近工程 / 服务预览），工作台在 `/map/{id}`，
+    草稿有它自己的地址——剧本要的是"一张空地图的工作台"，不是入口页。
+    """
     context = browser.new_context(viewport={"width": 1440, "height": 900})
     instance = context.new_page()
     instance.on("pageerror", lambda error: page_errors.append(str(error)))
-    instance.goto(BASE + "/", wait_until="networkidle")
+    instance.goto(BASE + "/map/draft", wait_until="networkidle")
     instance.wait_for_selector(".mgis-tree .mgis-row--file")
     yield instance
     failed = getattr(request.node, "rep_call", None)

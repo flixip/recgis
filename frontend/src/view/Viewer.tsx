@@ -36,7 +36,9 @@ interface Row {
 }
 
 /** 表不会出现在分享页的图层里（后端发布时就算 missing），补键只为类型闭合 */
-const KIND_LABEL: Record<ShareLayerDto['kind'], string> = { raster: '栅', vector: '矢', mosaic: '镶', table: '表' }
+const KIND_LABEL: Record<ShareLayerDto['kind'], string> = {
+  raster: '栅', vector: '矢', mosaic: '镶', table: '表', map: '图',
+}
 
 interface Props {
   view: ShareViewDto

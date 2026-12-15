@@ -22,7 +22,7 @@ export default defineConfig(({ mode }) => {
   const dsh = mode === 'dsh'
   const input: Record<string, string> = dsh
     ? { embed: 'embed.html', plugin: 'plugin.html' }
-    : { main: 'index.html', share: 'share.html' }
+    : { start: 'start.html', main: 'index.html', share: 'share.html' }
 
   return {
     plugins: [react()],

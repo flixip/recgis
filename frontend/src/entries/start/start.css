@@ -1,0 +1,330 @@
+/* 开始页的皮：经典微软那一版（Win9x/2000 的窗口）。
+ *
+ * 为什么不做成工作台那种深色玻璃：这一页是"入口"，一屏里要并排放三类东西
+ * （最近工程、目录、服务），它得清楚、密、便宜——像资源管理器，不像展示大屏。
+ * 一切只用 CSS 画：立体边框靠两对 border，标题栏靠渐变，不用图。
+ *
+ * 前缀 nt = NT 那一路。所有规则都关在 .nt 里，不碰工作台的样式。
+ */
+.nt {
+  --nt-face: #d4d0c8;
+  --nt-face-2: #bfbcb4;
+  --nt-light: #ffffff;
+  --nt-dark: #808080;
+  --nt-darker: #404040;
+  --nt-navy: #0a246a;
+  --nt-navy-2: #3a6ea5;
+  --nt-text: #101010;
+  --nt-hot: #316ac5;
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  gap: 0;
+  background: var(--nt-face);
+  color: var(--nt-text);
+  font: 12px/1.5 Tahoma, "MS Sans Serif", "Microsoft YaHei", "微软雅黑", system-ui, sans-serif;
+  user-select: none;
+  overflow: hidden;
+}
+
+/* 立体边框：外亮内暗（凸起），或反过来（凹陷）。整个页子的语法就这两句 */
+.nt-raised {
+  border: 1px solid;
+  border-color: var(--nt-light) var(--nt-darker) var(--nt-darker) var(--nt-light);
+}
+.nt .is-sunken {
+  border: 1px solid;
+  border-color: var(--nt-dark) var(--nt-light) var(--nt-light) var(--nt-dark);
+  background: #fff;
+}
+
+/* ------------------------------------------------------------ 标题栏 */
+.nt-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 3px;
+  background: linear-gradient(90deg, var(--nt-navy) 0%, var(--nt-navy-2) 100%);
+  color: #fff;
+  font-weight: 700;
+}
+.nt-title-icon { display: flex; }
+.nt-title-text { letter-spacing: 0.2px; }
+.nt-title-gap { flex: 1; }
+.nt-title-btn {
+  width: 20px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  font: 700 11px/1 Tahoma, sans-serif;
+  color: #000;
+  background: var(--nt-face);
+  border: 1px solid;
+  border-color: var(--nt-light) var(--nt-darker) var(--nt-darker) var(--nt-light);
+  cursor: default;
+}
+.nt-title-btn:hover { background: #e4e1d9; }
+.nt-title-btn.is-close:hover { background: #e8b0b0; }
+
+/* -------------------------------------------------------------- 菜单栏 */
+.nt-menu {
+  display: flex;
+  align-items: center;
+  padding: 1px 3px;
+  background: var(--nt-face);
+  border-bottom: 1px solid var(--nt-dark);
+}
+.nt-menu-slot { position: relative; }
+.nt-menu-btn {
+  padding: 2px 9px;
+  background: transparent;
+  border: 1px solid transparent;
+  font: inherit;
+  color: var(--nt-text);
+  cursor: default;
+}
+.nt-menu-btn:hover, .nt-menu-btn.is-open {
+  background: var(--nt-hot);
+  color: #fff;
+}
+.nt-drop {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 40;
+  min-width: 176px;
+  padding: 2px;
+  background: var(--nt-face);
+  border: 1px solid;
+  border-color: var(--nt-light) var(--nt-darker) var(--nt-darker) var(--nt-light);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.18);
+}
+.nt-drop-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 3px 8px;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  color: var(--nt-text);
+  cursor: default;
+}
+.nt-drop-item:hover { background: var(--nt-hot); color: #fff; }
+.nt-drop-check { width: 11px; }
+.nt-drop-sep { height: 2px; margin: 3px 4px; border-top: 1px solid var(--nt-dark); border-bottom: 1px solid var(--nt-light); }
+
+/* -------------------------------------------------------------- 工具条 */
+.nt-tools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 5px;
+  background: var(--nt-face);
+  border-bottom: 1px solid var(--nt-dark);
+  flex-wrap: wrap;
+}
+.nt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  background: var(--nt-face);
+  border: 1px solid;
+  border-color: var(--nt-light) var(--nt-darker) var(--nt-darker) var(--nt-light);
+  font: inherit;
+  color: var(--nt-text);
+  cursor: default;
+}
+.nt-btn:hover:not(:disabled) { background: #e4e1d9; }
+.nt-btn:active:not(:disabled) {
+  border-color: var(--nt-darker) var(--nt-light) var(--nt-light) var(--nt-darker);
+  padding: 4px 8px 2px 10px;
+}
+.nt-btn:disabled { color: #8b8880; text-shadow: 1px 1px 0 #fff; }
+.nt-sep { width: 2px; height: 20px; margin: 0 4px; border-left: 1px solid var(--nt-dark); border-right: 1px solid var(--nt-light); }
+.nt-tools-gap { flex: 1; }
+.nt-picked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 40ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #333;
+}
+.nt-mini {
+  padding: 0 5px;
+  background: var(--nt-face);
+  border: 1px solid;
+  border-color: var(--nt-light) var(--nt-darker) var(--nt-darker) var(--nt-light);
+  font: inherit;
+  line-height: 16px;
+  color: var(--nt-text);
+  cursor: default;
+}
+.nt-mini:hover { background: #e4e1d9; }
+
+/* ---------------------------------------------------------------- 主体 */
+.nt-body {
+  display: grid;
+  grid-template-columns: minmax(240px, 30%) minmax(0, 1fr);
+  gap: 6px;
+  padding: 6px;
+  min-height: 0;
+}
+.nt-left {
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  min-height: 0;
+}
+
+.nt-sec { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.nt-sec-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  background: linear-gradient(180deg, #f2f0eb 0%, #dcd8cf 100%);
+  border: 1px solid;
+  border-color: var(--nt-light) var(--nt-dark) var(--nt-dark) var(--nt-light);
+  font-size: 11px;
+  color: #24292f;
+}
+.nt-sec-head b { font-weight: 700; }
+.nt-sec-count { color: #5c5a55; }
+.nt-sec-gap { flex: 1; }
+.nt-sec-body { overflow: auto; padding: 2px; min-height: 0; }
+
+/* 行：一棵树和一个列表共用（鼠标左键选、单击就动，没有双击） */
+.nt-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 2px 6px;
+  background: transparent;
+  border: 1px dotted transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--nt-text);
+  cursor: default;
+  white-space: nowrap;
+}
+.nt-row:hover { background: #eef2fb; }
+.nt-row.is-picked { background: var(--nt-hot); color: #fff; }
+.nt-row.is-picked .nt-row-sub { color: #dfe7f7; }
+.nt-row.is-stale { color: #9a2b2b; }
+.nt-row-caret { width: 10px; display: inline-flex; color: #444; transition: transform 0.12s; }
+.nt-row-caret.is-open { transform: rotate(90deg); }
+.nt-row-icon { display: inline-flex; color: #4a5a75; }
+.nt-row-icon.is-dir { color: #b58b2a; }
+.nt-row-icon.is-map { color: #2f6f4f; }
+.nt-row-icon.is-raster { color: #2f6f8f; }
+.nt-row-icon.is-vector { color: #7a4f9a; }
+.nt-row-icon.is-table { color: #8a6a2a; }
+.nt-row.is-picked .nt-row-icon { color: #fff; }
+.nt-row-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.nt-row-name { overflow: hidden; text-overflow: ellipsis; }
+.nt-row-sub { font-size: 10px; color: #6b6963; overflow: hidden; text-overflow: ellipsis; }
+.nt-row-meta { font-size: 10px; color: #6b6963; }
+.nt-row.is-picked .nt-row-meta { color: #dfe7f7; }
+.nt-tag {
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 15px;
+  color: #3c3c3c;
+  background: #e9e6de;
+  border: 1px solid var(--nt-dark);
+}
+.nt-empty {
+  padding: 8px 10px;
+  font-size: 11px;
+  color: #6b6963;
+}
+
+/* ---------------------------------------------------------------- 预览 */
+.nt-main { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.nt-main-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  background: linear-gradient(180deg, #f2f0eb 0%, #dcd8cf 100%);
+  border: 1px solid;
+  border-color: var(--nt-light) var(--nt-dark) var(--nt-dark) var(--nt-light);
+  font-size: 11px;
+}
+.nt-main-meta { font-size: 10px; color: #5c5a55; }
+.nt-main-body { position: relative; overflow: hidden; min-height: 0; }
+.nt-blank {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  color: #8b8880;
+  text-align: center;
+}
+.nt-blank p { margin: 0; font-size: 13px; color: #5c5a55; }
+.nt-blank span { font-size: 11px; }
+
+/* 预览里那块地图自己带底色（Leaflet），把凹陷框里的白底压住 */
+.nt-main-body .mgis-share { position: absolute; inset: 0; }
+
+/* -------------------------------------------------------------- 状态栏 */
+.nt-status {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border-top: 1px solid var(--nt-light);
+  background: var(--nt-face);
+  font-size: 11px;
+}
+.nt-status-cell {
+  padding: 1px 8px;
+  border: 1px solid;
+  border-color: var(--nt-dark) var(--nt-light) var(--nt-light) var(--nt-dark);
+  color: #333;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nt-status-cell.is-main { flex: 1; }
+.nt-status-cell.is-error { color: #9a2b2b; }
+.nt-status-cell.is-path { max-width: 34ch; color: #4b4a46; }
+
+/* ---------------------------------------------------------------- 关于 */
+.nt-about-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.22);
+}
+.nt-about {
+  width: 380px;
+  background: var(--nt-face);
+  border: 1px solid;
+  border-color: var(--nt-light) var(--nt-darker) var(--nt-darker) var(--nt-light);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.2);
+}
+.nt-about-body { padding: 12px 14px; display: grid; gap: 6px; }
+.nt-about-body p { margin: 0; }
+.nt-about-body code { font-family: Consolas, "Courier New", monospace; font-size: 11px; }
+.nt-about-foot { display: flex; justify-content: flex-end; padding: 0 12px 12px; }
+
+/* 窄屏：左栏挪到上面，三块并排——这一页只要求"能用"，不追"好看" */
+@media (max-width: 900px) {
+  .nt-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .nt-left { grid-template-rows: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .nt-sec-body { max-height: 34vh; }
+}

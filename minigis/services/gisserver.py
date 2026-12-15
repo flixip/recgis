@@ -49,9 +49,9 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 
 from minigis.catalog import (
-    Catalog, MAP_UNSET, MapError, MapStore, Snapshot,
+    Catalog, MAP_UNSET, MapDoc, MapError, MapLayer, MapStore, Snapshot,
     ServiceError, ServiceStore, ShareStore, UNSET, parse_chart_spec,
-    parse_map_charts, parse_map_layers, raster_brief,
+    parse_map_charts, parse_map_layers, parse_map_view, raster_brief,
 )
 from minigis.catalog.scan import Rule
 from minigis import render, tools
@@ -264,7 +264,15 @@ SHARES = ShareStore()
 
 
 def _mount_env_roots() -> None:
-    """启动时按 MINIGIS_ROOTS 挂目录（os.pathsep 分隔）；坏路径只警告，不拦启动。"""
+    """启动时按 MINIGIS_ROOTS 挂目录（os.pathsep 分隔）；坏路径只警告，不拦启动。
+
+    默认空间永远排在最前面：没连任何文件夹时，界面上至少有一个能放东西、能存图的地方。
+    它就是个普通目录，用户也可以不往里面放东西——它只是"一定有"。
+    """
+    try:
+        CATALOG.mount(MAPS.ensure_space())
+    except OSError as exc:
+        print(f"[gisserver] 默认空间挂不上（{MAPS.space}）：{exc}")
     raw = os.environ.get("MINIGIS_ROOTS", "")
     for item in (part for part in raw.split(os.pathsep) if part):
         try:
@@ -594,6 +602,8 @@ def _need_publishable(path: str) -> str:
             raise HTTPException(422, str(exc)) from exc
         return "mosaic"
     kind = CATALOG.RULE.kind_of(target.name)
+    if kind == "map":
+        raise HTTPException(422, "这是一张地图的工程文件，不是数据；要打开它就点它")
     if kind == "vector":
         CATALOG.vector(path)                     # 坏文件在这里就报，别等前端要要素
         return "vector"
@@ -792,13 +802,42 @@ def _layer_bounds(service) -> list[list[float]] | None:
 
 @app.get("/api/maps")
 def api_maps() -> dict[str, Any]:
-    """地图列表。shares 是每张图当前的分享 token（一张图最多一个）。"""
+    """最近工程。shares 是每张图当前的分享 token（一张图最多一个）。
+
+    这里列的是"最近打开过、且文件还在"的那几张；真源是磁盘上的 *.map.json，
+    要打开不在列表里的文件走 `/api/maps/open`。
+    """
     tokens: dict[str, list[str]] = {}
     for share in SHARES.all():
         tokens.setdefault(share.map_id, []).append(share.token)
     return {"maps": [{**doc.to_dict(), "shares": tokens.get(doc.id, [])}
                      for doc in MAPS.all()],
-            "home": MAPS.path.parent.as_posix()}
+            "home": MAPS.path.parent.as_posix(),
+            "space": MAPS.space.as_posix()}
+
+
+@app.get("/api/space")
+def api_space() -> dict[str, Any]:
+    """默认空间：没连文件夹时也能放东西、存地图的那个目录（它同时是一个 catalog 根）。"""
+    path = MAPS.ensure_space()
+    return {"path": path.as_posix(), "mounted": path.resolve() in CATALOG.roots}
+
+
+@app.post("/api/maps/open")
+def api_map_open(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """按文件打开一张图：文件内容为准，认下来之后进最近工程。"""
+    raw = str(body.get("path") or "").strip()
+    if not raw:
+        raise HTTPException(422, "要指定 path（*.map.json 的绝对路径）")
+    try:
+        doc = MAPS.open_path(raw)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except MapError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, f"这个工程文件读不出来：{exc}") from exc
+    return {**doc.to_dict(), "shares": _shares_of_map(doc.id)}
 
 
 @app.post("/api/maps")
@@ -807,9 +846,22 @@ def api_map_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     _check_new_layers(None, layers)
     charts = parse_map_charts(body.get("charts"))
     _check_charts(charts)
+    # folder 是"存到哪个文件夹"（前端传目录），path 是"就存成这个文件"；
+    # 都不给就落默认空间，文件名按地图名起。
+    folder = str(body.get("folder") or "").strip()
+    raw_path = str(body.get("path") or "").strip()
+    target = None
+    if raw_path:
+        target = Path(raw_path).expanduser()
+    elif folder:
+        target = Path(folder).expanduser()
+        if not target.is_absolute():
+            raise HTTPException(422, "folder 要是绝对路径")
+        if not target.is_dir():
+            raise HTTPException(422, f"没有这个文件夹：{folder}")
     doc = MAPS.create(name=body.get("name"), layers=layers,
                       view=body.get("view"), basemap=body.get("basemap"),
-                      charts=charts, layout=body.get("layout"))
+                      charts=charts, layout=body.get("layout"), path=target)
     return {**doc.to_dict(), "shares": []}
 
 
@@ -1055,6 +1107,55 @@ def api_map_view(mid: str) -> dict[str, Any]:
             "layers": layers, "charts": _project_charts(doc), "missing": missing,
             "allow": {"toggle": True, "opacity": True},
             "created_at": doc.created_at, "updated_at": doc.updated_at}
+
+
+def _fit_view(bounds: Any, *, width: int = 900, height: int = 600) -> dict[str, Any]:
+    """范围 → 相机：让"这一份数据"占满大约一屏。缩放开根号那一步是惯例的留白。"""
+    import math
+
+    try:
+        (south, west), (north, east) = bounds
+    except (TypeError, ValueError):
+        return {"center": [34.8, 113.9], "zoom": 6}
+    span_lng = max(float(east) - float(west), 1e-6)
+    span_lat = max(float(north) - float(south), 1e-6)
+    zoom_x = math.log2(360 * width / (256 * span_lng))
+    zoom_y = math.log2(180 * height / (256 * span_lat))
+    zoom = int(max(2, min(19, round(min(zoom_x, zoom_y) - 0.4))))
+    return {"center": [round((south + north) / 2, 6), round((west + east) / 2, 6)],
+            "zoom": zoom}
+
+
+@app.get("/api/services/{sid}/preview")
+def api_service_preview(sid: str) -> dict[str, Any]:
+    """单个服务的只读投影：开始页点一个服务就地看，不必先存一张图。
+
+    结构和 `/api/maps/{id}/view` 一样，只是"文档"是现攒的：一层、默认底图、
+    相机按数据范围摆好。它不落盘、不进最近工程——看完关掉就没了。
+    """
+    service = SERVICES.get(sid)
+    if service is None:
+        raise HTTPException(404, "服务不存在")
+    if service.kind == "table":
+        raise HTTPException(422, "表没有地图可预览")
+    if service.stale:
+        raise HTTPException(409, "这个服务的真源不在了，先重新发布")
+
+    view = _fit_view(_layer_bounds(service))
+    pseudo = MapDoc(
+        id=f"preview:{sid}", name=service.name,
+        layers=(MapLayer(sid, True, 1.0),),
+        view=parse_map_view(view),
+        basemap="amap-img",
+    )
+    layers, missing = _project_layers(pseudo, tiles_for=_live_tiles,
+                                      features_for=_live_features)
+    return {"live": True, "preview": True, "token": None,
+            "map": {"id": pseudo.id, "name": pseudo.name, "view": pseudo.view.to_dict(),
+                    "basemap": pseudo.basemap, "layout": pseudo.layout.to_dict()},
+            "layers": layers, "charts": [], "missing": missing,
+            "allow": {"toggle": True, "opacity": True},
+            "created_at": 0.0, "updated_at": 0.0}
 
 
 def _snapshot_tile(token: str, info: dict[str, Any], z: int, x: int, y: int) -> Response:
@@ -1625,10 +1726,19 @@ def api_chart(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
 @app.get("/")
 def index() -> FileResponse:
-    built = DIST / "index.html"
-    if not built.exists():
-        raise HTTPException(500, f"缺前端产物：先 `pnpm -C frontend build`（期望 {built}）")
-    return FileResponse(built, media_type="text/html")
+    """`/` 是**开始页**，不是工作台：先选一张图（或看一个服务），再进地图页。
+
+    工作台从 `/map/{id}` 进——一张图一个地址，刷新、回退、贴给别人都用得上。
+    两页是同一份产物里的两个入口（start.html / index.html），服务端只做转发。
+    """
+    return _page("start.html", "开始页")
+
+
+@app.get("/map")
+@app.get("/map/{mid}")
+def map_page(mid: str | None = None) -> FileResponse:
+    """工作台：`/map/{id}`。id 由前端自己从 pathname 里取，服务端不注入。"""
+    return _page("index.html", "工作台")
 
 
 @app.get("/assets/{name}")
@@ -1640,6 +1750,13 @@ def asset(name: str) -> FileResponse:
     if not target.is_file():
         raise HTTPException(404, "unknown asset")
     return FileResponse(target)
+
+
+def _page(name: str, what: str) -> FileResponse:
+    built = DIST / name
+    if not built.exists():
+        raise HTTPException(500, f"缺{what}产物：先 `pnpm -C frontend build`（期望 {built}）")
+    return FileResponse(built, media_type="text/html")
 
 
 @app.get("/s/{token}")
