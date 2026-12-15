@@ -114,6 +114,31 @@ export const ChevronDownIcon = ({ size = 10, className }: IconProps) => (
   </svg>
 )
 
+/** 房子：开始页左栏的第一项（Office 那一路的"开始"） */
+export const HomeIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M4 10.6 12 4l8 6.6" />
+    <path d="M6 10v9h12v-9" />
+    <path d="M10.4 19v-4.6h3.2V19" />
+  </svg>
+)
+
+/** 空白页 + 折角：开始页"新建"那一项 */
+export const FileIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M6.5 3.5h7l4 4v13h-11z" />
+    <path d="M13.5 3.5v4h4" />
+  </svg>
+)
+
+/** 转一圈的箭头：刷新（开始页那几栏的右上角） */
+export const RefreshIcon = ({ size = 13, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" />
+    <path d="M19.8 4.4v4.2h-4.2" />
+  </svg>
+)
+
 /** 左右小箭头：展示区里"把这张图挪到另一侧"用 */
 export const ChevronLeftIcon = ({ size = 12, className }: IconProps) => (
   <svg {...base(size)} className={className}>
