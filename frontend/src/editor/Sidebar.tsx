@@ -39,6 +39,12 @@ export interface WidgetSpec {
   forms?: { key: string; label: string; on: boolean; hint?: string }[]
 }
 
+const DEFAULT_FORMS: { key: string; label: string; on: boolean; hint?: string }[] = [
+  { key: 'float', label: '浮层', on: false },
+  { key: 'dock', label: '停靠', on: false },
+  { key: 'showcase', label: '展示区', on: false },
+]
+
 const REASON_TEXT: Record<string, string> = {
   hidden: '隐藏文件',
   junk: '垃圾文件',
@@ -211,6 +217,10 @@ export function NavBar(props: {
   /** 控件区里"正在被摆弄"的那一个。默认选图层——它是最常挪的 */
   const [sel, setSel] = useState<string>(() => props.widgets[0]?.key ?? '')
   const picked = props.widgets.find((item) => item.key === sel) ?? props.widgets[0]
+  /** 控件位置的第二排：控件自己有摆法就用它的，没有（图例、工具条这类只能贴角）也把这排
+   *  画出来、只是全灰——一排按钮凭空消失，功能区高度会跳 */
+  const formRows = picked?.forms && picked.forms.length > 0 ? picked.forms : DEFAULT_FORMS
+  const formOk = !!(picked?.forms && picked.forms.length > 0)
 
   /** 功能区底下那块小表单：现在只有两处会掉——「添加数据」是接文件夹，「添加服务」是
    *  粘 XYZ 模板。同时只开一个，点外面 / Esc 都收 */
@@ -501,38 +511,37 @@ export function NavBar(props: {
                     一个控件能摆哪儿由它自己说了算，摆不了的位置画成灰的，不出戏 */}
                 <div className="mgis-rpos" role="group"
                      aria-label={`${picked?.label ?? '控件'}位置`}>
-                  {picked ? (
-                    <>
-                      <div className="mgis-rpos-row">
-                        {CORNER_ORDER.map((corner) => {
-                          const label = CORNERS.find((item) => item.id === corner)?.label ?? corner
-                          const ok = !picked.corners || picked.corners.includes(corner)
-                          const on = picked.corner === corner
-                          return (
-                            <button key={corner}
-                                    className={`mgis-rpos-btn${on ? ' is-on' : ''}`}
-                                    disabled={!ok}
-                                    aria-pressed={on}
-                                    title={ok ? `${picked.label}贴到${label}` : `${picked.label}贴不到${label}`}
-                                    onClick={() => props.onWidgetCorner(picked.key, corner)}>{label}</button>
-                          )
-                        })}
-                      </div>
-                      {picked.forms && picked.forms.length > 0 && (
-                        <div className="mgis-rpos-row">
-                          {picked.forms.map((form) => (
-                            <button key={form.key}
-                                    className={`mgis-rpos-btn${form.on ? ' is-on' : ''}`}
-                                    aria-pressed={form.on}
-                                    title={form.hint ?? `${picked.label}：${form.label}`}
-                                    onClick={() => props.onWidgetForm(picked.key, form.key)}>{form.label}</button>
-                          ))}
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <span className="mgis-rpos-empty">先在左边选一个控件</span>
-                  )}
+                  {/* 没选控件时两排照样在，只是全灰：这块地方一会儿有、一会儿空，
+                      整个功能区的高度会跟着跳，看着像坏了 */}
+                  <div className="mgis-rpos-row">
+                    {CORNER_ORDER.map((corner) => {
+                      const label = CORNERS.find((item) => item.id === corner)?.label ?? corner
+                      const ok = !!picked && (!picked.corners || picked.corners.includes(corner))
+                      const on = !!picked && picked.corner === corner
+                      return (
+                        <button key={corner}
+                                className={`mgis-rpos-btn${on ? ' is-on' : ''}`}
+                                disabled={!ok}
+                                aria-pressed={on}
+                                title={!picked
+                                  ? '先在「控件」里点一个'
+                                  : ok ? `${picked.label}贴到${label}` : `${picked.label}贴不到${label}`}
+                                onClick={() => picked && props.onWidgetCorner(picked.key, corner)}>{label}</button>
+                      )
+                    })}
+                  </div>
+                  <div className="mgis-rpos-row">
+                    {formRows.map((form) => (
+                      <button key={form.key}
+                              className={`mgis-rpos-btn${picked && form.on ? ' is-on' : ''}`}
+                              disabled={!picked || !formOk}
+                              aria-pressed={!!picked && form.on}
+                              title={!picked ? '先在「控件」里点一个'
+                                : !formOk ? `「${picked.label}」只能贴角，换不了形态`
+                                  : form.hint ?? `${picked.label}：${form.label}`}
+                              onClick={() => picked && props.onWidgetForm(picked.key, form.key)}>{form.label}</button>
+                    ))}
+                  </div>
                 </div>
               </RGroup>
               <span className="mgis-rsep" />

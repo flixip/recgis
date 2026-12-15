@@ -93,6 +93,9 @@ export function MapCanvas({ layers, fit, base, onMap, view, jump, onView }: Prop
     if (!hostRef.current || mapRef.current) return
     const host = hostRef.current
     const map = L.map(host, { zoomControl: false, attributionControl: true })
+    /** 版权条里只留底图那一句（© 高德地图）：Leaflet 那个前缀标和自家的 tiler 标
+     *  都没必要占这一角，留着像水印 */
+    map.attributionControl.setPrefix(false)
     const home = viewRef.current
     map.setView(home ? home.center : [34.8, 113.9], home ? home.zoom : 6)
     mapRef.current = map
@@ -163,7 +166,7 @@ export function MapCanvas({ layers, fit, base, onMap, view, jump, onView }: Prop
         maxZoom: 22,
         maxNativeZoom: 22,
         opacity: layer.opacity,
-        attribution: layer.service.source === 'external' ? layer.service.name : 'minigis · titiler',
+        attribution: layer.service.source === 'external' ? layer.service.name : '',
       })
       tilesRef.current.set(layer.id, tile)
       urlsRef.current.set(layer.id, url)
