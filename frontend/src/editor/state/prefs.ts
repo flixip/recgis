@@ -14,9 +14,10 @@ export type SideY = 'top' | 'bottom'
 
 /** 目录控件（catalog）的开法：
  *  sidebar = 贴着屏幕左/右边整列推出来；dock = 在角落那个小按钮旁边浮一块，凭手柄拖走；
- *  showcase = 整个交给展示区：劈成"文件夹""服务"两块，跟着图一起排，角上那个小按钮就不画了。
+ *  showcase = 整个交给展示区：劈成"文件夹""服务"两块，跟着图一起排，角上那个小按钮就不画了；
+ *  pane = 像图层窗格一样贴一边占一整列（默认右边），常年在那儿，地图跟着让位。
  *  前两种都是"点按钮才出现"，按钮在哪个角由 `catalogCorner` 决定。 */
-export type CatalogForm = 'sidebar' | 'dock' | 'showcase'
+export type CatalogForm = 'sidebar' | 'dock' | 'showcase' | 'pane'
 
 /** 图层管理器的开法：
  *  float = 角上按钮 + 贴角浮层（原来那套，按钮常驻）；
@@ -62,6 +63,8 @@ export interface Prefs {
   zoomVisible: boolean
   /** 目录控件开成什么形态 */
   catalogForm: CatalogForm
+  /** 目录窗格停靠哪边（只对 catalogForm = pane 有意义） */
+  catalogPane: SideX
   /** 目录控件整体显不显示：关掉连那个小按钮都不画 */
   catalogVisible: boolean
   /** 小按钮落哪个角：左角 → 从左边推进来；右角 → 从右边 */
@@ -88,7 +91,9 @@ export const DEFAULT_PREFS: Prefs = {
   legendsVisible: true,
   zoom: 'tl',
   zoomVisible: true,
-  catalogForm: 'sidebar',
+  catalogForm: 'pane',
+  // 目录默认钉在右边：左边留给图层窗格，中间给画布——照 ArcGIS/PS 那种"工具在两侧"的摆法
+  catalogPane: 'right',
   catalogVisible: true,
   catalogCorner: 'bl',
   // 默认都竖着摞：老样子，横向排列只在用户把控件从左右相邻角挪过来时才出现
@@ -126,7 +131,10 @@ export function resolveCorner(
   return `${row}${col}` as Corner
 }
 
-const KEY = 'minigis-prefs'
+/** 换了 key 是为了让"目录默认钉右边 + 卡片留白"这一版的新默认真的落地：
+ *  旧偏好里存的是 catalogForm: 'sidebar'，只改 DEFAULT_PREFS 的话，老浏览器里
+ *  永远还是侧栏，用户会以为没改。代价是角位/形态那一套要重摆一次，一次而已。 */
+const KEY = 'minigis-prefs-v2'
 const AXES: DockAxis[] = ['h', 'v']
 
 function clean(raw: Partial<Prefs>): Prefs {
@@ -154,7 +162,10 @@ function clean(raw: Partial<Prefs>): Prefs {
     zoom: corner(raw.zoom, DEFAULT_PREFS.zoom),
     zoomVisible: raw.zoomVisible !== false,
     catalogForm: raw.catalogForm === 'dock' ? 'dock'
-      : raw.catalogForm === 'showcase' ? 'showcase' : 'sidebar',
+      : raw.catalogForm === 'showcase' ? 'showcase'
+        : raw.catalogForm === 'sidebar' ? 'sidebar'
+          : raw.catalogForm === 'pane' ? 'pane' : DEFAULT_PREFS.catalogForm,
+    catalogPane: raw.catalogPane === 'left' ? 'left' : 'right',
     catalogVisible: raw.catalogVisible !== false,
     catalogCorner: corner(raw.catalogCorner, DEFAULT_PREFS.catalogCorner),
     queue: {

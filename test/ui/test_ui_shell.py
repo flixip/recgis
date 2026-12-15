@@ -14,10 +14,13 @@ def test_shell_tabs_and_dock(page, page_errors):
     assert page.locator(".mgis-app > .mgis-nav").count() == 1
     assert page.locator(".mgis-nav .mgis-brand").count() == 1
 
-    # 目录标题条只有"目录"两个字：副文案在停靠形态会被手柄压住，已撤
+    # 目录抬头只有"目录"两个字：副文案在停靠形态会被手柄压住，已撤。
+    # 默认是窗格形态，所以抬头右侧恰好一个「关闭目录」——整列收起就在那儿；
+    # 侧栏/停靠那种"把手开合"是不带按钮的（见 test_ui_catalog）
     assert page.locator(".mgis-side-head .mgis-side-title").count() == 1
     assert page.locator(".mgis-side-head .mgis-side-sub").count() == 0
-    assert page.locator(".mgis-side-head button").count() == 0, "开合只归角上的把手"
+    assert page.locator(".mgis-pane--cat .mgis-side-head button").count() == 1
+    assert page.locator(".mgis-pane--cat button[title='关闭目录']").count() == 1
 
     tabs = page.locator(".mgis-side-tab")
     assert tabs.count() == 2

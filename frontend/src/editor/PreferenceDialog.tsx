@@ -231,6 +231,9 @@ export function PreferenceDialog({
                     onToggle={() => onChange({ catalogVisible: !prefs.catalogVisible })} />
             <span className="mgis-pref-label">目录</span>
             <div className="mgis-seg" role="group" aria-label="目录形式">
+              <button className={`mgis-seg-btn${prefs.catalogForm === 'pane' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.catalogForm === 'pane'} disabled={!prefs.catalogVisible}
+                      onClick={() => onChange({ catalogForm: 'pane' })}>窗格</button>
               <button className={`mgis-seg-btn${prefs.catalogForm === 'sidebar' ? ' is-on' : ''}`}
                       aria-pressed={prefs.catalogForm === 'sidebar'} disabled={!prefs.catalogVisible}
                       onClick={() => onChange({ catalogForm: 'sidebar' })}>侧栏</button>
@@ -243,19 +246,34 @@ export function PreferenceDialog({
             </div>
           </div>
 
-          {prefs.catalogForm !== 'showcase' && (
+          {prefs.catalogForm === 'pane' && (
+            <div className="mgis-pref-line">
+              <span className="mgis-pref-tag">停靠</span>
+              <div className="mgis-seg" role="group" aria-label="目录窗格停靠边">
+                <button className={`mgis-seg-btn${prefs.catalogPane === 'left' ? ' is-on' : ''}`}
+                        aria-pressed={prefs.catalogPane === 'left'} disabled={!prefs.catalogVisible}
+                        onClick={() => onChange({ catalogPane: 'left' })}>左侧</button>
+                <button className={`mgis-seg-btn${prefs.catalogPane === 'right' ? ' is-on' : ''}`}
+                        aria-pressed={prefs.catalogPane === 'right'} disabled={!prefs.catalogVisible}
+                        onClick={() => onChange({ catalogPane: 'right' })}>右侧</button>
+              </div>
+            </div>
+          )}
+
+          {prefs.catalogForm === 'sidebar' || prefs.catalogForm === 'dock' ? (
             <div className="mgis-pref-line">
               <span className="mgis-pref-tag">落角</span>
               <CornerRow value={prefs.catalogCorner} allowed={() => true}
                          disabled={!prefs.catalogVisible}
                          onPick={(corner) => onChange({ catalogCorner: corner })} />
             </div>
-          )}
+          ) : null}
           <p className="mgis-pref-note">
-            角决定把手在哪：侧栏形态按左右角决定从哪一侧推入（地图跟着让位），
-            停靠形态浮在把手旁边、标题条上的短横能拖。
-            展示区形态把目录劈成"文件夹""服务"两块排进左侧展示区，各占一张表的高，
-            角上那个把手收掉——栏一收两块就跟着收，切回前两种就回来。
+            窗格：贴一边占一整列（默认右边），地图跟着让位、不盖上去——和左边图层窗格对称。
+            侧栏：从角那一侧推入，开合靠宽度推。
+            停靠：浮在把手旁边，标题条上的短横能拖。
+            展示区：把目录劈成"文件夹""服务"两块排进左侧展示区，各占一张表的高，
+            栏一收两块就跟着收。
           </p>
         </div>
 

@@ -361,21 +361,23 @@ export function NavBar(props: {
   )
 }
 /** 目录控件的外壳：侧栏形态是贴边一列（从按钮那一侧推出来），
- *  dock 形态是浮在按钮旁边的一块，能抓标题条中间那条短横拖走。
- *  两种形态共用一份内容，只有外壳和标题条上的按钮不一样。 */
+ *  dock 形态是浮在按钮旁边的一块，能抓标题条中间那条短横拖走，
+ *  pane 形态是像图层窗格那样贴一边占一整列（默认右边），地图让位。
+ *  三种形态共用一份内容，只有外壳和标题条上的按钮不一样。 */
 export function Sidebar(props: CatalogProps & {
-  form: 'sidebar' | 'dock'
+  form: 'sidebar' | 'dock' | 'pane'
   side?: 'left' | 'right'
   corner?: string
   open?: boolean
   onClose?: () => void
   /** 看到哪一栏由外面说了算：功能区的「数据 → 目录」要能直接指到服务那一栏，
-   *  两个外壳（侧栏 / 浮层）也得是同一个页签，不然切形态就各记各的 */
+   *  几个外壳（侧栏 / 浮层 / 窗格）也得是同一个页签，不然切形态就各记各的 */
   tab?: Tab | null
   onTab?: (tab: Tab | null) => void
 }) {
   const { view, services } = props
   const dock = props.form === 'dock'
+  const pane = props.form === 'pane'
   const [shift, setShift] = useState({ x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
   // 侧栏是"推入"的：先以移出屏幕那一帧渲染，下一帧再挂 is-open，过渡才有起点
@@ -412,16 +414,9 @@ export function Sidebar(props: CatalogProps & {
   }
   const endDrag = () => { drag.current = null }
 
-  return (
-    <div
-      className={`mgis-cat${dock
-        ? ` mgis-cat--dock mgis-cat--${props.corner ?? 'bl'}`
-        : ` mgis-cat--sidebar mgis-cat--${props.side ?? 'left'}${entered && props.open !== false ? ' is-open' : ''}`}`}
-      style={dock && (shift.x || shift.y)
-        ? { transform: `translate(${shift.x}px, ${shift.y}px)` }
-        : undefined}
-    >
-      <aside className="mgis-side">
+  /** 窗格形态：贴一边占一整列，抬头换成"目录 + 收起"，没有拖动手柄 */
+  const inner = (
+    <aside className="mgis-side">
       <header className="mgis-side-head">
         <span className="mgis-side-title">目录</span>
         {dock && (
@@ -431,7 +426,7 @@ export function Sidebar(props: CatalogProps & {
                 onPointerCancel={endDrag} />
         )}
         <div className="mgis-spacer" />
-        {dock && props.onClose && (
+        {(dock || pane) && props.onClose && (
           <button className="mgis-icon-btn" title="关闭目录" aria-label="关闭目录"
                   onClick={props.onClose}>
             <XIcon />
@@ -477,7 +472,28 @@ export function Sidebar(props: CatalogProps & {
         )}
         <div className="mgis-side-hint">{hint}</div>
       </footer>
+    </aside>
+  )
+
+  if (pane) {
+    return (
+      <aside className={`mgis-pane mgis-pane--${props.side ?? 'right'} mgis-pane--cat`}
+             aria-label="目录窗格">
+        {inner}
       </aside>
+    )
+  }
+
+  return (
+    <div
+      className={`mgis-cat${dock
+        ? ` mgis-cat--dock mgis-cat--${props.corner ?? 'bl'}`
+        : ` mgis-cat--sidebar mgis-cat--${props.side ?? 'left'}${entered && props.open !== false ? ' is-open' : ''}`}`}
+      style={dock && (shift.x || shift.y)
+        ? { transform: `translate(${shift.x}px, ${shift.y}px)` }
+        : undefined}
+    >
+      {inner}
     </div>
   )
 }

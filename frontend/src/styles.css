@@ -110,6 +110,10 @@
   /* 侧栏：比卡片浅一点，和地图分家 */
   --mgis-side-bg: #f7f8fa;
   --mgis-side-head-bg: #eef1f5;
+  /* 窗格之间的那道缝：工作台底色，卡片（窗格/地图/最近工程）之间留出这条深灰，
+     每个部分才是一张卡，而不是一整面被线切成格子的墙 */
+  --mgis-gutter: #d3d7dd;
+  --mgis-gutter-w: 6px;
 
   /* 形状与浮层 */
   --mgis-radius: 8px;
@@ -140,6 +144,7 @@
   --mgis-panel: #12171d;
   --mgis-side-bg: #12171d;
   --mgis-side-head-bg: #0a0e12;
+  --mgis-gutter: #06090d;
 
   --mgis-surface: #171d25;
   --mgis-surface-2: #1b222b;
@@ -519,8 +524,18 @@ body {
 .mgis-sharepeek-empty p { margin: 0 0 14px; font-size: var(--mgis-fs); color: var(--mgis-text-mid); line-height: 1.7; }
 
 /* 导航栏以下：地图铺满，四角控件都盖在它上面；目录占列时按 order 挤在两侧。
-   position: relative 是给"共享页整屏铺在工作台区上"做定位的父级 */
-.mgis-body { flex: 1; display: flex; min-height: 0; overflow: hidden; position: relative; }
+   position: relative 是给"共享页整屏铺在工作台区上"做定位的父级。
+   padding + gap 就是"卡片之间的深灰缝"：底色露出来，每一列各自成一张卡 */
+.mgis-body {
+  flex: 1; display: flex; min-height: 0; overflow: hidden; position: relative;
+  gap: var(--mgis-gutter-w); padding: var(--mgis-gutter-w);
+  background: var(--mgis-gutter);
+}
+/* 会占列的几样都是卡：圆角 + 裁掉边角，和那道缝一起构成"分块"的观感 */
+.mgis-pane, .mgis-rail, .mgis-stage,
+.mgis-cat--sidebar.is-open .mgis-side { border-radius: var(--mgis-radius); overflow: hidden; }
+/* 侧栏收起时宽度是 0，可 gap 还会在它前后各留一条缝：用负边距吃掉，免得地图边上凭空多出一道 */
+.mgis-cat--sidebar:not(.is-open) { margin-inline: calc(var(--mgis-gutter-w) * -1); }
 
 /* 目录本体：两种外壳共用这一份。宽度定死 316，外壳动宽度时里面不跟着重排 */.mgis-side {
   width: 316px; height: 100%; flex: none;
@@ -536,8 +551,9 @@ body {
 .mgis-cat--sidebar.mgis-cat--left { order: 1; }
 .mgis-cat--sidebar.mgis-cat--right { order: 3; }
 .mgis-cat--sidebar.is-open { width: 316px; }
-.mgis-cat--sidebar.mgis-cat--left .mgis-side { border-right: 1px solid var(--mgis-line); }
-.mgis-cat--sidebar.mgis-cat--right .mgis-side { border-left: 1px solid var(--mgis-line); }
+/* 分隔靠那道深灰缝，不靠 1px 线：线画在卡片里侧会多出一条"内框" */
+.mgis-cat--sidebar.mgis-cat--left .mgis-side,
+.mgis-cat--sidebar.mgis-cat--right .mgis-side { border: 0; }
 
 /* 停靠外壳：浮在把手旁边，不占列，位置按角落定，靠标题条中间那条短横拖走 */
 /* 停靠形态挂在地图区里（不是视口）：侧栏推出来时它跟着一起让位，不会被压在侧栏底下 */
@@ -2274,8 +2290,11 @@ body {
   display: flex; flex-direction: column; min-height: 0;
   background: var(--mgis-side-bg);
 }
-.mgis-pane--left { order: 0; border-right: 1px solid var(--mgis-line); }
-.mgis-pane--right { order: 4; border-left: 1px solid var(--mgis-line); }
+/* 目录那一列比图层宽：它是树 + 页签 + 脚注，窄了名字就全断行 */
+.mgis-pane--cat { width: 316px; }
+.mgis-pane--cat .mgis-side { width: 100%; height: 100%; }
+.mgis-pane--left { order: 0; }
+.mgis-pane--right { order: 4; }
 .mgis-pane-head {
   flex: none; display: flex; align-items: center; gap: 6px;
   height: 38px; padding: 0 6px 0 12px;
@@ -2352,7 +2371,7 @@ body {
 .mgis-rail {
   width: 260px; height: 100%; flex: none;
   display: flex; flex-direction: column; min-height: 0;
-  background: var(--mgis-side-bg); border-right: 1px solid var(--mgis-line);
+  background: var(--mgis-side-bg);
 }
 /* 抬头/脚注不复用 .mgis-side-head--那边是"目录列"的身份，这边是地图列，各有各的 */
 .mgis-rail-head {

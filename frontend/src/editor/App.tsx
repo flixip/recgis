@@ -181,8 +181,12 @@ export function App() {
     layers,
     view: camera,
     basemap: baseId,
-    // 窗格（pane）是编辑器自己的摆法：分享页只有"展示区块 / 浮层"两种，所以这里照浮层记
-    layout: { layers: prefs.layersForm === 'showcase' ? 'showcase' : 'float', catalog: prefs.catalogForm },
+    // 窗格（pane）是编辑器自己的摆法：分享页只有"展示区块 / 浮层 / 侧栏"几种，
+    // 所以这边照最接近的记——图层记浮层、目录记侧栏
+    layout: {
+      layers: prefs.layersForm === 'showcase' ? 'showcase' : 'float',
+      catalog: prefs.catalogForm === 'pane' ? 'sidebar' : prefs.catalogForm,
+    },
     onOpen: hydrate,
     onNew: resetTo,
   })
@@ -190,8 +194,8 @@ export function App() {
   /* 两条展示区：左边是主展示位（表服务默认落这里），所以默认开着；
      右边是副位，只在屏幕够宽时才占地方——浏览器窗口窄的时候两条一起开，
      中间那张图就没地方了 */
-  const [leftOpen, setLeftOpen] = useState(true)
-  const [rightOpen, setRightOpen] = useState(() => window.innerWidth >= 1280)
+  const [leftOpen, setLeftOpen] = useState(false)
+  const [rightOpen, setRightOpen] = useState(false)
 
   const [selected, setSelected] = useState<ResourceDto | null>(null)
   const [infoOpen, setInfoOpen] = useState(false)
@@ -487,6 +491,9 @@ export function App() {
      这时必须退回去让角上的按钮出来，否则目录和图层会一起人间蒸发、没有任何入口 */
   const catalogOnBoard = prefs.catalogVisible && prefs.catalogForm === 'showcase'
     && prefs.boardLeft
+  /** 目录钉成窗格时它是常驻的一列：角上的目录把手不画（那列本身就是入口），
+     和"交给展示区"是同一个道理 */
+  const catalogInPane = prefs.catalogVisible && prefs.catalogForm === 'pane'
   const layersOnBoard = prefs.layersVisible && prefs.layersForm === 'showcase'
     && prefs.boardRight
 
@@ -608,8 +615,12 @@ export function App() {
               onBackstage={() => setBackstage(true)}
               onConnect={connectFolder}
               onRefresh={() => { void refresh() }}
-              catalogOpen={catalogOpen}
-              onCatalog={() => setCatalogOpen((value) => !value)}
+              catalogOpen={prefs.catalogForm === 'pane' ? prefs.catalogVisible : catalogOpen}
+              onCatalog={() => {
+                // 窗格形态的目录是一整列，开合等于"这一列在不在"；侧栏/浮层只管推拉开合
+                if (prefs.catalogForm === 'pane') updatePrefs({ catalogVisible: !prefs.catalogVisible })
+                else setCatalogOpen((value) => !value)
+              }}
               selected={selected
                 ? {
                   name: selected.name,
@@ -667,6 +678,18 @@ export function App() {
             side={prefs.catalogCorner.endsWith('l') ? 'left' : 'right'}
             open={catalogOpen}
             onClose={() => setCatalogOpen(false)}
+            tab={catalogTab}
+            onTab={setCatalogTab}
+            {...catalog}
+          />
+        )}
+
+        {/* 目录窗格：默认钉在右边一整列，和左边图层窗格对称。内容还是 Sidebar 那份 */}
+        {catalogInPane && (
+          <Sidebar
+            form="pane"
+            side={prefs.catalogPane}
+            onClose={() => updatePrefs({ catalogVisible: false })}
             tab={catalogTab}
             onTab={setCatalogTab}
             {...catalog}
@@ -793,8 +816,8 @@ export function App() {
               node: <LegendBox layer={layer} />,
             })) : []),
           // 目录把手：也是角队列里的一件。它开出来的东西——侧栏还是浮层——由偏好定；
-          // 交给展示区时这一件不进队列，入口就在那两块里
-          ...(prefs.catalogVisible && !catalogOnBoard ? [{
+          // 交给展示区 / 钉成窗格时这一件不进队列，入口就在那一列里
+          ...(prefs.catalogVisible && !catalogOnBoard && !catalogInPane ? [{
             id: 'catalog',
             corner: prefs.catalogCorner,
             axis: prefs.queue.catalog,

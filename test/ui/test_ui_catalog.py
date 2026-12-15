@@ -13,7 +13,15 @@ pytestmark = pytest.mark.e2e
 
 
 def test_catalog_sidebar_dock_and_drag(page, page_errors):
-    # 默认侧栏形态开着：推入一整列，地图让位
+    # 默认是"目录窗格"（钉在右边一整列）。这条剧本测的是把手 + 侧栏/停靠那两套外壳，
+    # 所以先把形态切回侧栏；窗格本身由 test_ui_panes 管
+    assert page.locator(".mgis-pane--cat").count() == 1
+    open_prefs(page)
+    pref_block(page, "目录").get_by_role("button", name="侧栏", exact=True).click()
+    page.wait_for_timeout(300)
+    close_prefs(page)
+
+    # 侧栏形态：推入一整列，地图让位
     assert page.locator(".mgis-cat--sidebar.is-open").count() == 1
     assert page.locator(".mgis-stage").bounding_box()["x"] >= 300, "侧栏占列，地图跟着右移"
 
@@ -25,7 +33,8 @@ def test_catalog_sidebar_dock_and_drag(page, page_errors):
     rail = page.locator(".mgis-rail").first.bounding_box()
     stage = page.locator(".mgis-stage").bounding_box()
     if rail:
-        assert abs(stage["x"] - (rail["x"] + rail["width"])) <= 2, "目录收起后只剩地图侧栏占列"
+        # 中间还隔着那道窗格缝（--mgis-gutter-w）
+        assert abs(stage["x"] - (rail["x"] + rail["width"])) <= 8, "目录收起后只剩地图侧栏占列"
     else:
         assert stage["x"] < 20
 
