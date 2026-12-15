@@ -229,7 +229,20 @@ body {
 
 /* 布局：顶上一条导航栏横贯全窗，下面才是「目录区 + 地图」。
    导航栏不跟着侧栏走——侧栏可能收起，也可能整体换成浮层，但那三个开关得一直在。 */
-.mgis-app { display: flex; flex-direction: column; height: 100%; overflow: hidden; }
+.mgis-app {
+  display: flex; flex-direction: column; height: 100%; overflow: hidden;
+  /* 后台页、共享页都是"铺在这一屏上"的浮层，所以要一个定位父级 */
+  position: relative;
+}
+
+/* 后台页打开时：功能区 / 地图 / 底栏一起渐隐（标题栏留着，像 Word 的窗口标题行）。
+   地图不卸载——它只是被盖住了，回来时层、相机、展开状态都还在 */
+.mgis-app.is-backstage .mgis-ribbon,
+.mgis-app.is-backstage .mgis-body,
+.mgis-app.is-backstage .mgis-statusbar {
+  opacity: 0; pointer-events: none;
+  transition: opacity .16s ease-out;
+}
 
 /* 顶栏：照 Word 主窗口那一路分两行——
    上一行标题栏（深底、中间放"这是哪张图"），下一行功能区（浅底、页签 + 分组工具）。
@@ -323,27 +336,116 @@ body {
 }
 .mgis-rbtn.is-on .mgis-rbtn-dot { background: currentColor; }
 
-/* 文件页签点开：一整列菜单，和 Word 的"文件"一个脾气 */
-.mgis-ribbon-menu {
-  position: absolute; left: 8px; top: 27px; z-index: 40;
-  width: 268px; padding: 6px;
-  background: var(--mgis-surface); border: 1px solid var(--mgis-line-strong);
-  border-radius: var(--mgis-radius); box-shadow: var(--mgis-shadow);
+/* 文件页签点开：一整页后台页，不是下拉。
+   进来时从左边快速盖上来（.2s），盖的过程中底下那张地图还在渐隐——
+   两段一起走，眼睛读到的是"翻到另一页"，不是"弹了个框" */
+@keyframes mgis-bs-in {
+  from { opacity: 0; transform: translateX(-26px); }
+  to { opacity: 1; transform: none; }
 }
-.mgis-rmenu-item {
-  display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left;
-  padding: 6px 9px; border: 0; border-radius: var(--mgis-radius-xs);
-  background: none; cursor: pointer;
+.mgis-bs {
+  position: absolute; top: 38px; left: 0; right: 0; bottom: 0; z-index: 1200;
+  display: flex; background: var(--mgis-surface-2);
+  animation: mgis-bs-in .2s cubic-bezier(.2, .9, .25, 1) both;
 }
-.mgis-rmenu-item:hover { background: var(--mgis-surface-hover); }
-.mgis-rmenu-item b { font-size: var(--mgis-fs); font-weight: 600; color: var(--mgis-text-strong); }
-.mgis-rmenu-item em { font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+/* 左栏：深色一条，顶上就是返回箭头（和 Word 后台页一个位置），下面分三组 */
+.mgis-bs-rail {
+  width: 196px; flex: none; display: flex; flex-direction: column; gap: 2px;
+  padding: 10px 8px 14px; overflow-y: auto;
+  background: var(--mgis-header-bg); border-right: 1px solid var(--mgis-line);
+}
+.mgis-bs-back {
+  width: 34px; height: 34px; margin: 0 0 12px 4px; display: flex; align-items: center; justify-content: center;
+  color: var(--mgis-header-text); background: rgba(255, 255, 255, .1);
+  border: 1px solid rgba(255, 255, 255, .14); border-radius: 50%; cursor: pointer;
+}
+.mgis-bs-back:hover { background: rgba(255, 255, 255, .2); }
+.mgis-bs-slot { display: flex; flex-direction: column; }
+.mgis-bs-rule { height: 1px; margin: 8px 12px; background: rgba(255, 255, 255, .16); }
+.mgis-bs-nav {
+  display: flex; align-items: center; gap: 10px;
+  height: 34px; padding: 0 12px; cursor: pointer; text-align: left;
+  font-size: var(--mgis-fs-lg); color: var(--mgis-header-text);
+  background: none; border: 0; border-radius: var(--mgis-radius-sm);
+}
+.mgis-bs-nav:hover { background: rgba(255, 255, 255, .09); }
+.mgis-bs-nav.is-on { background: var(--mgis-accent); color: var(--mgis-on-accent); }
+.mgis-bs-nav.is-on:hover { background: var(--mgis-accent-hover); }
+
+/* 右栏：一屏只讲一件事，宽了就居中不了，所以贴着左边读 */
+.mgis-bs-main { flex: 1; min-width: 0; overflow-y: auto; padding: 22px 34px 44px; }
+.mgis-bs-hello {
+  margin: 2px 0 20px; font-size: 26px; font-weight: 650; letter-spacing: .01em;
+  color: var(--mgis-text-strong);
+}
+.mgis-bs-head {
+  margin: 6px 0 12px; font-size: var(--mgis-fs-lg); font-weight: 650;
+  color: var(--mgis-text-strong);
+}
+.mgis-bs-head.is-spaced { margin-top: 26px; }
+.mgis-bs-cards { display: flex; flex-wrap: wrap; gap: 16px; }
+.mgis-bs-card {
+  width: 158px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+  padding: 0 0 8px; background: none; border: 0; cursor: pointer; text-align: left;
+}
+.mgis-bs-card.is-large { width: 220px; }
+.mgis-bs-thumb {
+  width: 100%; height: 108px; display: flex; align-items: center; justify-content: center;
+  color: var(--mgis-text-mid); background: var(--mgis-surface-chip);
+  border: 1px solid var(--mgis-line-strong); border-radius: var(--mgis-radius-sm);
+}
+.mgis-bs-card.is-large .mgis-bs-thumb { height: 168px; }
+.mgis-bs-card:hover .mgis-bs-thumb { border-color: var(--mgis-accent); color: var(--mgis-accent); }
+.mgis-bs-card b { font-size: var(--mgis-fs-lg); color: var(--mgis-text-strong); }
+.mgis-bs-card em {
+  font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); line-height: 1.6;
+}
+
+.mgis-bs-list { list-style: none; margin: 0; padding: 0; }
+.mgis-bs-list.is-spaced { margin-top: 14px; }
+.mgis-bs-row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 9px 10px; cursor: pointer; text-align: left;
+  background: none; border: 0; border-bottom: 1px solid var(--mgis-line-soft);
+}
+.mgis-bs-row:hover { background: var(--mgis-surface-hover); }
+/* 当前这张图：左边一道主色，和地图侧栏里"最近工程"的语言一致 */
+.mgis-bs-row.is-current { box-shadow: inset 2px 0 0 var(--mgis-accent); }
+.mgis-bs-row-icon { display: flex; flex: none; color: var(--mgis-accent); }
+.mgis-bs-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.mgis-bs-row-main b {
+  font-size: var(--mgis-fs); color: var(--mgis-text-strong);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mgis-bs-row-main em {
+  font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mgis-bs-row-meta { flex: none; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
+
+.mgis-bs-empty { margin: 6px 0 0; font-size: var(--mgis-fs); color: var(--mgis-text-weak); }
+.mgis-bs-facts {
+  display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 9px 16px;
+  margin: 0; max-width: 760px;
+}
+.mgis-bs-facts dt { font-size: var(--mgis-fs); color: var(--mgis-text-weak); }
+.mgis-bs-facts dd {
+  margin: 0; font-size: var(--mgis-fs); color: var(--mgis-text-strong); word-break: break-all;
+}
+.mgis-bs-text {
+  max-width: 660px; margin: 0 0 16px;
+  font-size: var(--mgis-fs); line-height: 1.85; color: var(--mgis-text-mid);
+}
+.mgis-bs-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mgis-bs-actions .mgis-btn { display: inline-flex; align-items: center; gap: 6px; }
+.mgis-bs-hint { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+.mgis-btn.is-wide-row { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 
 /* 底栏：左边报状态，右边"主图 | 共享页"。窄屏只留视图切换。
    要压在 Leaflet 的角控件（attribution 的 z 是 800）之上——
    地图右下那行小字正好落在这一条上，不抬起来它会挡住按钮的点击 */
 .mgis-statusbar {
-  position: relative; z-index: 1200;
+  position: relative; z-index: 1000;
   flex: none; display: flex; align-items: center; gap: 14px;
   height: 26px; padding: 0 10px;
   background: var(--mgis-side-head-bg); border-top: 1px solid var(--mgis-line);
@@ -1357,9 +1459,11 @@ body {
 .mgis-btn-wide { width: 100%; }
 .mgis-btn-sm { padding: 4px 9px; font-size: var(--mgis-fs-sm); }
 
+/* 对话框的遮罩压在最上层：它比底栏（1000）、共享页（1100）、后台页（1200）都高，
+   这样从哪一屏点开的窗都在最前面 */
 .mgis-modal-mask {
   position: fixed; inset: 0; background: var(--mgis-mask);
-  display: flex; align-items: center; justify-content: center; z-index: 1100;
+  display: flex; align-items: center; justify-content: center; z-index: 1400;
 }
 .mgis-modal {
   width: min(var(--mgis-modal-w), 94vw); max-height: 88vh; display: flex; flex-direction: column;

@@ -11,6 +11,7 @@ import { LayerPanel } from './LayerPanel'
 import { LegendBox } from './legend/LegendBox'
 import { OperationDock } from './OperationDock'
 import { Sidebar, NavBar } from './Sidebar'
+import { Backstage } from './Backstage'
 import { catalogCounts, FilesPanel, ServicesPanel, type CatalogProps } from './CatalogPanels'
 import { CatalogButton } from './CatalogButton'
 import { Showcase, ShowcaseBlock, ShowcaseEmpty } from '../view/Showcase'
@@ -119,6 +120,8 @@ export function App() {
   const [mode, setMode] = useState<'map' | 'share'>('map')
   /** 打开工程：从磁盘挑一个 `.mapjson`（和地图侧栏「打开工程…」同一条路） */
   const [pickingMap, setPickingMap] = useState(false)
+  /** 文件后台页：盖住整个工作台。地图不卸载（它得留着），只是渐隐在后面 */
+  const [backstage, setBackstage] = useState(false)
   /** 底图是单选：null = 不要底图；换一张就换一张。它跟着文档走 */
   const [baseId, setBaseId] = useState<string | null>(DEFAULT_BASEMAP_ID)
 
@@ -537,8 +540,31 @@ export function App() {
     </ShowcaseBlock>
   ) : null
 
+  /** 这几件顶栏和后台页都要用：写成一处，两边的口径不会各自长歪 */
+  const openMapPicker = useCallback(() => {
+    setBackstage(false)
+    setPickingMap(true)
+  }, [])
+
+  const saveAs = useCallback(() => {
+    if (!doc.id) {
+      notify({ kind: 'error', text: '草稿还没落过盘：先保存一次，再另存为' })
+      return
+    }
+    void doc.save(`${doc.name} 副本`)
+  }, [doc, notify])
+
+  const goShare = useCallback(() => {
+    // 快照按磁盘那一版拍：草稿没有文件，先存
+    if (!doc.id) {
+      notify({ kind: 'error', text: '草稿还没有工程文件：先保存，再发共享页' })
+      return
+    }
+    setMode('share')
+  }, [doc.id, notify])
+
   return (
-    <div className="mgis-app">
+    <div className={`mgis-app${backstage ? ' is-backstage' : ''}`}>
       <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)}
               onHome={() => { window.location.href = '/' }}
               boardLeft={prefs.boardLeft} boardRight={prefs.boardRight}
@@ -546,22 +572,10 @@ export function App() {
               onLeft={() => setLeftOpen((value) => !value)}
               onRight={() => setRightOpen((value) => !value)}
               onNew={() => { doc.newDraft(); setMode('map') }}
-              onOpenMap={() => setPickingMap(true)}
-              onSaveAs={() => {
-                if (!doc.id) {
-                  notify({ kind: 'error', text: '草稿还没落过盘：先保存一次，再另存为' })
-                  return
-                }
-                void doc.save(`${doc.name} 副本`)
-              }}
-              onShare={() => {
-                // 快照按磁盘那一版拍：草稿没有文件，先存
-                if (!doc.id) {
-                  notify({ kind: 'error', text: '草稿还没有工程文件：先保存，再发共享页' })
-                  return
-                }
-                setMode('share')
-              }}
+              onOpenMap={openMapPicker}
+              onSaveAs={saveAs}
+              onShare={goShare}
+              onBackstage={() => setBackstage(true)}
               controls={[
                 {
                   key: 'catalog', label: '目录', on: prefs.catalogVisible,
@@ -810,6 +824,17 @@ export function App() {
 
       {picking && (
         <FolderPicker roots={roots} onClose={() => setPicking(false)} onPick={onPick} />
+      )}
+
+      {/* 文件后台页：盖住整个工作台（地图留在后面渐隐），左栏一条导航、右栏一屏一件事 */}
+      {backstage && (
+        <Backstage doc={doc} layers={layers.length} services={services.length} camera={camera}
+                   notify={notify}
+                   onClose={() => setBackstage(false)}
+                   onNew={() => { doc.newDraft(); setMode('map'); setBackstage(false) }}
+                   onOpenMap={openMapPicker}
+                   onSaveAs={saveAs}
+                   onShare={goShare} />
       )}
 
       {/* 打开工程：只列 `.mapjson`，挑中就是打开那张图（服务端认文件里的 id） */}

@@ -296,6 +296,15 @@ export const FormulaIcon = ({ size = 15, className }: IconProps) => (
   </svg>
 )
 
+/** 信息：圆圈里一个 i。后台页「信息」那一栏要的就是"这张图自己的情况" */
+export const InfoIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="12" cy="12" r="8.4" />
+    <path d="M12 11v5.2" />
+    <path d="M12 7.9v.1" />
+  </svg>
+)
+
 /** 保存：软盘外框 + 上沿的写口。一眼认得出，不用想 */
 export const SaveIcon = ({ size = 14, className }: IconProps) => (
   <svg {...base(size)} className={className}>

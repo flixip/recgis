@@ -85,35 +85,14 @@ export function NavBar(props: {
   onOpenMap: () => void
   onSaveAs: () => void
   onShare: () => void
+  /** 「文件」不是一个下拉：它开一整页后台页（地图渐隐、从左边盖上来），
+   *  和 Word 一样——那一页要装的东西一屏放不下，塞进 268 宽的下拉只会挤成一列小字 */
+  onBackstage: () => void
   /** 控件显隐（目录 / 图层 / 图例 / 工具条 / 缩放）：和界面偏好是同一份开关，
    *  功能区只是个更快的入口。由外面组装，这里不关心有哪些 */
   controls: { key: string; label: string; on: boolean; toggle: () => void }[]
 }) {
   const { map } = props
-  /** 'file' 是下拉菜单，不常驻工具行——Word 的"文件"页签点开也是一整页菜单 */
-  const [tab, setTab] = useState<'start' | 'file'>('start')
-  const menu = useRef<HTMLDivElement>(null)
-
-  // 点菜单外面就收：下拉挂在功能区里，别指望用户去点第二次页签
-  useEffect(() => {
-    if (tab !== 'file') return
-    const onDown = (event: PointerEvent) => {
-      if (!menu.current?.contains(event.target as Node)) setTab('start')
-    }
-    window.addEventListener('pointerdown', onDown)
-    return () => window.removeEventListener('pointerdown', onDown)
-  }, [tab])
-
-  const fileItems: { label: string; hint: string; run: () => void }[] = [
-    { label: '新建地图', hint: '开一张草稿，存了才有文件', run: props.onNew },
-    { label: '打开地图…', hint: '从磁盘挑一个 .mapjson', run: props.onOpenMap },
-    { label: '保存', hint: 'Ctrl+S 同效', run: map.onSave },
-    { label: '另存为…', hint: '复制一份，另起名字', run: props.onSaveAs },
-    { label: '共享页…', hint: '拍一版快照，只读对外', run: props.onShare },
-  ]
-
-  const runFromMenu = (run: () => void) => () => { setTab('start'); run() }
-
   return (
     <header className="mgis-nav">
       <div className="mgis-titlebar">
@@ -152,19 +131,17 @@ export function NavBar(props: {
       </div>
 
       <div className="mgis-ribbon">
-        <div className="mgis-ribbon-tabs" ref={menu}>
-          <button className={`mgis-rtab${tab === 'file' ? ' is-on' : ''}`}
-                  aria-expanded={tab === 'file'}
-                  onClick={() => setTab(tab === 'file' ? 'start' : 'file')}>文件</button>
-          <button className={`mgis-rtab${tab === 'start' ? ' is-on' : ''}`}
-                  onClick={() => setTab('start')}>开始</button>
+        <div className="mgis-ribbon-tabs">
+          <button className="mgis-rtab" title="文件后台页：新建 / 打开 / 保存 / 共享"
+                  onClick={props.onBackstage}>文件</button>
+          <button className="mgis-rtab is-on" aria-current="page">开始</button>
           <span className="mgis-spacer" />
           <span className="mgis-ribbon-note">
             {map.draft ? '草稿：存一次才有文件' : map.dirty ? '有改动没写回磁盘' : '与磁盘一致'}
           </span>
         </div>
 
-        <div className={`mgis-ribbon-tools${tab === 'file' ? ' is-dim' : ''}`}>
+        <div className="mgis-ribbon-tools">
           <div className="mgis-rgroup">
             <div className="mgis-rgroup-body">
               <button className="mgis-rbtn" title="新建一张地图（草稿）" onClick={props.onNew}>
@@ -243,18 +220,6 @@ export function NavBar(props: {
             <div className="mgis-rgroup-name">外观</div>
           </div>
         </div>
-
-        {tab === 'file' && (
-          <div className="mgis-ribbon-menu" role="menu">
-            {fileItems.map((item) => (
-              <button key={item.label} className="mgis-rmenu-item" role="menuitem"
-                      onClick={runFromMenu(item.run)}>
-                <b>{item.label}</b>
-                <em>{item.hint}</em>
-              </button>
-            ))}
-          </div>
-        )}
       </div>
     </header>
   )
