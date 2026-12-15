@@ -2,7 +2,7 @@
  *  字段名就是契约：改这里必须同时改 Python 侧和测试。 */
 
 /** 五种资源：table 不是地理数据——没有范围、不进地图，只当属性表与图表的源；
- *  map 是工程文件（`*.map.json`）——它是"一张图"的落盘形态，不是一个数据集，
+ *  map 是工程文件（`*.mapjson`）——它是"一张图"的落盘形态，不是一个数据集，
  *  能打开、不能发布。 */
 export type ResourceKind = 'raster' | 'vector' | 'mosaic' | 'table' | 'map'
 
@@ -245,7 +245,7 @@ export interface MapDto {
   layout?: MapLayoutDto
   created_at: number
   updated_at: number
-  /** 工程文件落在哪儿（`*.map.json` 的绝对路径）——文件才是真源 */
+  /** 工程文件落在哪儿（`*.mapjson` 的绝对路径）——文件才是真源 */
   path?: string
   /** GET /api/maps 补上的：这张图当前的分享 token（没有就是空数组） */
   shares?: string[]

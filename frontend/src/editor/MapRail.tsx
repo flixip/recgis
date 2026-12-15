@@ -1,6 +1,6 @@
 /** 地图侧栏：装"这一张"，以及切到别的。
  *
- * 工程化之后这一栏的口径变了：**图是文件**（`*.map.json`），列表只是"最近打开过谁"。
+ * 工程化之后这一栏的口径变了：**图是文件**（`*.mapjson`），列表只是"最近打开过谁"。
  * 所以它回答三件事，顺序也是这个顺序：
  *
  *  1. 现在这张叫什么、存没存过、落在哪个文件上（路径就在名字底下，能看、不占版面）；
@@ -143,7 +143,7 @@ export function MapRail({ doc, roots, onClose }: {
 
       <footer className="mgis-rail-foot">
         <button className="mgis-btn mgis-btn-flex" onClick={() => setOpening(true)}
-                title="到任意目录里挑一份 *.map.json 打开">
+                title="到任意目录里挑一份 *.mapjson 打开">
           <FolderOpenIcon size={12} /><span>打开工程…</span>
         </button>
         <div className="mgis-rail-hint">

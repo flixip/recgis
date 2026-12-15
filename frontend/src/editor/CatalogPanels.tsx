@@ -40,7 +40,7 @@ export interface CatalogProps {
   onDeleteService: (service: ServiceDto) => void
   onPublishUrl: (url: string) => void
   onBase: (id: string | null) => void
-  /** 目录里的工程文件（`*.map.json`）：点一下 = 打开这张图。不传就当普通文件看属性 */
+  /** 目录里的工程文件（`*.mapjson`）：点一下 = 打开这张图。不传就当普通文件看属性 */
   onOpenMap?: (path: string) => void
 }
 

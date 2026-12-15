@@ -5,7 +5,7 @@
  * 把这件事塞进工作台，等于每张图都要先开一个空的才能换到另一张。
  *
  * 这一页只做四件事：
- *  1. 列**最近工程**（`*.map.json` 是真源，列表只是快捷方式），点开进 `/map/{id}`；
+ *  1. 列**最近工程**（`*.mapjson` 是真源，列表只是快捷方式），点开进 `/map/{id}`；
  *  2. 列**文件夹连接**的树（工程文件也在里面，点一下就是打开那张图）；
  *  3. 列**数据服务**，选了就地预览——不用先建一张图；
  *  4. 能把一个数据文件**发布成服务**（开始页就能把数据接进来，不用先进地图）。
@@ -332,7 +332,7 @@ export function StartPage() {
         <button className="nt-btn" onClick={() => enter('draft')} title="新建一张空地图（草稿）">
           <MapIcon size={14} /><span>新建地图</span>
         </button>
-        <button className="nt-btn" onClick={() => setPickingMap(true)} title="从任意目录打开一份 *.map.json">
+        <button className="nt-btn" onClick={() => setPickingMap(true)} title="从任意目录打开一份 *.mapjson">
           <FolderOpenIcon size={14} /><span>打开工程…</span>
         </button>
         <button className="nt-btn" onClick={() => setPickingDir(true)} title="把一个文件夹接进目录">
@@ -426,7 +426,7 @@ export function StartPage() {
             </div>
             <div className="nt-about-body">
               <p><b>minigis</b> — 本地 GIS 工作台。</p>
-              <p>一张图 = 一份 <code>*.map.json</code> 工程文件，谁都能打开它。</p>
+              <p>一张图 = 一份 <code>*.mapjson</code> 工程文件，谁都能打开它。</p>
               <p>默认空间：<code>{space?.path ?? '…'}</code></p>
             </div>
             <div className="nt-about-foot">

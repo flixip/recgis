@@ -22,7 +22,7 @@ export interface MountNode {
   raster: number
   vector: number
   table: number
-  /** 工程文件（`*.map.json`）：能打开，不是数据 */
+  /** 工程文件（`*.mapjson`）：能打开，不是数据 */
   map: number
 }
 

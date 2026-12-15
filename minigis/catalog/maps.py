@@ -21,7 +21,7 @@
 之后新发布的服务不会自动进来。写接口在分享命名空间下根本不存在（404，不是 403）——
 只读不能靠前端藏按钮。
 
-**地图的落盘形式是文件，不是注册表。** 一张图 = 一个 `*.map.json`（层引用 + 相机 +
+**地图的落盘形式是文件，不是注册表。** 一张图 = 一个 `*.mapjson`（层引用 + 相机 +
 底图 + 图 + 排版），放在默认空间或用户自己连的任何一个文件夹里；任何能看见这个文件的
 目录视图都能打开它。`maps.json` 只剩"最近打开过哪几个文件"这条索引——它是快捷方式，
 不是真源：文件被人拷走、改名、删掉，索引跟着失效，而不是反过来替文件作主。
@@ -44,9 +44,11 @@ from typing import Any, Final
 UNSET: Any = object()
 _HOME: Final = Path(__file__).resolve().parents[2] / ".minigis"
 
-# 工程文件的形状：`文件名.map.json`。双后缀是有意的——目录视图按后缀认人，
-# 而".json"太泛（配置、导出、别人家的数据都可能是），单靠它认不出"这是一张图"。
-MAP_SUFFIX: Final = ".map.json"
+# 工程文件的形状：`文件名.mapjson`。单后缀、自成一类——目录视图按后缀认人，
+# 而".json"太泛（配置、导出、别人家的数据都可能是）：`.map.json` 这种双后缀看着
+# 分得清，实际上任何"*.json"的判据（编辑器、上传白名单、glob、jsonl 扫描）
+# 都会先把它当普通 json 抢走一次。后缀独占，就没这个先后之争。
+MAP_SUFFIX: Final = ".mapjson"
 MAP_FORMAT: Final = "minigis.map"
 MAP_VERSION: Final = 1
 # 没连文件夹时也能干活的地方：默认空间。地图文件默认落这儿，它同时被当成一个
@@ -200,7 +202,7 @@ class MapDoc:
     layout: Layout = field(default_factory=Layout)
     created_at: float = 0.0
     updated_at: float = 0.0
-    # 这份文档住在哪个 .map.json 里（最近工程的索引反过来记一遍，所以这里只是
+    # 这份文档住在哪个 .mapjson 里（最近工程的索引反过来记一遍，所以这里只是
     # "读出来时是从哪儿读的"，不参与文档本身的内容比较）
     path: str | None = None
 
@@ -311,7 +313,7 @@ def _doc_from_row(row: dict[str, Any], path: Path | None = None) -> MapDoc:
 
 
 def read_map_file(path: str | Path) -> MapDoc:
-    """读一个 .map.json。认 format 字段，但不认"必须是我写的"——老版本的文件没有
+    """读一个 .mapjson。认 format 字段，但不认"必须是我写的"——老版本的文件没有
     format 也照读（那时候它就是裸文档），别因为少一行元信息打不开自己的图。"""
     target = Path(path).expanduser()
     if not target.name.lower().endswith(MAP_SUFFIX):
@@ -424,7 +426,7 @@ class MapStore:
         os.replace(tmp, self._path)
 
     def _unique_path(self, name: str, folder: Path | None = None) -> Path:
-        """在某个文件夹里给这张图找个不撞的文件名：``名.map.json`` / ``名 v1.map.json``。
+        """在某个文件夹里给这张图找个不撞的文件名：``名.mapjson`` / ``名 v1.mapjson``。
 
         不给 folder 就是默认空间；给了也不覆盖人家的同名文件（可能根本不是我们的图）。
         """

@@ -14,7 +14,7 @@ from typing import Any, ClassVar, Literal
 
 # table 是第四种资源，但它不是地理数据：没有范围、不进地图的 layers。
 # 这条口径在类型层面就分开，不靠"有没有坐标列"来判断（见 catalog.table）。
-# map 是第五种：*.map.json 是"一张图"的工程文件，不是数据——能打开、能删，
+# map 是第五种：*.mapjson 是"一张图"的工程文件，不是数据——能打开、能删，
 # 不能发布成服务，也不进任何服务的真源。
 ResourceKind = Literal["raster", "vector", "mosaic", "table", "map"]
 SidecarRole = Literal["aux", "overview", "world", "projection", "style", "metadata", "part"]

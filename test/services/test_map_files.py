@@ -1,7 +1,7 @@
 '''工程化第二步：地图是文件，索引只是最近打开过谁。
 
 守三件事：
-  1. 一张图 = 一个 `*.map.json`，存在默认空间或用户自己指的目录里；
+  1. 一张图 = 一个 `*.mapjson`，存在默认空间或用户自己指的目录里；
   2. `maps.json` 只是"最近工程"——文件搬走/删掉，索引跟着失效，而不是替文件作主；
   3. 目录视图能认这个文件（kind=map），点它就能打开；服务预览不落盘、不进最近工程。
 '''
@@ -83,7 +83,7 @@ def test_open_path_adopts_a_foreign_file(store, tmp_path):
     made = store.create(name="原件", layers=["s1"])
     copy_dir = tmp_path / "别处"
     copy_dir.mkdir()
-    copied = copy_dir / "拷贝来的.map.json"
+    copied = copy_dir / "拷贝来的.mapjson"
     copied.write_text((store.space / f"原件{MAP_SUFFIX}").read_text(encoding="utf-8"),
                       encoding="utf-8")
 
@@ -101,6 +101,22 @@ def test_open_path_rejects_a_plain_json(store, tmp_path):
     liar.write_text('{"a": 1}', encoding="utf-8")
     with pytest.raises(MapError):
         store.open_path(liar)
+
+
+def test_old_double_suffix_is_no_longer_a_map_file(store, tmp_path):
+    """`.map.json` 退出历史：它现在只是一份普通 json。
+
+    换后缀的理由就是这个——`.map.json` 的尾巴仍然是 `.json`，任何按 `*.json`
+    认人的地方（编辑器、上传白名单、glob、jsonl 扫描）都会先把它当普通 json 抢走一次。
+    """
+    doc = store.create(name="新写法", layers=["s1"])
+    legacy = tmp_path / "老写法.map.json"
+    legacy.write_text(open(doc.path, encoding="utf-8").read(), encoding="utf-8")
+
+    with pytest.raises(MapError):
+        read_map_file(legacy)
+    with pytest.raises(MapError):
+        store.open_path(legacy)
 
 
 def test_delete_removes_the_file(store):
@@ -163,7 +179,7 @@ def test_create_accepts_a_folder(registry, tmp_path):
 def test_open_endpoint_puts_it_into_recents(registry, tmp_path):
     made = client.post("/api/maps", json={"name": "开我"}).json()
     # 复制一份到别的目录：它没有任何索引条目，属于"库里没有、文件在"
-    other = tmp_path / "别处" / "另一份.map.json"
+    other = tmp_path / "别处" / "另一份.mapjson"
     other.parent.mkdir()
     other.write_text(open(made["path"], encoding="utf-8").read(), encoding="utf-8")
 
@@ -178,7 +194,7 @@ def test_open_endpoint_puts_it_into_recents(registry, tmp_path):
 
 
 def test_open_endpoint_needs_a_real_file(registry, tmp_path):
-    response = client.post("/api/maps/open", json={"path": (tmp_path / "没有.map.json").as_posix()})
+    response = client.post("/api/maps/open", json={"path": (tmp_path / "没有.mapjson").as_posix()})
     assert response.status_code == 404
 
 

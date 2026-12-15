@@ -109,6 +109,19 @@ class TestView:
         assert cat.resource("a.tif").kind == "raster"
         assert cat.resource("missing.tif") is None
 
+    def test_map_suffix_is_its_own_kind(self, tmp_path):
+        '''工程文件按后缀单列一类；`.map.json` 这种双后缀不算——它只是一份 json。'''
+        root = tmp_path / "maps"
+        root.mkdir()
+        (root / "一张图.mapjson").write_text('{"format":"minigis.map"}', encoding="utf-8")
+        (root / "老写法.map.json").write_text("{}", encoding="utf-8")
+
+        view = C.Catalog(root).view()
+        kinds = {r.name: r.kind for r in view.resources}
+
+        assert kinds["一张图.mapjson"] == "map"
+        assert "老写法.map.json" not in kinds, "*.json 不认，何况它的真后缀就是 .json"
+
 
 class TestInspect:
     def test_small_plain_tif_is_ready_anyway(self, data):

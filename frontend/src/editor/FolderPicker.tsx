@@ -4,8 +4,8 @@
  * 机器**的文件句柄，拿不到服务端路径；插件/远程场景下根本对不上。目录树走服务端，
  * 桌面壳以后可以换成系统原生对话框（同样返回绝对路径），上层接口不变。
  *
- * 两种模式同一棵树：`dir` 选一个文件夹去连接；`map` 选一份 `*.map.json` 打开那张图
- * （`*.map.json` 是工程文件的格式，判据在后端 Rule 那一条，这里不另抄后缀表）。
+ * 两种模式同一棵树：`dir` 选一个文件夹去连接；`map` 选一份 `*.mapjson` 打开那张图
+ * （`*.mapjson` 是工程文件的格式，判据在后端 Rule 那一条，这里不另抄后缀表）。
  */
 import { useEffect, useState } from 'react'
 import { api } from '../contract/api'
@@ -118,7 +118,7 @@ export function FolderPicker({ roots, onClose, onPick, mode = 'dir' }: Props) {
           {listing && entries.length === 0 && (
             <li className="mgis-tree-empty">
               {pickFile
-                ? '这个目录下没有工程文件（*.map.json）'
+                ? '这个目录下没有工程文件（*.mapjson）'
                 : `这个目录下没有子目录${mounted ? '' : '，可以直接连接'}`}
             </li>
           )}

@@ -38,11 +38,11 @@ def registry_backup():
     工程文件拷回 .minigis/workspace/ → 起服务（注册表是启动时读进内存的，
     只拷文件不重启不生效）。
 
-    工程文件（`*.map.json`）也要拷：地图是文件，`DELETE /api/maps/{id}` 连文件一起删，
+    工程文件（`*.mapjson`）也要拷：地图是文件，`DELETE /api/maps/{id}` 连文件一起删，
     只备份 json 的话还原出来是一张指向空处的图。
     """
     files = sorted(REGISTRY.glob("*.json")) if REGISTRY.exists() else []
-    projects = sorted((REGISTRY / "workspace").glob("*.map.json")) if REGISTRY.exists() else []
+    projects = sorted((REGISTRY / "workspace").glob("*.mapjson")) if REGISTRY.exists() else []
     empty = all(path.stat().st_size < 60 for path in files)
     if (not files and not projects) or (files and empty and not projects):
         yield None

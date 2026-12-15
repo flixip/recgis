@@ -804,7 +804,7 @@ def _layer_bounds(service) -> list[list[float]] | None:
 def api_maps() -> dict[str, Any]:
     """最近工程。shares 是每张图当前的分享 token（一张图最多一个）。
 
-    这里列的是"最近打开过、且文件还在"的那几张；真源是磁盘上的 *.map.json，
+    这里列的是"最近打开过、且文件还在"的那几张；真源是磁盘上的 *.mapjson，
     要打开不在列表里的文件走 `/api/maps/open`。
     """
     tokens: dict[str, list[str]] = {}
@@ -828,7 +828,7 @@ def api_map_open(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     """按文件打开一张图：文件内容为准，认下来之后进最近工程。"""
     raw = str(body.get("path") or "").strip()
     if not raw:
-        raise HTTPException(422, "要指定 path（*.map.json 的绝对路径）")
+        raise HTTPException(422, "要指定 path（*.mapjson 的绝对路径）")
     try:
         doc = MAPS.open_path(raw)
     except FileNotFoundError as exc:

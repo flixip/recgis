@@ -133,7 +133,7 @@ export const api = {
     folder?: string; path?: string
   }) => request<MapDto>('/api/maps', json(body)),
 
-  /** 按文件打开一张图（`*.map.json`）：内容为准，认下来之后进最近工程 */
+  /** 按文件打开一张图（`*.mapjson`）：内容为准，认下来之后进最近工程 */
   mapOpen: (path: string) => request<MapDto>('/api/maps/open', json({ path })),
 
   mapUpdate: (id: string, patch: Record<string, unknown>) =>

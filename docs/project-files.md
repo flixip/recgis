@@ -9,7 +9,7 @@
 
 ## 一、图是文件，列表只是快捷方式
 
-一张图 = 一份 `<名字>.map.json`，里面四样（和分享卷的 MapDoc 同一份契约）：
+一张图 = 一份 `<名字>.mapjson`，里面四样（和分享卷的 MapDoc 同一份契约）：
 
 | 字段 | 内容 |
 |---|---|
@@ -31,6 +31,12 @@
   免得两张拷贝互相顶；
 - 删一张图 = 删它的工程文件（连带分享快照），不是"从列表里划掉"。
 
+**后缀为什么是 `.mapjson` 而不是 `.map.json`**：`.map.json` 的尾巴仍然是 `.json`，
+任何按 `*.json` 认人的东西（编辑器、上传白名单、glob、jsonl 扫描、同步盘的 json 规则）
+都会先把它当普通 json 抢走一次；判据再往前挪也挪不过"谁先看见文件"。后缀独占之后，
+这类先后之争在文件名这一层就没了，同时也和 `.mosjson`（镶嵌描述）排成一排：
+**都是 json 内容，但不叫 .json**。
+
 ---
 
 ## 二、默认空间：没连文件夹时东西放哪儿
@@ -38,7 +44,7 @@
 `<MINIGIS_HOME>/workspace`（默认 `E:\github\minigis\.minigis\workspace`）。启动时它被挂成
 catalog 最前面的一个根，所以：
 
-- 新建的图默认落在这里（文件名按图名起，同名自动 `名 v1.map.json`，不覆盖）；
+- 新建的图默认落在这里（文件名按图名起，同名自动 `名 v1.mapjson`，不覆盖）；
 - 目录树里直接看得见、点得开；
 - 它是隐藏目录（`.minigis`），所以文件选择器里给了"文件夹连接"的直路——不用从盘符一层层点进去。
 
@@ -93,5 +99,5 @@ catalog 最前面的一个根，所以：
 - 单测：`test/services/test_map_files.py`（文件落盘 / 改名不新增文件 / 同名加后缀 / 删图删文件 /
   旧索引迁移 / `open_path` 认 id 与新 id / `/api/space` / `/api/services/{id}/preview` 形状）。
 - e2e：`test/ui/conftest.py` 的 `page` 夹具从 `/map/draft` 进；备份夹具现在**连
-  `.minigis/workspace/*.map.json` 一起拷**——`fresh` 会 `DELETE /api/maps/{id}`，那会连工程文件
+  `.minigis/workspace/*.mapjson` 一起拷**——`fresh` 会 `DELETE /api/maps/{id}`，那会连工程文件
   一起删，只备份 json 还原出来是一张指向空处的图。

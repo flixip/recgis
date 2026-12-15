@@ -29,8 +29,9 @@ class Rule:
     TABLE: ClassVar[frozenset[str]] = frozenset({".csv", ".xlsx", ".xlsm"})
     # 工程文件：一张图的文档（层引用 + 相机 + 底图 + 图 + 排版）。它不是数据，
     # 也不是表——点它等于"打开这张图"，所以从名字上就单列一类。
-    # 判据是**双后缀**，`Path(name).suffix` 只会给出 ".json"，所以要单独先比一遍。
-    MAP_SUFFIX: ClassVar[str] = ".map.json"
+    # 后缀是独占的一个词，不是 ".json" 的变体：`.map.json` 那种写法看着分得清，
+    # 实际上任何 "*.json" 的判据都会先把它当普通 json 抢走一次，先比也不干净。
+    MAP_SUFFIX: ClassVar[str] = ".mapjson"
 
     # shapefile 是一个家族：.shp 是本体，其余是旁车（.prj 单独给 projection）
     SHAPEFILE: ClassVar[dict[str, SidecarRole]] = {

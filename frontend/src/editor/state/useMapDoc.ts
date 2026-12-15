@@ -88,7 +88,7 @@ export interface MapDoc {
   setName: (name: string) => void
   setCharts: (next: ChartDto[] | ((current: ChartDto[]) => ChartDto[])) => void
   open: (id: string) => Promise<void>
-  /** 按文件打开（`*.map.json`）：认下来之后与 `open(id)` 同一套 */
+  /** 按文件打开（`*.mapjson`）：认下来之后与 `open(id)` 同一套 */
   openPath: (path: string) => Promise<void>
   newDraft: () => void
   save: (name?: string) => Promise<MapDto | null>
@@ -176,7 +176,7 @@ export function useMapDoc(input: Input): MapDoc {
   }, [adopt, maps, reload])
 
   /** 按文件打开：服务端认下这份工程文件（文件里的 id 为准），再走同一条路。
-   *  这样"目录里点开一个 *.map.json"和"最近工程里点一张"是同一件事。
+   *  这样"目录里点开一个 *.mapjson"和"最近工程里点一张"是同一件事。
    *  打不开（文件没了、不是工程文件）只说一声，不把当前这张图换掉。 */
   const openPath = useCallback(async (path: string) => {
     try {
