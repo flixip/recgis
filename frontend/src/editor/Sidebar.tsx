@@ -171,10 +171,14 @@ export function NavBar(props: {
 
   /** 「数据」页签：接文件夹、重扫一遍、开目录侧栏。都是"往工作区里搬东西"的动作 */
   onConnect: () => void
-  /** 直接按路径接一个文件夹（「添加数据」那块底下的小表单） */
+  /** 直接按路径接一个文件夹（「添加数据」旁边那块小表单） */
   onAddPath: (path: string) => void
-  /** 添加服务：一个浮层，粘 URL 或从已发布里挑 */
-  onAddService: () => void
+  /** 添加数据：一层浮层，列的是**已经发过的服务**——"添加数据"在这里就是"从服务加到地图" */
+  onAddData: () => void
+  /** 添加服务：粘一个 XYZ 模板建外部服务（从按钮底下掉出来的那块） */
+  onPublishUrl: (url: string) => void
+  /** 外面（目录里的 +）要把「添加服务」那块叫出来时，换一个数传进来 */
+  wantAddService?: number
   onRefresh: () => void
   catalogOpen: boolean
   onCatalog: () => void
@@ -205,33 +209,59 @@ export function NavBar(props: {
   const [sel, setSel] = useState<string>(() => props.widgets[0]?.key ?? '')
   const picked = props.widgets.find((item) => item.key === sel) ?? props.widgets[0]
 
-  /** 「添加数据」底下那块小表单：开合归它自己，点外面 / Esc 收起来 */
-  const [addOpen, setAddOpen] = useState(false)
+  /** 功能区底下那块小表单：现在只有两处会掉——「添加数据」是接文件夹，「添加服务」是
+   *  粘 XYZ 模板。同时只开一个，点外面 / Esc 都收 */
+  const [pop, setPop] = useState<'data' | 'service' | null>(null)
   const [addPath, setAddPath] = useState('')
-  const addRef = useRef<HTMLDivElement>(null)
+  const [addUrl, setAddUrl] = useState('')
+  const [addError, setAddError] = useState<string | null>(null)
+  const dataRef = useRef<HTMLDivElement>(null)
+  const svcRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (!addOpen) return
+    if (!pop) return
     const onDown = (event: MouseEvent) => {
       const node = event.target as HTMLElement | null
       if (!node) return
-      if (addRef.current?.contains(node)) return
-      if (node.closest('.mgis-rgroup-body')) return   // 组里的按钮自己管开合（见 RButton 的 hold）
-      setAddOpen(false)
+      if (dataRef.current?.contains(node) || svcRef.current?.contains(node)) return
+      setPop(null)
     }
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setAddOpen(false) }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setPop(null) }
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }
-  }, [addOpen])
+  }, [pop])
+  /** 目录里「数据服务 +」按的也是这一条：跳到「数据」页签再把添加服务那块叫出来 */
+  useEffect(() => {
+    if (!props.wantAddService) return
+    setTab('data')
+    setPop('service')
+  }, [props.wantAddService])
+
   const submitPath = () => {
     const text = addPath.trim()
     if (!text) return
     props.onAddPath(text)
     setAddPath('')
-    setAddOpen(false)
+    setPop(null)
+  }
+  const submitUrl = () => {
+    const text = addUrl.trim()
+    if (!text) {
+      setAddError('先粘一个瓦片模板')
+      return
+    }
+    const missing = ['{z}', '{x}', '{y}'].filter((token) => !text.includes(token))
+    if (missing.length > 0) {
+      setAddError(`模板里缺 ${missing.join(' / ')}（形如 …/{z}/{x}/{y}.png）`)
+      return
+    }
+    setAddError(null)
+    setAddUrl('')
+    setPop(null)
+    props.onPublishUrl(text)
   }
 
   return (
@@ -318,32 +348,56 @@ export function NavBar(props: {
 
           {tab === 'data' && (
             <>
-              {/* 「添加数据」：两个入口并着——按路径接一个文件夹（在这排按钮底下展开），
-                  或者开「添加服务」那一层浮层。目录里那两个 + 走的也是这两条 */}
-              <RGroup name="添加数据" dock={addOpen && (
-                <div className="mgis-rpop" ref={addRef} role="dialog" aria-label="连接文件夹">
-                  <div className="mgis-rpop-row">
-                    <input className="mgis-input" autoFocus value={addPath}
-                           placeholder="粘贴绝对路径，如 D:\gisdata"
-                           aria-label="文件夹路径"
-                           onChange={(event) => setAddPath(event.target.value)}
-                           onKeyDown={(event) => { if (event.key === 'Enter') submitPath() }} />
-                    <button className="mgis-btn" disabled={!addPath.trim()}
-                            onClick={submitPath}>连接</button>
-                  </div>
-                  <div className="mgis-rpop-foot">
-                    <button className="mgis-link"
-                            onClick={() => { setAddOpen(false); props.onConnect() }}>浏览…</button>
-                    <span>接进来后出现在「数据来源 → 文件夹连接」</span>
-                  </div>
-                </div>
+              {/* 「添加数据」：两个入口并着——添加数据是"从服务加到地图"（开浮层挑一条），
+                  添加服务是"粘一个模板造外部服务"（表单从按钮底下掉出来）。目录里两个 + 也走这两条 */}
+              <RGroup name="添加数据" dock={(
+                <>
+                  {pop === 'data' && (
+                    <div className="mgis-rpop" ref={dataRef} role="dialog" aria-label="接文件夹">
+                      <div className="mgis-rpop-row">
+                        <input className="mgis-input" autoFocus value={addPath}
+                               placeholder="粘贴绝对路径，如 D:\gisdata"
+                               aria-label="文件夹路径"
+                               onChange={(event) => setAddPath(event.target.value)}
+                               onKeyDown={(event) => { if (event.key === 'Enter') submitPath() }} />
+                        <button className="mgis-btn" disabled={!addPath.trim()}
+                                onClick={submitPath}>连接</button>
+                      </div>
+                      <div className="mgis-rpop-foot">
+                        <button className="mgis-link"
+                                onClick={() => { setPop(null); props.onConnect() }}>浏览…</button>
+                        <span>接进来后出现在「数据来源 → 文件夹连接」</span>
+                      </div>
+                    </div>
+                  )}
+                  {pop === 'service' && (
+                    <div className="mgis-rpop" ref={svcRef} role="dialog" aria-label="添加服务">
+                      <div className="mgis-rpop-row">
+                        <input className="mgis-input" autoFocus value={addUrl}
+                               placeholder="https://…/{z}/{x}/{y}.png"
+                               aria-label="外部瓦片模板"
+                               onChange={(event) => { setAddUrl(event.target.value); setAddError(null) }}
+                               onKeyDown={(event) => { if (event.key === 'Enter') submitUrl() }} />
+                        <button className="mgis-btn" disabled={!addUrl.trim()}
+                                onClick={submitUrl}>添加</button>
+                      </div>
+                      {addError && <div className="mgis-note mgis-note--error">{addError}</div>}
+                      <div className="mgis-rpop-foot">
+                        <span>模板要有 {'{z} {x} {y}'} 三个占位符；建出来是一个只读的外部服务</span>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}>
-                <RButton icon={<PlusIcon size={17} />} label="添加数据" hold on={addOpen}
-                         title={addOpen ? '收起这块小表单' : '按路径接一个文件夹到工作区'}
-                         onClick={() => setAddOpen((value) => !value)} />
-                <RButton icon={<ServiceIcon size={17} />} label="添加服务"
-                         title="粘一个 XYZ 模板，或从已发布的服务里挑一个入图"
-                         onClick={props.onAddService} />
+                <RButton icon={<PlusIcon size={17} />} label="添加数据"
+                         title="从已发布的服务里挑一条加到地图"
+                         onClick={() => { props.onAddData(); setPop(null) }} />
+                <RButton icon={<ServiceIcon size={17} />} label="添加服务" hold on={pop === 'service'}
+                         title="粘一个 XYZ 模板，建一个外部服务"
+                         onClick={() => {
+                           setPop(pop === 'service' ? null : 'service')
+                           setAddError(null)
+                         }} />
               </RGroup>
               <span className="mgis-rsep" />
               <RGroup name="工作空间">

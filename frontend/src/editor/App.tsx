@@ -6,7 +6,7 @@ import { TABLE_LIMIT } from '../domain/table'
 import { MapCanvas } from '../view/MapCanvas'
 import { CornerStack } from './CornerStack'
 import { ZoomPad } from '../view/ZoomPad'
-import { AddServiceDialog } from './AddServiceDialog'
+import { AddDataDialog } from './AddDataDialog'
 import { FolderPicker } from './FolderPicker'
 import { LayerPane, LayerPanel } from './LayerPanel'
 import { LegendBox } from './legend/LegendBox'
@@ -214,8 +214,10 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null)
   const [fit, setFit] = useState<{ id: string; key: number } | null>(null)
   const [picking, setPicking] = useState(false)
-  /** 「添加服务」浮层：粘 URL 或从已发布的里挑一个。目录的 + 与功能区按钮共用这一层 */
-  const [addServiceOpen, setAddServiceOpen] = useState(false)
+  /** 「添加数据」浮层：从这台机器上挑一个文件加进图里（工程走打开，数据走发布并上图） */
+  const [addDataOpen, setAddDataOpen] = useState(false)
+  /** 外面要「添加服务」那块：每按一次换一个数，功能区收到了就切到数据页并展开 */
+  const [wantAddService, setWantAddService] = useState(0)
   const [serviceOpen, setServiceOpen] = useState<ServiceDto | null>(null)
   /** 目录区开着没有：默认开，收起后靠角上的目录把手再打开 */
   const [catalogOpen, setCatalogOpen] = useState(true)
@@ -416,6 +418,24 @@ export function App() {
     notify({ kind: 'ok', text: `已添加外部服务：${service.name}` })
   })
 
+  /** 「添加数据」里挑中一个文件：工程就打开那张图；数据走"发布成服务 + 上图"。
+   *  这条路径已经发过服务就直接用那一份——不然每加一次就升一版，服务表会脏 */
+  const onAddFile = (path: string, kind: string) => {
+    if (kind === 'map') { void doc.openPath(path); return }
+    const norm = (value: string) => value.replace(/\\/g, '/')
+    run('add-data', async () => {
+      const known = services.find((item) => item.path && norm(item.path) === norm(path))
+      if (known) {
+        await onAddService(known)
+        return
+      }
+      const service = await api.publish(path)
+      await refreshServices()
+      register(service)
+      await onAddService(service)
+    })
+  }
+
   const onDeleteService = (service: ServiceDto) => {
     if (!window.confirm(`删除服务「${service.name}」？真源文件不会被删。`)) return
     run('service-delete', async () => {
@@ -543,7 +563,7 @@ export function App() {
     onOpenService: (service) => setServiceOpen(service),
     onDeleteService,
     /* 「服务 → 数据服务」抬头那个 + ：开「添加服务」浮层，和功能区的按钮同一层 */
-    onAddServiceOpen: () => setAddServiceOpen(true),
+    onAddServiceOpen: () => setWantAddService(Date.now()),
     onPublishUrl,
     /* 目录 → 服务 里点一张底图：既是"切过去"，也是"挂回来"（叉掉之后还从这儿拿） */
     onBase: chooseBase,
@@ -651,7 +671,9 @@ export function App() {
               onBackstage={() => setBackstage(true)}
               onConnect={connectFolder}
               onAddPath={onMount}
-              onAddService={() => setAddServiceOpen(true)}
+              onAddData={() => setAddDataOpen(true)}
+              onPublishUrl={onPublishUrl}
+              wantAddService={wantAddService}
               onRefresh={() => { void refresh() }}
               catalogOpen={prefs.catalogForm === 'pane' ? prefs.catalogVisible : catalogOpen}
               onCatalog={() => {
@@ -1064,15 +1086,11 @@ export function App() {
         <FolderPicker roots={roots} onClose={() => setPicking(false)} onPick={onPick} />
       )}
 
-      {/* 添加服务：粘 URL 建外部服务，或从已发布里挑一个入图。目录的 + 与功能区的按钮都开它 */}
-      {addServiceOpen && (
-        <AddServiceDialog
-          services={services}
-          onAdd={(service) => { setAddServiceOpen(false); onAddService(service) }}
-          onOpen={(service) => { setAddServiceOpen(false); setServiceOpen(service) }}
-          onDelete={onDeleteService}
-          onPublishUrl={onPublishUrl}
-          onClose={() => setAddServiceOpen(false)} />
+      {/* 添加数据：此电脑 / 默认目录 / 文件夹连接，按需读目录；选中的文件直接入图 */}
+      {addDataOpen && (
+        <AddDataDialog space={space} roots={roots}
+                       onPick={(path, kind) => { setAddDataOpen(false); onAddFile(path, kind) }}
+                       onClose={() => setAddDataOpen(false)} />
       )}
 
       {/* 文件后台页：盖住整个工作台（地图留在后面渐隐），左栏一条导航、右栏一屏一件事 */}
