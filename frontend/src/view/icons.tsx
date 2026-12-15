@@ -296,6 +296,25 @@ export const FormulaIcon = ({ size = 15, className }: IconProps) => (
   </svg>
 )
 
+/** 保存：软盘外框 + 上沿的写口。一眼认得出，不用想 */
+export const SaveIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M4.4 4.4h11l4.2 4.2v11a0 0 0 0 1 0 0H4.4a0 0 0 0 1 0 0z" />
+    <path d="M8 4.4v4.6h6.4V4.4" />
+    <rect x="7.6" y="13.2" width="8.8" height="6.4" rx="1" />
+  </svg>
+)
+
+/** 共享：一个人形挑出一根箭头，指到外面去 */
+export const ShareIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M8.6 10.4a2.9 2.9 0 1 0 0-5.8 2.9 2.9 0 0 0 0 5.8z" />
+    <path d="M3.4 19.6c0-2.8 2.4-4.8 5.2-4.8 1.1 0 2.1.3 3 .9" />
+    <path d="M19.4 4.6v5h-5" />
+    <path d="M19.4 9.6 14 15" />
+  </svg>
+)
+
 /** 偏好：真齿轮——外圈一圈齿、中间一个孔。
  *  别用"圆 + 八条短线"那种，那是太阳，和主题开关认不出谁是谁。 */
 export const GearIcon = ({ size = 14, className }: IconProps) => (

@@ -12,8 +12,9 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, GearIcon, MapIcon, MoonIcon,
-  ServiceIcon, SunIcon, XIcon,
+  BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, FolderOpenIcon, GearIcon, MapIcon,
+  MinusIcon, MoonIcon, PanelIcon, PlusIcon, SaveIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
+  ToolIcon, XIcon,
 } from '../view/icons'
 import type { Theme } from './state/theme'
 import {
@@ -30,21 +31,33 @@ const REASON_TEXT: Record<string, string> = {
 
 type Tab = 'files' | 'services'
 
+/** 控件那一组用哪张图标：键是 App 那边给的，认不出来的退回一个小方块 */
+const CONTROL_ICONS: Record<string, ReactNode> = {
+  catalog: <FolderIcon size={17} />,
+  layers: <StackIcon size={17} />,
+  legends: <PanelIcon size={17} />,
+  dock: <ToolIcon size={17} />,
+  zoom: <MinusIcon size={17} />,
+}
+
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'files', label: '文件夹', icon: <FolderIcon size={13} /> },
   { id: 'services', label: '服务', icon: <ServiceIcon size={13} /> },
 ]
 
-/** 导航栏：横贯整个窗口的一条，品牌在左、两个开关在右。
+/** 顶栏：照着 Word 主窗口那一路分两行——上一行标题栏（品牌 / 中间的图 / 右边保存与共享），
+ *  下一行功能区（页签 + 分组工具，组名压在组底）。
  *
- * 单独成条而不是塞在侧栏头上：侧栏可能收起、也可能整体换成浮层（catalogForm），
- * 但"这是哪个应用、怎么切主题"得一直在，所以它不该跟着侧栏走。
+ * 为什么还是一条而不是塞侧栏：侧栏可收起、也可能整体换成浮层（catalogForm），
+ * 但"这是哪个应用、改完存没存、怎么发出去"得一直在，所以它不跟着侧栏走。
+ * 为什么是两行：一行放不下"文件 + 十几个动作"，硬塞就得右边排一长串图标，
+ * 那又回到原来那条看不清的工具栏了。
  */
 export function NavBar(props: {
   theme: Theme
   onTheme: () => void
   onPrefs: () => void
-  /** 回开始页（`/`）：换一张图、看预览、接文件夹都在那一屏，工作台里得有条退路 */
+  /** 回开始页（`/`）：换一张图、接文件夹都在那一屏，工作台里得有条退路 */
   onHome: () => void
   /** 两条展示区的开关：放在这里是因为它是"界面布局"，不属于任何一块内容。
    *  栏头那个叉只关得掉自己，收起来之后就没处点了；这两个一直在。
@@ -55,7 +68,7 @@ export function NavBar(props: {
   rightOpen: boolean
   onLeft: () => void
   onRight: () => void
-  /** 当前这张图：名字、存没存、保存。放顶栏是因为"改完要存"得随时看得见，
+  /** 当前这张图：名字、存没存、保存。放标题栏是因为"改完要存"得随时看得见，
    *  藏进侧栏就等于只有打开侧栏时才知道自己有未保存的改动 */
   map: {
     name: string
@@ -66,68 +79,183 @@ export function NavBar(props: {
     onToggle: () => void
     onSave: () => void
   }
+  /** 文件区那一批：新建 / 打开工程 / 另存为 / 共享页。
+   *  地图侧栏里也有入口，但"打开一张图"是最高频的动作，不该先展开侧栏才能点到 */
+  onNew: () => void
+  onOpenMap: () => void
+  onSaveAs: () => void
+  onShare: () => void
+  /** 控件显隐（目录 / 图层 / 图例 / 工具条 / 缩放）：和界面偏好是同一份开关，
+   *  功能区只是个更快的入口。由外面组装，这里不关心有哪些 */
+  controls: { key: string; label: string; on: boolean; toggle: () => void }[]
 }) {
   const { map } = props
+  /** 'file' 是下拉菜单，不常驻工具行——Word 的"文件"页签点开也是一整页菜单 */
+  const [tab, setTab] = useState<'start' | 'file'>('start')
+  const menu = useRef<HTMLDivElement>(null)
+
+  // 点菜单外面就收：下拉挂在功能区里，别指望用户去点第二次页签
+  useEffect(() => {
+    if (tab !== 'file') return
+    const onDown = (event: PointerEvent) => {
+      if (!menu.current?.contains(event.target as Node)) setTab('start')
+    }
+    window.addEventListener('pointerdown', onDown)
+    return () => window.removeEventListener('pointerdown', onDown)
+  }, [tab])
+
+  const fileItems: { label: string; hint: string; run: () => void }[] = [
+    { label: '新建地图', hint: '开一张草稿，存了才有文件', run: props.onNew },
+    { label: '打开地图…', hint: '从磁盘挑一个 .mapjson', run: props.onOpenMap },
+    { label: '保存', hint: 'Ctrl+S 同效', run: map.onSave },
+    { label: '另存为…', hint: '复制一份，另起名字', run: props.onSaveAs },
+    { label: '共享页…', hint: '拍一版快照，只读对外', run: props.onShare },
+  ]
+
+  const runFromMenu = (run: () => void) => () => { setTab('start'); run() }
+
   return (
     <header className="mgis-nav">
-      <div className="mgis-brand-block">
-        <b className="mgis-brand">minigis</b>
-        <span className="mgis-sub">目录 · 渲染 · 瓦片</span>
-      </div>
-
-      <div className="mgis-nav-map">
-        <button className={`mgis-nav-maptoggle${map.open ? ' is-on' : ''}`}
-                title={map.open ? '收起地图侧栏' : '展开地图侧栏'}
-                aria-pressed={map.open} onClick={map.onToggle}>
-          <MapIcon size={14} />
-          <span className="mgis-nav-mapname">{map.name || '未命名地图'}</span>
-          {map.draft
-            ? <em className="mgis-nav-badge is-draft">草稿</em>
-            : map.dirty
-              ? <em className="mgis-nav-badge is-dirty">未保存</em>
-              : <em className="mgis-nav-badge">已保存</em>}
-        </button>
-        <button className="mgis-btn mgis-btn-primary mgis-nav-save"
-                disabled={!map.dirty || map.saving}
-                title={map.dirty ? '把当前这张图写回磁盘' : '没有改动'}
-                onClick={map.onSave}>
-          {map.saving ? '保存中…' : '保存'}
-        </button>
-      </div>
-
-      <div className="mgis-spacer" />
-      {(props.boardLeft || props.boardRight) && (
-        <div className="mgis-nav-pair" role="group" aria-label="展示区">
-          {props.boardLeft && (
-            <button className={`mgis-icon-btn mgis-icon-btn--lg${props.leftOpen ? ' is-on' : ''}`}
-                    title={props.leftOpen ? '收起左侧展示区' : '展开左侧展示区'}
-                    aria-label="左侧展示区" aria-pressed={props.leftOpen}
-                    onClick={props.onLeft}>
-              <BoardLeftIcon />
-            </button>
-          )}
-          {props.boardRight && (
-            <button className={`mgis-icon-btn mgis-icon-btn--lg${props.rightOpen ? ' is-on' : ''}`}
-                    title={props.rightOpen ? '收起右侧展示区' : '展开右侧展示区'}
-                    aria-label="右侧展示区" aria-pressed={props.rightOpen}
-                    onClick={props.onRight}>
-              <BoardRightIcon />
-            </button>
-          )}
+      <div className="mgis-titlebar">
+        <div className="mgis-brand-block">
+          <b className="mgis-brand">minigis</b>
+          <span className="mgis-sub">目录 · 渲染 · 瓦片</span>
         </div>
-      )}
-      <button className="mgis-icon-btn mgis-icon-btn--lg" title="回到开始页（最近工程 / 服务预览）"
-              aria-label="开始页" onClick={props.onHome}>
-        <ChevronLeftIcon />
-      </button>
-      <button className="mgis-icon-btn mgis-icon-btn--lg" title="界面偏好：控件摆哪"
-              aria-label="界面偏好" onClick={props.onPrefs}>
-        <GearIcon />
-      </button>
-      <button className="mgis-icon-btn mgis-icon-btn--lg" title={props.theme === 'dark' ? '切成浅色' : '切成暗色'}
-              aria-label="切换主题" onClick={props.onTheme}>
-        {props.theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-      </button>
+
+        <div className="mgis-nav-map">
+          <button className={`mgis-nav-maptoggle${map.open ? ' is-on' : ''}`}
+                  title={map.open ? '收起地图侧栏' : '展开地图侧栏'}
+                  aria-pressed={map.open} onClick={map.onToggle}>
+            <MapIcon size={14} />
+            <span className="mgis-nav-mapname">{map.name || '未命名地图'}</span>
+            {map.draft
+              ? <em className="mgis-nav-badge is-draft">草稿</em>
+              : map.dirty
+                ? <em className="mgis-nav-badge is-dirty">未保存</em>
+                : <em className="mgis-nav-badge">已保存</em>}
+          </button>
+        </div>
+
+        <div className="mgis-title-actions">
+          <button className="mgis-btn mgis-btn-primary mgis-nav-save"
+                  disabled={!map.dirty || map.saving}
+                  title={map.dirty ? '把当前这张图写回磁盘' : '没有改动'}
+                  onClick={map.onSave}>
+            {map.saving ? '保存中…' : '保存'}
+          </button>
+          <button className="mgis-btn mgis-title-share" title="共享页：拍一版快照，只读对外"
+                  onClick={props.onShare}>
+            <ShareIcon size={13} />
+            <span>共享</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="mgis-ribbon">
+        <div className="mgis-ribbon-tabs" ref={menu}>
+          <button className={`mgis-rtab${tab === 'file' ? ' is-on' : ''}`}
+                  aria-expanded={tab === 'file'}
+                  onClick={() => setTab(tab === 'file' ? 'start' : 'file')}>文件</button>
+          <button className={`mgis-rtab${tab === 'start' ? ' is-on' : ''}`}
+                  onClick={() => setTab('start')}>开始</button>
+          <span className="mgis-spacer" />
+          <span className="mgis-ribbon-note">
+            {map.draft ? '草稿：存一次才有文件' : map.dirty ? '有改动没写回磁盘' : '与磁盘一致'}
+          </span>
+        </div>
+
+        <div className={`mgis-ribbon-tools${tab === 'file' ? ' is-dim' : ''}`}>
+          <div className="mgis-rgroup">
+            <div className="mgis-rgroup-body">
+              <button className="mgis-rbtn" title="新建一张地图（草稿）" onClick={props.onNew}>
+                <PlusIcon size={17} /><span>新建</span>
+              </button>
+              <button className="mgis-rbtn" title="从磁盘打开一个 .mapjson" onClick={props.onOpenMap}>
+                <FolderOpenIcon size={17} /><span>打开</span>
+              </button>
+              <button className="mgis-rbtn" title="另存为：复制一份另起名字" onClick={props.onSaveAs}>
+                <SaveIcon size={17} /><span>另存为</span>
+              </button>
+            </div>
+            <div className="mgis-rgroup-name">地图</div>
+          </div>
+
+          <span className="mgis-rsep" />
+
+          <div className="mgis-rgroup">
+            <div className="mgis-rgroup-body">
+              <button className="mgis-rbtn" title="拍一版快照，只读对外分享" onClick={props.onShare}>
+                <ShareIcon size={17} /><span>共享页</span>
+              </button>
+              {props.boardLeft && (
+                <button className={`mgis-rbtn${props.leftOpen ? ' is-on' : ''}`}
+                        aria-pressed={props.leftOpen}
+                        title={props.leftOpen ? '收起左侧展示区' : '展开左侧展示区'}
+                        onClick={props.onLeft}>
+                  <BoardLeftIcon size={17} /><span>左区</span>
+                </button>
+              )}
+              {props.boardRight && (
+                <button className={`mgis-rbtn${props.rightOpen ? ' is-on' : ''}`}
+                        aria-pressed={props.rightOpen}
+                        title={props.rightOpen ? '收起右侧展示区' : '展开右侧展示区'}
+                        onClick={props.onRight}>
+                  <BoardRightIcon size={17} /><span>右区</span>
+                </button>
+              )}
+            </div>
+            <div className="mgis-rgroup-name">视图</div>
+          </div>
+
+          <span className="mgis-rsep" />
+
+          <div className="mgis-rgroup">
+            <div className="mgis-rgroup-body">
+              {props.controls.map((item) => (
+                <button key={item.key} className={`mgis-rbtn${item.on ? ' is-on' : ''}`}
+                        aria-pressed={item.on} title={`${item.on ? '隐藏' : '显示'}${item.label}`}
+                        onClick={item.toggle}>
+                  {CONTROL_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
+                  <span>{item.label}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mgis-rgroup-name">控件</div>
+          </div>
+
+          <span className="mgis-rsep" />
+
+          <div className="mgis-rgroup">
+            <div className="mgis-rgroup-body">
+              <button className="mgis-rbtn" title={props.theme === 'dark' ? '切成浅色' : '切成暗色'}
+                      onClick={props.onTheme}>
+                {props.theme === 'dark' ? <SunIcon size={17} /> : <MoonIcon size={17} />}
+                <span>{props.theme === 'dark' ? '浅色' : '暗色'}</span>
+              </button>
+              <button className="mgis-rbtn" title="界面偏好：控件摆哪" onClick={props.onPrefs}>
+                <GearIcon size={17} /><span>界面偏好</span>
+              </button>
+              <button className="mgis-rbtn" title="回到开始页（最近工程 / 数据服务）"
+                      onClick={props.onHome}>
+                <ChevronLeftIcon size={17} /><span>开始页</span>
+              </button>
+            </div>
+            <div className="mgis-rgroup-name">外观</div>
+          </div>
+        </div>
+
+        {tab === 'file' && (
+          <div className="mgis-ribbon-menu" role="menu">
+            {fileItems.map((item) => (
+              <button key={item.label} className="mgis-rmenu-item" role="menuitem"
+                      onClick={runFromMenu(item.run)}>
+                <b>{item.label}</b>
+                <em>{item.hint}</em>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </header>
   )
 }

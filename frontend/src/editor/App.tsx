@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../contract/api'
 import { BASEMAPS, DEFAULT_BASEMAP_ID } from '../domain/basemap'
 import { LAYER_COLORS } from '../domain/layers'
@@ -15,7 +15,7 @@ import { catalogCounts, FilesPanel, ServicesPanel, type CatalogProps } from './C
 import { CatalogButton } from './CatalogButton'
 import { Showcase, ShowcaseBlock, ShowcaseEmpty } from '../view/Showcase'
 import { ChartTile, ChartTiles } from './chart/ChartTile'
-import { ToolIcon, StackIcon } from '../view/icons'
+import { MapIcon, ShareIcon, ToolIcon, StackIcon } from '../view/icons'
 import { PreferenceDialog } from './PreferenceDialog'
 import { InfoDialog } from './info/InfoDialog'
 import { ServiceDialog } from './info/ServiceDialog'
@@ -32,6 +32,9 @@ import type {
   ServiceDto, TableDto,
   TablePageDto, TableStateDto, VectorInfoDto,
 } from '../contract/types'
+
+/** 共享页是"另一套渲染"，只在点进去时才需要：按需拉，不跟工作台抢首屏字节 */
+const SharePeek = lazy(() => import('./SharePeek').then((part) => ({ default: part.SharePeek })))
 
 /** 哪个 prefs 字段记着"这件控件落在哪个角"：挪的时候要看它是从哪挪过来的 */
 const SLOTS = [
@@ -108,8 +111,14 @@ export function App() {
   const [camera, setCamera] = useState<MapViewDto>(() => ({ ...HOME }))
   /** 让画布跳一次：打开一张图要落到它自己的相机上（同一台相机也可能要再跳） */
   const [jump, setJump] = useState<{ center: [number, number]; zoom: number; key: number } | null>(null)
-  /** 地图侧栏开着没有 */
-  const [railOpen, setRailOpen] = useState(true)
+  /** 地图侧栏开着没有。窄窗口默认收着：它 260 宽，再加上目录那 316，
+   中间那张图就只剩一条缝了（和右展示区那条"宽了才开"是同一个判断） */
+  const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 1200)
+  /** 底下那个「主图 | 共享页」：不是两套页面，是同一张图的两个视角。
+   *  共享页就地铺满工作台，看的是**快照**（发出去人家看到的那一版） */
+  const [mode, setMode] = useState<'map' | 'share'>('map')
+  /** 打开工程：从磁盘挑一个 `.mapjson`（和地图侧栏「打开工程…」同一条路） */
+  const [pickingMap, setPickingMap] = useState(false)
   /** 底图是单选：null = 不要底图；换一张就换一张。它跟着文档走 */
   const [baseId, setBaseId] = useState<string | null>(DEFAULT_BASEMAP_ID)
 
@@ -536,6 +545,45 @@ export function App() {
               leftOpen={leftOpen} rightOpen={rightOpen}
               onLeft={() => setLeftOpen((value) => !value)}
               onRight={() => setRightOpen((value) => !value)}
+              onNew={() => { doc.newDraft(); setMode('map') }}
+              onOpenMap={() => setPickingMap(true)}
+              onSaveAs={() => {
+                if (!doc.id) {
+                  notify({ kind: 'error', text: '草稿还没落过盘：先保存一次，再另存为' })
+                  return
+                }
+                void doc.save(`${doc.name} 副本`)
+              }}
+              onShare={() => {
+                // 快照按磁盘那一版拍：草稿没有文件，先存
+                if (!doc.id) {
+                  notify({ kind: 'error', text: '草稿还没有工程文件：先保存，再发共享页' })
+                  return
+                }
+                setMode('share')
+              }}
+              controls={[
+                {
+                  key: 'catalog', label: '目录', on: prefs.catalogVisible,
+                  toggle: () => updatePrefs({ catalogVisible: !prefs.catalogVisible }),
+                },
+                {
+                  key: 'layers', label: '图层', on: prefs.layersVisible,
+                  toggle: () => updatePrefs({ layersVisible: !prefs.layersVisible }),
+                },
+                {
+                  key: 'legends', label: '图例', on: prefs.legendsVisible,
+                  toggle: () => updatePrefs({ legendsVisible: !prefs.legendsVisible }),
+                },
+                {
+                  key: 'dock', label: '工具条', on: prefs.dockVisible,
+                  toggle: () => updatePrefs({ dockVisible: !prefs.dockVisible }),
+                },
+                {
+                  key: 'zoom', label: '缩放', on: prefs.zoomVisible,
+                  toggle: () => updatePrefs({ zoomVisible: !prefs.zoomVisible }),
+                },
+              ]}
               map={{
                 name: doc.name,
                 draft: doc.id === null,
@@ -712,7 +760,44 @@ export function App() {
           />
         )}
         </div>
+
+        {/* 共享页：铺满整个工作台区（连带两条侧栏一起盖住），
+            因为它是"别人点开链接看到的那一屏"，夹着侧栏看就不像了 */}
+        {mode === 'share' && doc.id && (
+          <Suspense fallback={<div className="mgis-sharepeek"><p className="mgis-sharepeek-hint">正在取共享页…</p></div>}>
+            <SharePeek mapId={doc.id} dirty={doc.dirty}
+                       onClose={() => setMode('map')} notify={notify} />
+          </Suspense>
+        )}
       </div>
+
+      <footer className="mgis-statusbar">
+        <span className="mgis-status-cell">图层 {layers.length}</span>
+        <span className="mgis-status-cell">服务 {services.length}</span>
+        <span className="mgis-status-cell">底图 {base ? base.name : '无'}</span>
+        <span className="mgis-status-cell">缩放 {camera.zoom.toFixed(1)}</span>
+        <span className="mgis-spacer" />
+        {/* 主图 / 共享页：Word 底下那排视图按钮的位置，这里放的是"看哪一面" */}
+        <div className="mgis-viewswitch" role="group" aria-label="视图">
+          <button className={`mgis-viewbtn${mode === 'map' ? ' is-on' : ''}`}
+                  aria-pressed={mode === 'map'} title="回到可编辑的主图"
+                  onClick={() => setMode('map')}>
+            <MapIcon size={13} /><span>主图</span>
+          </button>
+          <button className={`mgis-viewbtn${mode === 'share' ? ' is-on' : ''}`}
+                  aria-pressed={mode === 'share'}
+                  title={doc.id ? '看这张图发出去是什么样（只读快照）' : '草稿还没有文件，先保存'}
+                  onClick={() => {
+                    if (!doc.id) {
+                      notify({ kind: 'error', text: '草稿还没有工程文件：先保存，再发共享页' })
+                      return
+                    }
+                    setMode('share')
+                  }}>
+            <ShareIcon size={13} /><span>共享页</span>
+          </button>
+        </div>
+      </footer>
 
       {prefs.catalogVisible && prefs.catalogForm === 'dock' && catalogOpen && (
         <Sidebar
@@ -725,6 +810,12 @@ export function App() {
 
       {picking && (
         <FolderPicker roots={roots} onClose={() => setPicking(false)} onPick={onPick} />
+      )}
+
+      {/* 打开工程：只列 `.mapjson`，挑中就是打开那张图（服务端认文件里的 id） */}
+      {pickingMap && (
+        <FolderPicker roots={roots} mode="map" onClose={() => setPickingMap(false)}
+                      onPick={(path) => { setPickingMap(false); void doc.openPath(path) }} />
       )}
 
       {infoOpen && selected && (
