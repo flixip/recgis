@@ -84,6 +84,12 @@ const SHARE_WIDGETS: { key: 'zoom' | 'legend'; label: string }[] = [
   { key: 'legend', label: '图例' },
 ]
 
+/** 分享页能开的两列窗格：图层管理器（观众能切显隐）与目录（只读服务清单） */
+const SHARE_PANES: { key: 'layers' | 'catalog'; label: string }[] = [
+  { key: 'layers', label: '图层' },
+  { key: 'catalog', label: '目录' },
+]
+
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'files', label: '数据来源', icon: <FolderIcon size={13} /> },
   { id: 'services', label: '服务', icon: <ServiceIcon size={13} /> },
@@ -191,10 +197,13 @@ export function NavBar(props: {
   /** 现在看的是哪一面：主图（作者视角）/ 分享页（观众视角）。
    *  分享页上不出 开始/数据/分析/视图 四个页签，只留「文件」加一个临时页签「分享」 */
   mode: 'map' | 'share'
-  /** 分享页摆哪几件控件、贴哪个角 */
+  /** 分享页摆哪几件控件（贴角）、哪几列窗格（贴边） */
   shareView: ShareView
   onShareWidget: (key: 'zoom' | 'legend', on: boolean) => void
   onShareCorner: (key: 'zoom' | 'legend', corner: Corner) => void
+  /** 分享页的窗格：图层/目录 开不开、贴左还是右 */
+  onSharePane: (key: 'layers' | 'catalog', on: boolean) => void
+  onShareSide: (key: 'layers' | 'catalog', side: 'left' | 'right') => void
   /** 共享链接：没发过是 null；发布中 disabled */
   shareToken: string | null
   shareBusy: boolean
@@ -229,8 +238,10 @@ export function NavBar(props: {
 }) {
   const { map } = props
   const [tab, setTab] = useState<RibbonTab>('home')
-  /** 分享页签里正在摆的那件控件 */
+  /** 分享页签里正在摆的那件控件（决定「控件位置」在调谁） */
   const [sharePick, setSharePick] = useState<'zoom' | 'legend'>('zoom')
+  /** 分享页签里正在摆的那列窗格（决定「窗格位置」在调谁） */
+  const [panePick, setPanePick] = useState<'layers' | 'catalog'>('layers')
   const activeTab: RibbonTab = props.mode === 'share' ? 'share' : tab
 
   /** 功能区底下那块小表单：现在只有两处会掉——「添加数据」是接文件夹，「添加服务」是
@@ -570,13 +581,41 @@ export function NavBar(props: {
               </RGroup>
               <span className="mgis-rsep" />
               <RGroup name="窗格">
-                {props.panes.map((item) => (
-                  <RButton key={item.key} on={item.on}
-                           icon={PANE_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
-                           label={item.label}
-                           title={item.on ? `收起${item.label}窗格` : `把${item.label}开成窗格（占一列）`}
-                           onClick={item.toggle} />
-                ))}
+                {/* 分享页的窗格：图层管理器、目录（只读服务清单）。和控件一样"先选再摆"：
+                    点按钮开/关并选中，右边「窗格位置」决定它贴哪一边 */}
+                {SHARE_PANES.map((item) => {
+                  const cur = props.shareView[item.key]
+                  return (
+                    <RButton key={item.key} on={cur.on} sel={panePick === item.key}
+                             icon={PANE_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
+                             label={item.label}
+                             title={cur.on
+                               ? `${item.label}窗格开着，再点一下收起来；选中后可在「窗格位置」里挪`
+                               : `把${item.label}窗格开到分享页上`}
+                             onClick={() => { setPanePick(item.key); props.onSharePane(item.key, !cur.on) }} />
+                  )
+                })}
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="窗格位置">
+                {/* 只有一排：贴左边还是右边。窗格是占列的东西，不分角 */}
+                <div className="mgis-rpos" role="group"
+                     aria-label={`${SHARE_PANES.find((w) => w.key === panePick)?.label ?? '窗格'}位置`}>
+                  <div className="mgis-rpos-row">
+                    {(['left', 'right'] as const).map((side) => {
+                      const on = props.shareView[panePick].side === side
+                      return (
+                        <button key={side}
+                                className={`mgis-rpos-btn${on ? ' is-on' : ''}`}
+                                aria-pressed={on}
+                                title={`贴到${side === 'left' ? '左' : '右'}边`}
+                                onClick={() => props.onShareSide(panePick, side)}>
+                          {side === 'left' ? '靠左' : '靠右'}
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
               </RGroup>
               <span className="mgis-rsep" />
               <RGroup name="共享">

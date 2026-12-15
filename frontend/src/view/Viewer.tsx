@@ -186,7 +186,6 @@ export function Viewer({
      缺省按 float——老文档没有这一段，工作台的默认也是浮着。
      这里不自己发明一套，控件主题以后统一安排，先不搞特例。 */
   const layout: MapLayoutDto = view.map.layout ?? { layers: 'float', catalog: 'sidebar' }
-  const layersInColumn = layout.layers === 'showcase'
   /* 分享页签摆的控件：在不在、贴哪个角。老快照没有这一段，按默认（都开、左上/左下） */
   const share = layout.share ?? {}
   const zoomOn = share.zoom?.on ?? true
@@ -196,11 +195,19 @@ export function Viewer({
   }
   const zoomAt = cornerClass[share.zoom?.corner ?? 'tl'] ?? 'is-left-top'
   const legendAt = cornerClass[share.legend?.corner ?? 'bl'] ?? 'is-left-bottom'
-  /** 有没有图要"排成列"：没有列的时候角落件贴真角落、暗带不画。
+  /* 分享页的窗格：图层管理器 + 目录（只读服务清单）。开不开、贴左还是右由 share 布局说了算；
+     缺省都开、图层在左、目录在右。plugin 的 dock 版（charts !== 'columns'）没有这两列，
+     那一路维持老样子（图层块浮在右上托盘） */
+  const paneMode = charts === 'columns'
+  const layersOn = paneMode && (share.layers?.on ?? true)
+  const catalogOn = paneMode && (share.catalog?.on ?? true)
+  const layersSide: 'left' | 'right' = share.layers?.side === 'right' ? 'right' : 'left'
+  const catalogSide: 'left' | 'right' = share.catalog?.side === 'left' ? 'left' : 'right'
+  /** 有没有东西要"排成列"：图，或者分享页的窗格。
       注意 `dock` 不算——dock 是浮出来的一个，不占列，也不推角落件。 */
-  const columns = charts === 'columns' && view.charts.length > 0
-  /** 图层这块进不进列：窄栏有图时进（不然和第一张图抢右上），否则按发布者的排版 */
-  const layerInAside = columns && (narrow || layersInColumn)
+  const columns = paneMode && (view.charts.length > 0 || layersOn || catalogOn)
+  /** 图层这块进不进列：分享页的窗格一律进列；dock 版不进（浮在右上托盘） */
+  const layerInAside = paneMode && (share.layers?.on ?? true)
   /** dock 里放哪一张：作者指定放右下那一张（slot='dock'）优先，其次就第一张。
       固定一张、不做切换——窄栏里"翻图表"比"看地图"还费手，插件只回答一个问题。 */
   const dockChart = useMemo(() => {
@@ -373,6 +380,51 @@ export function Viewer({
     </button>
   )
 
+  /** 目录（只读版）：这张图用到的服务清单——图层 + 图表引用的表服务。
+      不露本地路径、不给任何操作：观众看得到有哪些数据，改不了。
+      同一份服务只列一次（两个图引用同一张表不占两行） */
+  const catalogRows: { key: string; name: string; kind: ShareLayerDto['kind'] }[] = []
+  const seenServices = new Set<string>()
+  for (const row of rows) {
+    if (seenServices.has(row.dto.service)) continue
+    seenServices.add(row.dto.service)
+    catalogRows.push({ key: `layer-${row.dto.service}`, name: row.dto.name, kind: row.dto.kind })
+  }
+  for (const chart of view.charts) {
+    if (seenServices.has(chart.service)) continue
+    seenServices.add(chart.service)
+    catalogRows.push({ key: `chart-${chart.service}`, name: chart.name || chart.service, kind: 'table' })
+  }
+  const catalogPanel = (
+    <section className="mgis-layer-panel mgis-share-layers mgis-share-catalog" aria-label="目录">
+      <header className="mgis-layer-head">
+        <b>目录</b>
+        <span className="mgis-layer-count">{catalogRows.length}</span>
+      </header>
+      <div className="mgis-share-list">
+        {catalogRows.length === 0 && <div className="mgis-layer-empty">这张图还没有服务</div>}
+        {catalogRows.map((item) => (
+          <div className="mgis-layer-item" key={item.key}>
+            <div className="mgis-layer-row">
+              <span className="mgis-layer-glyph">
+                {item.kind === 'vector' ? <VectorIcon size={13} />
+                  : item.kind === 'table' ? <TableIcon size={13} />
+                    : <RasterIcon size={13} />}
+              </span>
+              <span className="mgis-layer-name" title={item.name}>{item.name}</span>
+              <span className={`mgis-layer-kind mgis-kind--${item.kind}`}>
+                {KIND_LABEL[item.kind] ?? item.kind}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+      <footer className="mgis-layer-foot">
+        <div className="mgis-layer-hint">只读服务清单 · 观众看得到，改不了</div>
+      </footer>
+    </section>
+  )
+
   /** 一张图的标题：图自己的标题优先，没有就用表服务名 */
   const chartTitle = (chart: ShareChartDto) => chart.spec.title || chart.name || chart.spec.by
 
@@ -418,24 +470,27 @@ export function Viewer({
 
             窄栏只有一列：左右两侧的图按 左 → 右 → 右下 的顺序并进右列往下滚，
             一张都不丢——丢图比挤一点难解释。 */}
+        {/* 左右两列：图 + 分享页的窗格（图层管理器、目录）。窗格贴哪边由 share 布局说了算，
+            和控件贴哪个角是同一套"先选再摆"的语义。
+            窄栏只有一列：窗格与两侧的图并进右列往下滚，一张都不丢。 */}
         {columns && (narrow ? (
           <aside className="mgis-share-side is-right" aria-label="图与图层">
-            {/* 窄栏里图层这块进列：它要是还浮在右上，就和第一张图抢同一块地 */}
-            {!layersInColumn && layerBlock}
+            {layersOn && layerBlock}
+            {catalogOn && catalogPanel}
             {[...chartsAt('left'), ...chartsAt('right')].map(chartCard)}
-            {layersInColumn && layerBlock}
             {chartsAt('dock').map(chartCard)}
           </aside>
         ) : (
           <>
             <aside className="mgis-share-side is-left" aria-label="左列">
               {chartsAt('left').map(chartCard)}
+              {layersOn && layersSide === 'left' && layerBlock}
+              {catalogOn && catalogSide === 'left' && catalogPanel}
             </aside>
             <aside className="mgis-share-side is-right" aria-label="右列">
               {chartsAt('right').map(chartCard)}
-              {/* 发布者把图层管理器排进列（工作台 layersForm=showcase）时，它就在这儿，
-                  和图一起顺排——和展示区那块是同一个位置 */}
-              {layersInColumn && layerBlock}
+              {layersOn && layersSide === 'right' && layerBlock}
+              {catalogOn && catalogSide === 'right' && catalogPanel}
               {/* 落点选了 dock 的图：这一页本来就是浮层，跟着右列排到底就行，
                   不另开一层，免得右下角三样东西抢同一块地 */}
               {chartsAt('dock').map(chartCard)}
@@ -471,9 +526,8 @@ export function Viewer({
           </div>
         )}
 
-        {/* 被右列推出来的图层管理器：贴右上。发布者把它排进列时（layersForm=showcase）
-            这块就不在这儿，跟着右列顺排——现在还多这一段判断，是因为它本来就是两种形态。
-            窄栏有图时它已经进列了（见上），只有"没有图"或宽屏浮着两种在这里 */}
+        {/* 不在列里的图层管理器和停靠卡：只有 plugin 的 dock 版走这儿（贴右上托盘）。
+           分享页的图层与目录已经在上面两列里按 share 布局摆好了。 */}
         {!layerInAside && (
           <div className="mgis-share-tray is-right-top">
             {layerBlock}

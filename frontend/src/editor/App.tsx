@@ -548,9 +548,16 @@ export function App() {
     && prefs.boardLeft
   /** 目录钉成窗格时它是常驻的一列：角上的目录把手不画（那列本身就是入口），
      和"交给展示区"是同一个道理 */
-  // 分享页上"窗格"就是它唯一的组织方式：图层/目录只要开着就按列排，
-  // 不再分浮层/展示区那几种形态（那些是作者自己摆工作台用的）
-  const catalogInPane = prefs.catalogVisible && (prefs.catalogForm === 'pane' || mode === 'share')
+  // 分享页上"窗格"是它唯一的组织方式：那两列看 share 布局（分享页签说了算），
+  // 不再分浮层/展示区那几种形态；主图里仍是 prefs 的窗格形态
+  const catalogInPane = mode === 'share'
+    ? shareView.catalog.on
+    : (prefs.catalogVisible && prefs.catalogForm === 'pane')
+  const layersInPane = mode === 'share'
+    ? shareView.layers.on
+    : (prefs.layersVisible && prefs.layersForm === 'pane')
+  const catalogPaneSide = mode === 'share' ? shareView.catalog.side : prefs.catalogPane
+  const layersPaneSide = mode === 'share' ? shareView.layers.side : prefs.layersPane
   const layersOnBoard = prefs.layersVisible && prefs.layersForm === 'showcase'
     && prefs.boardRight
 
@@ -653,8 +660,15 @@ export function App() {
       return
     }
     const first = !shareToken
+    const dirty = doc.dirty
     setShareBusy('publish')
-    void api.mapShare(doc.id)
+    // 快照拍的是服务端那一版文档：刚摆好的分享布局还在草稿里，先写回去再拍，
+    // 不然「发布」拍到的是旧布局（观众看到的还是上一次那一屏）
+    void (dirty ? doc.save() : Promise.resolve(null))
+      .then((saved) => {
+        if (dirty && !saved) throw new Error('保存没有成功，快照没拍')
+        return api.mapShare(doc.id as string)
+      })
       .then((share) => {
         setShareToken(share.token)
         notify({ kind: 'ok', text: first ? '已发布共享页' : '快照重拍好了，链接没变' })
@@ -663,7 +677,7 @@ export function App() {
         kind: 'error', text: error instanceof Error ? error.message : '发布失败',
       }))
       .finally(() => setShareBusy(null))
-  }, [doc.id, notify, shareToken])
+  }, [doc, notify, shareToken])
 
   const revokeShare = useCallback(() => {
     if (!shareToken) return
@@ -682,6 +696,13 @@ export function App() {
   }, [])
   const setShareCorner = useCallback((key: 'zoom' | 'legend', corner: string) => {
     setShareView((current) => ({ ...current, [key]: { ...current[key], corner } }))
+  }, [])
+  /** 分享页的窗格：开/关哪一列、贴左边还是右边（归分享页签管，和工作区 prefs 无关） */
+  const setSharePane = useCallback((key: 'layers' | 'catalog', on: boolean) => {
+    setShareView((current) => ({ ...current, [key]: { ...current[key], on } }))
+  }, [])
+  const setShareSide = useCallback((key: 'layers' | 'catalog', side: 'left' | 'right') => {
+    setShareView((current) => ({ ...current, [key]: { ...current[key], side } }))
   }, [])
 
   /** 功能区的「分析」点名开算子：先保证工具条在（整条显示 + 没被收起），再点它那一项 */
@@ -729,6 +750,8 @@ export function App() {
               shareView={shareView}
               onShareWidget={setShareWidget}
               onShareCorner={setShareCorner}
+              onSharePane={setSharePane}
+              onShareSide={setShareSide}
               shareToken={shareToken}
               shareBusy={shareBusy === 'publish'}
               onPublishShare={publishShare}
@@ -752,34 +775,17 @@ export function App() {
               panes={[
                 {
                   key: 'layers', label: '图层',
-                  // 分享页不分形态：开着就是一列；主图仍按窗格形态算
-                  on: mode === 'share'
-                    ? prefs.layersVisible
-                    : (prefs.layersVisible && prefs.layersForm === 'pane'),
-                  toggle: () => {
-                    if (mode === 'share') {
-                      updatePrefs({ layersVisible: !prefs.layersVisible, layersClosed: false })
-                      return
-                    }
-                    updatePrefs(prefs.layersVisible && prefs.layersForm === 'pane'
-                      ? { layersVisible: false }
-                      : { layersVisible: true, layersForm: 'pane', layersClosed: false })
-                  },
+                  on: prefs.layersVisible && prefs.layersForm === 'pane',
+                  toggle: () => updatePrefs(prefs.layersVisible && prefs.layersForm === 'pane'
+                    ? { layersVisible: false }
+                    : { layersVisible: true, layersForm: 'pane', layersClosed: false }),
                 },
                 {
                   key: 'catalog', label: '目录',
-                  on: mode === 'share'
-                    ? prefs.catalogVisible
-                    : (prefs.catalogVisible && prefs.catalogForm === 'pane'),
-                  toggle: () => {
-                    if (mode === 'share') {
-                      updatePrefs({ catalogVisible: !prefs.catalogVisible })
-                      return
-                    }
-                    updatePrefs(prefs.catalogVisible && prefs.catalogForm === 'pane'
-                      ? { catalogVisible: false }
-                      : { catalogVisible: true, catalogForm: 'pane' })
-                  },
+                  on: prefs.catalogVisible && prefs.catalogForm === 'pane',
+                  toggle: () => updatePrefs(prefs.catalogVisible && prefs.catalogForm === 'pane'
+                    ? { catalogVisible: false }
+                    : { catalogVisible: true, catalogForm: 'pane' }),
                 },
               ]}
               map={{
@@ -805,12 +811,14 @@ export function App() {
           />
         )}
 
-        {/* 目录窗格：默认钉在右边一整列，和左边图层窗格对称。内容还是 Sidebar 那份 */}
+        {/* 目录窗格：主图里钉在 prefs 说的那一边；分享页里贴 share 布局给的边 */}
         {catalogInPane && (
           <Sidebar
             form="pane"
-            side={prefs.catalogPane}
-            onClose={() => updatePrefs({ catalogVisible: false })}
+            side={catalogPaneSide}
+            onClose={() => (mode === 'share'
+              ? setSharePane('catalog', false)
+              : updatePrefs({ catalogVisible: false }))}
             tab={catalogTab}
             onTab={setCatalogTab}
             {...paneSize('catalog')}
@@ -820,9 +828,9 @@ export function App() {
 
         {/* 图层窗格：照 ArcGIS Pro 的「内容」窗格，贴一边占一整列，地图跟着让位。
            和浮层/展示区是同一个 LayerPanel，只是换了个不带自己抬头的壳 */}
-        {prefs.layersVisible && (prefs.layersForm === 'pane' || mode === 'share') && (
+        {layersInPane && (
           <LayerPane
-            side={prefs.layersPane}
+            side={layersPaneSide}
             layers={layers}
             activeId={activeId}
             baseId={baseId}
@@ -840,7 +848,9 @@ export function App() {
             onRemove={removeLayer}
             onClear={clearLayers}
             {...paneSize('layers')}
-            onClose={() => updatePrefs({ layersVisible: false })}
+            onClose={() => (mode === 'share'
+              ? setSharePane('layers', false)
+              : updatePrefs({ layersVisible: false }))}
           />
         )}
 

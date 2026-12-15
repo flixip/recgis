@@ -236,10 +236,13 @@ export interface MapLayoutDto {
   share?: ShareLayoutDto
 }
 
-/** 分享页的控件摆法：只认缩放与图例两件，角位是 prefs 那套两字母 */
+/** 分享页的摆法：控件贴角（缩放/图例），窗格贴边（图层/目录）。
+ *  角位是 prefs 那套两字母，边位是 left/right；缺项按默认补 */
 export interface ShareLayoutDto {
   zoom?: { on?: boolean; corner?: string }
   legend?: { on?: boolean; corner?: string }
+  layers?: { on?: boolean; side?: string }
+  catalog?: { on?: boolean; side?: string }
 }
 
 export interface MapDto {

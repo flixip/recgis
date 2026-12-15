@@ -118,37 +118,54 @@ DEFAULT_CATALOG_FORM: Final = "sidebar"
 class Layout:
     layers: str = DEFAULT_LAYER_FORM
     catalog: str = DEFAULT_CATALOG_FORM
-    # 分享页上摆什么控件（观众那一屏）。**只认这几个键**，值照原样存：
-    # {"zoom": {"on": true, "corner": "tl"}, "legend": {"on": true, "corner": "bl"}}
-    # 这里不解释角位含义——那是前端的枚举，后端只负责别弄丢
+    # 分享页上摆什么（观众那一屏）。**只认这几个键**，值照原样存：
+    # {"zoom": {"on": true, "corner": "tl"}, "legend": {"on": true, "corner": "bl"},
+    #  "layers": {"on": true, "side": "left"}, "catalog": {"on": true, "side": "right"}}
+    # 这里不解释角位/边位含义——那是前端的枚举，后端只负责别弄丢
     share: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {"layers": self.layers, "catalog": self.catalog, "share": dict(self.share)}
 
 
-#: 分享页控件的缺省：缩放贴左上、图例贴左下，都开着
+#: 分享页的缺省摆法：缩放左上、图例左下，都开着；图层窗格在左、目录窗格在右，都开着。
+#: 键分两型：zoom/legend 有 corner（贴角），layers/catalog 有 side（贴左/右边）
 DEFAULT_SHARE: Final = {
     "zoom": {"on": True, "corner": "tl"},
     "legend": {"on": True, "corner": "bl"},
+    "layers": {"on": True, "side": "left"},
+    "catalog": {"on": True, "side": "right"},
 }
 SHARE_WIDGETS: Final = ("zoom", "legend")
+SHARE_PANES: Final = ("layers", "catalog")
 SHARE_CORNERS: Final = ("tl", "tr", "bl", "br")
+SHARE_SIDES: Final = ("left", "right")
 
 
 def _share(raw: Any) -> dict[str, Any]:
-    """分享页那一小段：只留认识的控件与角位，其余丢掉；一个都没有时回缺省。"""
-    if not isinstance(raw, dict):
-        return {name: dict(spec) for name, spec in DEFAULT_SHARE.items()}
+    """分享页那一小段：控件（贴角）与窗格（贴边）各认几个键，其余丢掉；缺的补缺省。
+
+    on 缺省跟 DEFAULT_SHARE 走；corner/side 不认识的回缺省——一个字母写错不把整张图读坏。
+    """
     out: dict[str, Any] = {}
+    src = raw if isinstance(raw, dict) else {}
     for name in SHARE_WIDGETS:
-        spec = raw.get(name)
+        spec = src.get(name)
         spec = spec if isinstance(spec, dict) else {}
         on = spec.get("on")
         corner = str(spec.get("corner") or "").strip().lower()
         out[name] = {
             "on": DEFAULT_SHARE[name]["on"] if on is None else bool(on),
             "corner": corner if corner in SHARE_CORNERS else DEFAULT_SHARE[name]["corner"],
+        }
+    for name in SHARE_PANES:
+        spec = src.get(name)
+        spec = spec if isinstance(spec, dict) else {}
+        on = spec.get("on")
+        side = str(spec.get("side") or "").strip().lower()
+        out[name] = {
+            "on": DEFAULT_SHARE[name]["on"] if on is None else bool(on),
+            "side": side if side in SHARE_SIDES else DEFAULT_SHARE[name]["side"],
         }
     return out
 

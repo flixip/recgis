@@ -17,19 +17,30 @@ export interface ShareWidget {
   corner: string
 }
 
-/** 分享页摆哪几件控件（观众那一屏）。只认这两件：缩放、图例 */
+/** 分享页窗格的一项：开关 + 贴哪边（图层/目录） */
+export interface SharePane {
+  on: boolean
+  side: 'left' | 'right'
+}
+
+/** 分享页摆什么（观众那一屏）：控件两件（缩放、图例）+ 窗格两列（图层、目录） */
 export interface ShareView {
   zoom: ShareWidget
   legend: ShareWidget
+  layers: SharePane
+  catalog: SharePane
 }
 
-/** 缺省摆法：缩放贴左上、图例贴左下，都开着——和以前的分享页长得一样 */
+/** 缺省摆法：缩放左上、图例左下；图层窗格在左、目录窗格在右，都开着——
+ *  和工作区那套默认（图层左、目录右）对得上 */
 export const DEFAULT_SHARE: ShareView = {
   zoom: { on: true, corner: 'tl' },
   legend: { on: true, corner: 'bl' },
+  layers: { on: true, side: 'left' },
+  catalog: { on: true, side: 'right' },
 }
 
-/** 文档里那一小段 → 界面用的形状：缺项按缺省补，别让老文档把控件全丢了 */
+/** 文档里那一小段 → 界面用的形状：缺项按缺省补，别让老文档把控件/窗格全丢了 */
 export function shareOf(raw?: ShareLayoutDto | null): ShareView {
   const pick = (key: 'zoom' | 'legend'): ShareWidget => {
     const spec = raw?.[key]
@@ -38,7 +49,20 @@ export function shareOf(raw?: ShareLayoutDto | null): ShareView {
       corner: spec?.corner || DEFAULT_SHARE[key].corner,
     }
   }
-  return { zoom: pick('zoom'), legend: pick('legend') }
+  const pane = (key: 'layers' | 'catalog'): SharePane => {
+    const spec = raw?.[key]
+    return {
+      on: spec?.on ?? DEFAULT_SHARE[key].on,
+      side: spec?.side === 'left' || spec?.side === 'right'
+        ? spec.side : DEFAULT_SHARE[key].side,
+    }
+  }
+  return {
+    zoom: pick('zoom'),
+    legend: pick('legend'),
+    layers: pane('layers'),
+    catalog: pane('catalog'),
+  }
 }
 
 /** 内置底图服务的 id 全组（目前两张）：老文档没记 basemaps 时按这一组开局，
@@ -89,6 +113,8 @@ export function fingerprint(draft: Draft): string {
     draft.charts.map((item) => [item.id, item.service, item.slot, item.spec]),
     [draft.layout.layers, draft.layout.catalog],
     [draft.layout.share.zoom, draft.layout.share.legend],
+    // 窗格（图层/目录的开与左右）也是分享页布局：改了得算"有改动"，否则点发布不会先存
+    [draft.layout.share.layers, draft.layout.share.catalog],
   ])
 }
 
