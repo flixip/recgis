@@ -115,7 +115,7 @@ export function LayerPanel(props: Props) {
         {openBase && (
           <div className="mgis-bm-list" role="radiogroup" aria-label="底图">
             {baseRows.length === 0 && (
-              <div className="mgis-layer-empty">底图都撤掉了，在「目录 → 服务」里点一张挂回来</div>
+              <div className="mgis-layer-empty">还没有底图：从「数据 → 底图」里点一张加进来</div>
             )}
             {baseRows.map((base) => {
               const on = props.baseId === base.id

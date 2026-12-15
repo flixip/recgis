@@ -18,6 +18,7 @@ import {
   ToolIcon, XIcon,
 } from '../view/icons'
 import type { Theme } from './state/theme'
+import { BASEMAPS } from '../domain/basemap'
 import { PaneResizer } from './PaneResizer'
 import { CORNERS, type Corner } from './state/prefs'
 import {
@@ -184,8 +185,12 @@ export function NavBar(props: {
   onCatalog: () => void
   /** 选中资源那两件事：看属性、发布成服务。没选中就给个灰按钮，标题里说明为什么 */
   selected: { name: string; onInspect: () => void; onPublish: () => void } | null
-  /** 底图活在图层窗格里（单选那一块），所以这里只负责把那个窗格叫出来 */
+  /** 底图活在图层窗格里（单选那一块）；这里只留一个"去那个窗格"的入口在浮层脚下 */
   onBasemap: () => void
+  /** 这张图上已经挂着的底图（点过的就在里面）。底图也是只读服务，加进来才有那一层 */
+  basemapIds: string[]
+  /** 点一张底图 = 把这个底图服务加到这张图，再把它显示出来 */
+  onBasemapPick: (id: string) => void
 
   /** 「分析」页签：三个算子直接点名打开工具条，不用先在条上再找一遍 */
   onTool: (op: 'cog' | 'mosaic' | 'expression') => void
@@ -211,18 +216,20 @@ export function NavBar(props: {
 
   /** 功能区底下那块小表单：现在只有两处会掉——「添加数据」是接文件夹，「添加服务」是
    *  粘 XYZ 模板。同时只开一个，点外面 / Esc 都收 */
-  const [pop, setPop] = useState<'data' | 'service' | null>(null)
+  const [pop, setPop] = useState<'data' | 'service' | 'base' | null>(null)
   const [addPath, setAddPath] = useState('')
   const [addUrl, setAddUrl] = useState('')
   const [addError, setAddError] = useState<string | null>(null)
   const dataRef = useRef<HTMLDivElement>(null)
   const svcRef = useRef<HTMLDivElement>(null)
+  const baseRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!pop) return
     const onDown = (event: MouseEvent) => {
       const node = event.target as HTMLElement | null
       if (!node) return
-      if (dataRef.current?.contains(node) || svcRef.current?.contains(node)) return
+      if (dataRef.current?.contains(node) || svcRef.current?.contains(node)
+          || baseRef.current?.contains(node)) return
       setPop(null)
     }
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setPop(null) }
@@ -421,9 +428,35 @@ export function NavBar(props: {
                          onClick={() => props.selected?.onPublish()} />
               </RGroup>
               <span className="mgis-rsep" />
-              <RGroup name="底图">
-                <RButton icon={<GlobeIcon size={17} />} label="底图"
-                         title="底图是单选，在图层窗格里换" onClick={props.onBasemap} />
+              <RGroup name="底图" dock={pop === 'base' && (
+                <div className="mgis-rpop mgis-rpop--base" ref={baseRef} role="dialog" aria-label="底图">
+                  <div className="mgis-rpop-list">
+                    {BASEMAPS.map((base) => {
+                      const on = props.basemapIds.includes(base.id)
+                      return (
+                        <button key={base.id} type="button"
+                                className={`mgis-rpop-item${on ? ' is-on' : ''}`}
+                                title={`${base.layers[0]}\n底图是一张只读服务，点一次才挂到这张图上`}
+                                onClick={() => props.onBasemapPick(base.id)}>
+                          <span className="mgis-rpop-item-main">
+                            <b>{base.name}</b>
+                            <em>{on ? '已在这张图上 · 点它切过去' : '点它把这张底图加进来'}</em>
+                          </span>
+                          <span className="mgis-rpop-item-tag">{on ? '已加入' : '加入'}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="mgis-rpop-foot">
+                    <span>底图也是只读服务：加进来之后在图层窗格里能撤掉</span>
+                    <button className="mgis-link"
+                            onClick={() => { setPop(null); props.onBasemap() }}>图层窗格…</button>
+                  </div>
+                </div>
+              )}>
+                <RButton icon={<GlobeIcon size={17} />} label="底图" hold on={pop === 'base'}
+                         title="加一张底图：点击出现下拉，选一张挂到这张图上"
+                         onClick={() => setPop(pop === 'base' ? null : 'base')} />
               </RGroup>
             </>
           )}

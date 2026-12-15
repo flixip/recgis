@@ -61,7 +61,8 @@ export function emptyDraft(basemap: string | null, layout: Draft['layout']): Dra
     layers: [],
     view: { center: [...HOME.center] as [number, number], zoom: HOME.zoom },
     basemap,
-    basemaps: [...ALL_BASEMAPS],
+    // 新图不预挂底图：要哪张从「数据 → 底图」里点，点哪张挂哪张
+    basemaps: [],
     charts: [],
     layout,
   }

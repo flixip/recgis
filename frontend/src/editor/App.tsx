@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../contract/api'
-import { BASEMAPS, DEFAULT_BASEMAP_ID } from '../domain/basemap'
+import { BASEMAPS } from '../domain/basemap'
 import { LAYER_COLORS } from '../domain/layers'
 import { TABLE_LIMIT } from '../domain/table'
 import { MapCanvas } from '../view/MapCanvas'
@@ -121,7 +121,7 @@ export function App() {
   /** 文件后台页：盖住整个工作台。地图不卸载（它得留着），只是渐隐在后面 */
   const [backstage, setBackstage] = useState(false)
   /** 底图是单选：null = 不要底图；换一张就换一张。它跟着文档走 */
-  const [baseId, setBaseId] = useState<string | null>(DEFAULT_BASEMAP_ID)
+  const [baseId, setBaseId] = useState<string | null>(null)
   /** 这张图上挂着哪几张底图（0..8）。底图是只读服务，所以它跟图层一样是"一组引用"，
    *  `baseId` 只是其中正在显示的那一张；叉掉一张 = 从这一组里去掉，服务本身还在「目录 → 服务」里 */
   const [basemapIds, setBasemapIds] = useState<string[]>(() => [...ALL_BASEMAPS])
@@ -172,8 +172,8 @@ export function App() {
   const resetTo = useCallback(() => {
     setLayers([])
     setActiveId(null)
-    setBaseId(DEFAULT_BASEMAP_ID)
-    setBasemapIds([...ALL_BASEMAPS])
+    setBaseId(null)
+    setBasemapIds([])
     setCamera({ center: [...HOME.center] as [number, number], zoom: HOME.zoom })
     setJump({ center: [...HOME.center] as [number, number], zoom: HOME.zoom, key: Date.now() })
   }, [])
@@ -689,6 +689,8 @@ export function App() {
                 }
                 : null}
               onBasemap={() => updatePrefs({ layersVisible: true, layersForm: 'pane' })}
+              basemapIds={basemapIds}
+              onBasemapPick={chooseBase}
               onTool={openTool}
               dockOpen={prefs.dockVisible && !prefs.dockClosed}
               onDock={() => updatePrefs(prefs.dockVisible && !prefs.dockClosed

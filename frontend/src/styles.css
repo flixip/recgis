@@ -373,6 +373,23 @@ body {
   border-radius: var(--mgis-radius); box-shadow: var(--mgis-shadow);
 }
 .mgis-rpop-row { display: flex; gap: 6px; }
+/* 底图下拉：两张候选一行一条，写清楚"点了会发生什么"，已挂上的给个已加入 */
+.mgis-rpop--base { width: 322px; padding: 6px 6px 8px; gap: 4px; }
+.mgis-rpop-list { display: flex; flex-direction: column; }
+.mgis-rpop-item {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px;
+  background: none; border: 0; color: inherit; text-align: left; cursor: pointer;
+}
+.mgis-rpop-item:hover { background: var(--mgis-surface-hover); }
+.mgis-rpop-item.is-on { background: var(--mgis-selected); }
+.mgis-rpop-item-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mgis-rpop-item-main b { font-weight: 500; font-size: var(--mgis-fs-sm); }
+.mgis-rpop-item-main em {
+  font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mgis-rpop-item-tag { flex: none; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+.mgis-rpop-item.is-on .mgis-rpop-item-tag { color: var(--mgis-accent); }
 .mgis-rpop-foot {
   display: flex; align-items: baseline; gap: 8px;
   font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); line-height: 1.4;
