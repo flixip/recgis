@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../contract/api'
 import type { ChartDto, Layer, MapDto, MapViewDto } from '../../contract/types'
 import {
-  ALL_BASEMAPS, emptyDraft, fingerprint, NEW_NAME, refsOf, type Draft,
+  ALL_BASEMAPS, emptyDraft, fingerprint, NEW_NAME, refsOf, shareOf, type Draft,
 } from './mapdoc'
 
 const KEY = 'mgis.currentMap'
@@ -153,7 +153,9 @@ export function useMapDoc(input: Input): MapDoc {
       basemap: doc.basemap,
       basemaps: doc.basemaps ?? ALL_BASEMAPS,
       charts: doc.charts ?? [],
-      layout: doc.layout ?? layout,
+      layout: doc.layout
+        ? { layers: doc.layout.layers, catalog: doc.layout.catalog, share: shareOf(doc.layout.share) }
+        : layout,
     }))
     remember(doc.id)
     toUrl(doc.id)

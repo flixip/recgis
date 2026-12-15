@@ -231,6 +231,15 @@ export interface MapViewDto {
 export interface MapLayoutDto {
   layers: 'float' | 'showcase'
   catalog: 'sidebar' | 'dock' | 'showcase'
+  /** 分享页（观众那一屏）上摆哪些控件、贴哪个角。缺省 = 缩放左上、图例左下，都开着。
+   *  键是控件名，值是开关与角位；后端只做白名单，不解释含义 */
+  share?: ShareLayoutDto
+}
+
+/** 分享页的控件摆法：只认缩放与图例两件，角位是 prefs 那套两字母 */
+export interface ShareLayoutDto {
+  zoom?: { on?: boolean; corner?: string }
+  legend?: { on?: boolean; corner?: string }
 }
 
 export interface MapDto {

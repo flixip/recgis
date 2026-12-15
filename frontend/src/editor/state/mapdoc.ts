@@ -6,8 +6,40 @@
  *
  * 纯函数，不碰 React、不碰网络：hook 只负责什么时候读写。
  */
-import type { ChartDto, Layer, MapDto, MapLayerDto, MapViewDto } from '../../contract/types'
+import type {
+  ChartDto, Layer, MapDto, MapLayerDto, MapViewDto, ShareLayoutDto,
+} from '../../contract/types'
 import { BASEMAPS } from '../../domain/basemap'
+
+/** 分享页控件的一项：开关 + 贴哪个角 */
+export interface ShareWidget {
+  on: boolean
+  corner: string
+}
+
+/** 分享页摆哪几件控件（观众那一屏）。只认这两件：缩放、图例 */
+export interface ShareView {
+  zoom: ShareWidget
+  legend: ShareWidget
+}
+
+/** 缺省摆法：缩放贴左上、图例贴左下，都开着——和以前的分享页长得一样 */
+export const DEFAULT_SHARE: ShareView = {
+  zoom: { on: true, corner: 'tl' },
+  legend: { on: true, corner: 'bl' },
+}
+
+/** 文档里那一小段 → 界面用的形状：缺项按缺省补，别让老文档把控件全丢了 */
+export function shareOf(raw?: ShareLayoutDto | null): ShareView {
+  const pick = (key: 'zoom' | 'legend'): ShareWidget => {
+    const spec = raw?.[key]
+    return {
+      on: spec?.on ?? DEFAULT_SHARE[key].on,
+      corner: spec?.corner || DEFAULT_SHARE[key].corner,
+    }
+  }
+  return { zoom: pick('zoom'), legend: pick('legend') }
+}
 
 /** 内置底图服务的 id 全组（目前两张）：老文档没记 basemaps 时按这一组开局，
  *  这样"没记过"和"用户把底图全撤了（[]）"能分开 */
@@ -27,7 +59,12 @@ export interface Draft {
   /** 挂在这张图上的底图（一组引用）。撤掉只是从这一组里去掉，服务本身还在 */
   basemaps: string[]
   charts: ChartDto[]
-  layout: { layers: 'float' | 'showcase'; catalog: 'sidebar' | 'dock' | 'showcase' }
+  /** 工作区自己的摆法 + 分享页的控件摆法（后者观众看得见） */
+  layout: {
+    layers: 'float' | 'showcase'
+    catalog: 'sidebar' | 'dock' | 'showcase'
+    share: ShareView
+  }
 }
 
 /** 工作台上的图层 → 文档里的层（只留引用，渲染参数归服务） */
@@ -51,6 +88,7 @@ export function fingerprint(draft: Draft): string {
     draft.basemaps,
     draft.charts.map((item) => [item.id, item.service, item.slot, item.spec]),
     [draft.layout.layers, draft.layout.catalog],
+    [draft.layout.share.zoom, draft.layout.share.legend],
   ])
 }
 
@@ -79,7 +117,12 @@ export function draftOf(doc: MapDto, layout: Draft['layout']): Draft {
     basemap: doc.basemap,
     basemaps: doc.basemaps ?? [...ALL_BASEMAPS],
     charts: (doc.charts ?? []).map((chart) => ({ ...chart })),
-    layout: doc.layout ?? layout,
+    // 老文档可能没有 layout、也没有 share：按传进来那份补齐，share 走缺省
+    layout: {
+      layers: doc.layout?.layers ?? layout.layers,
+      catalog: doc.layout?.catalog ?? layout.catalog,
+      share: shareOf(doc.layout?.share ?? layout.share),
+    },
   }
 }
 

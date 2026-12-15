@@ -1,10 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../contract/api'
 import { BASEMAPS } from '../domain/basemap'
 import { LAYER_COLORS } from '../domain/layers'
 import { TABLE_LIMIT } from '../domain/table'
 import { MapCanvas } from '../view/MapCanvas'
-import { CornerStack } from './CornerStack'
 import { ZoomPad } from '../view/ZoomPad'
 import { AddDataDialog } from './AddDataDialog'
 import { FolderPicker } from './FolderPicker'
@@ -26,7 +25,7 @@ import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
 import { useLayers } from './state/useLayers'
 import { useMapDoc } from './state/useMapDoc'
-import { ALL_BASEMAPS, HOME } from './state/mapdoc'
+import { ALL_BASEMAPS, DEFAULT_SHARE, HOME, shareOf, type ShareView } from './state/mapdoc'
 import { cornerAllowed, initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
 import type { Corner, LayerForm, SideX } from './state/prefs'
 import type {
@@ -34,9 +33,6 @@ import type {
   ServiceDto, TableDto,
   TablePageDto, TableStateDto, VectorInfoDto,
 } from '../contract/types'
-
-/** 共享页是"另一套渲染"，只在点进去时才需要：按需拉，不跟工作台抢首屏字节 */
-const SharePeek = lazy(() => import('./SharePeek').then((part) => ({ default: part.SharePeek })))
 
 /** 哪个 prefs 字段记着"这件控件落在哪个角"：挪的时候要看它是从哪挪过来的 */
 const SLOTS = [
@@ -113,9 +109,15 @@ export function App() {
   const [camera, setCamera] = useState<MapViewDto>(() => ({ ...HOME }))
   /** 让画布跳一次：打开一张图要落到它自己的相机上（同一台相机也可能要再跳） */
   const [jump, setJump] = useState<{ center: [number, number]; zoom: number; key: number } | null>(null)
-  /** 底下那个「主图 | 共享页」：不是两套页面，是同一张图的两个视角。
-   *  共享页就地铺满工作台，看的是**快照**（发出去人家看到的那一版） */
+  /** 底下那个「主图 | 分享页」：同一张图的两个身份。
+   *  主图 = 作者视角（数据、渲染、窗格）；分享页 = 观众视角（控件怎么摆），
+   *  画布、图层、目录全是同一份，所以改完数据切回去就是改完的样子 */
   const [mode, setMode] = useState<'map' | 'share'>('map')
+  /** 分享页上摆哪几件控件：存进文档的 layout.share，跟着这张图一起落盘 */
+  const [shareView, setShareView] = useState<ShareView>(() => ({ ...DEFAULT_SHARE }))
+  /** 这张图挂出去的链接：没有就是还没发布。分享页本身不需要 token，发布才需要 */
+  const [shareToken, setShareToken] = useState<string | null>(null)
+  const [shareBusy, setShareBusy] = useState<null | 'publish'>(null)
   /** 打开工程：从磁盘挑一个 `.mapjson`（和地图侧栏「打开工程…」同一条路） */
   const [pickingMap, setPickingMap] = useState(false)
   /** 文件后台页：盖住整个工作台。地图不卸载（它得留着），只是渐隐在后面 */
@@ -162,6 +164,7 @@ export function App() {
     setActiveId(null)
     setBaseId(doc.basemap ?? null)
     setBasemapIds(doc.basemaps ?? [...ALL_BASEMAPS])
+    setShareView(shareOf(doc.layout?.share))
     setCamera({ center: [doc.view.center[0], doc.view.center[1]], zoom: doc.view.zoom })
     setJump({
       center: [doc.view.center[0], doc.view.center[1]], zoom: doc.view.zoom, key: Date.now(),
@@ -174,6 +177,7 @@ export function App() {
     setActiveId(null)
     setBaseId(null)
     setBasemapIds([])
+    setShareView({ ...DEFAULT_SHARE })
     setCamera({ center: [...HOME.center] as [number, number], zoom: HOME.zoom })
     setJump({ center: [...HOME.center] as [number, number], zoom: HOME.zoom, key: Date.now() })
   }, [])
@@ -189,6 +193,7 @@ export function App() {
     layout: {
       layers: prefs.layersForm === 'showcase' ? 'showcase' : 'float',
       catalog: prefs.catalogForm === 'pane' ? 'sidebar' : prefs.catalogForm,
+      share: shareView,
     },
     onOpen: hydrate,
     onNew: resetTo,
@@ -543,7 +548,9 @@ export function App() {
     && prefs.boardLeft
   /** 目录钉成窗格时它是常驻的一列：角上的目录把手不画（那列本身就是入口），
      和"交给展示区"是同一个道理 */
-  const catalogInPane = prefs.catalogVisible && prefs.catalogForm === 'pane'
+  // 分享页上"窗格"就是它唯一的组织方式：图层/目录只要开着就按列排，
+  // 不再分浮层/展示区那几种形态（那些是作者自己摆工作台用的）
+  const catalogInPane = prefs.catalogVisible && (prefs.catalogForm === 'pane' || mode === 'share')
   const layersOnBoard = prefs.layersVisible && prefs.layersForm === 'showcase'
     && prefs.boardRight
 
@@ -624,14 +631,58 @@ export function App() {
     void doc.save(`${doc.name} 副本`)
   }, [doc, notify])
 
-  const goShare = useCallback(() => {
-    // 快照按磁盘那一版拍：草稿没有文件，先存
+  /** 分享页不需要先发布就能看：它和主图共用一块画布、一份数据，只是换了观众视角。
+   *  链接是另一件事——「发布」才拍快照、给外面一条地址 */
+  const goShare = useCallback(() => { setMode('share') }, [])
+
+  /** 这张图挂出去过没有：有 token 就把「打开链接 / 取消」亮出来 */
+  useEffect(() => {
+    let alive = true
+    if (!doc.id) { setShareToken(null); return }
+    void api.maps()
+      .then(({ maps }) => {
+        if (alive) setShareToken(maps.find((item) => item.id === doc.id)?.shares?.[0] ?? null)
+      })
+      .catch(() => { /* 读不到就当没发布：还能发一次 */ })
+    return () => { alive = false }
+  }, [doc.id, mode])
+
+  const publishShare = useCallback(() => {
     if (!doc.id) {
-      notify({ kind: 'error', text: '草稿还没有工程文件：先保存，再发共享页' })
+      notify({ kind: 'error', text: '草稿还没有工程文件：先保存一次，再发布共享页' })
       return
     }
-    setMode('share')
-  }, [doc.id, notify])
+    const first = !shareToken
+    setShareBusy('publish')
+    void api.mapShare(doc.id)
+      .then((share) => {
+        setShareToken(share.token)
+        notify({ kind: 'ok', text: first ? '已发布共享页' : '快照重拍好了，链接没变' })
+      })
+      .catch((error) => notify({
+        kind: 'error', text: error instanceof Error ? error.message : '发布失败',
+      }))
+      .finally(() => setShareBusy(null))
+  }, [doc.id, notify, shareToken])
+
+  const revokeShare = useCallback(() => {
+    if (!shareToken) return
+    void api.shareRevoke(shareToken)
+      .then(() => {
+        setShareToken(null)
+        notify({ kind: 'ok', text: '分享已取消，链接立刻失效' })
+      })
+      .catch((error) => notify({
+        kind: 'error', text: error instanceof Error ? error.message : '取消失败',
+      }))
+  }, [notify, shareToken])
+
+  const setShareWidget = useCallback((key: 'zoom' | 'legend', on: boolean) => {
+    setShareView((current) => ({ ...current, [key]: { ...current[key], on } }))
+  }, [])
+  const setShareCorner = useCallback((key: 'zoom' | 'legend', corner: string) => {
+    setShareView((current) => ({ ...current, [key]: { ...current[key], corner } }))
+  }, [])
 
   /** 功能区的「分析」点名开算子：先保证工具条在（整条显示 + 没被收起），再点它那一项 */
   const openTool = useCallback((op: 'cog' | 'mosaic' | 'expression') => {
@@ -674,6 +725,15 @@ export function App() {
               onAddData={() => setAddDataOpen(true)}
               onPublishUrl={onPublishUrl}
               wantAddService={wantAddService}
+              mode={mode}
+              shareView={shareView}
+              onShareWidget={setShareWidget}
+              onShareCorner={setShareCorner}
+              shareToken={shareToken}
+              shareBusy={shareBusy === 'publish'}
+              onPublishShare={publishShare}
+              onOpenShare={() => { if (shareToken) window.open(api.shareUrl(shareToken), '_blank', 'noopener') }}
+              onRevokeShare={revokeShare}
               onRefresh={() => { void refresh() }}
               catalogOpen={prefs.catalogForm === 'pane' ? prefs.catalogVisible : catalogOpen}
               onCatalog={() => {
@@ -691,125 +751,37 @@ export function App() {
                 : { dockVisible: true, dockClosed: false })}
               panes={[
                 {
-                  // 窗格 = 工作区里的一列。点一下：开成窗格；再点：这一列收掉。
-                  // 顺序是图层在前：它默认停左边，目录默认停右边，和栏的左右对得上
                   key: 'layers', label: '图层',
-                  on: prefs.layersVisible && prefs.layersForm === 'pane',
-                  toggle: () => updatePrefs(prefs.layersVisible && prefs.layersForm === 'pane'
-                    ? { layersVisible: false }
-                    : { layersVisible: true, layersForm: 'pane', layersClosed: false }),
-                },
-                {
-                  key: 'catalog', label: '目录',
-                  on: prefs.catalogVisible && prefs.catalogForm === 'pane',
-                  toggle: () => updatePrefs(prefs.catalogVisible && prefs.catalogForm === 'pane'
-                    ? { catalogVisible: false }
-                    : { catalogVisible: true, catalogForm: 'pane' }),
-                },
-              ]}
-              widgets={[
-                {
-                  // 控件 = 浮在地图上的那一份。和窗格互不干扰——
-                  // 目录窗格钉在右边，地图上照样能浮着图层控件
-                  key: 'layers', label: '图层',
-                  on: prefs.layersVisible && prefs.layersForm === 'float',
+                  // 分享页不分形态：开着就是一列；主图仍按窗格形态算
+                  on: mode === 'share'
+                    ? prefs.layersVisible
+                    : (prefs.layersVisible && prefs.layersForm === 'pane'),
                   toggle: () => {
-                    if (prefs.layersVisible && prefs.layersForm === 'float') {
-                      updatePrefs({ layersVisible: false })
+                    if (mode === 'share') {
+                      updatePrefs({ layersVisible: !prefs.layersVisible, layersClosed: false })
                       return
                     }
-                    updatePrefs({ layersVisible: true, layersForm: 'float', layersClosed: false })
+                    updatePrefs(prefs.layersVisible && prefs.layersForm === 'pane'
+                      ? { layersVisible: false }
+                      : { layersVisible: true, layersForm: 'pane', layersClosed: false })
                   },
-                  corner: prefs.layers,
-                  forms: [
-                    { key: 'float', label: '浮层', on: prefs.layersForm === 'float',
-                      hint: '浮层：角上一个按钮，点开贴在角上' },
-                    { key: 'pane', label: '停靠', on: prefs.layersForm === 'pane',
-                      hint: prefs.layersForm === 'pane'
-                        ? `现在停靠在${prefs.layersPane === 'left' ? '左' : '右'}边；再点一次换到另一边`
-                        : '停靠成一整列，地图跟着让位' },
-                    ...(prefs.boardRight ? [{
-                      key: 'showcase', label: '右展示区', on: prefs.layersForm === 'showcase',
-                      hint: '交给右侧展示区，和图一起排',
-                    }] : []),
-                  ],
                 },
                 {
                   key: 'catalog', label: '目录',
-                  on: prefs.catalogVisible && prefs.catalogForm !== 'pane'
-                    && prefs.catalogForm !== 'showcase',
+                  on: mode === 'share'
+                    ? prefs.catalogVisible
+                    : (prefs.catalogVisible && prefs.catalogForm === 'pane'),
                   toggle: () => {
-                    const asWidget = prefs.catalogVisible && prefs.catalogForm !== 'pane'
-                      && prefs.catalogForm !== 'showcase'
-                    if (asWidget) { updatePrefs({ catalogVisible: false }); return }
-                    // 原来就是侧栏/浮层的那种浮法就留着，只把"窗格/展示区"掰回浮层
-                    const keepForm = prefs.catalogForm === 'sidebar' || prefs.catalogForm === 'dock'
-                    updatePrefs({ catalogVisible: true, ...(keepForm ? {} : { catalogForm: 'dock' as const }) })
+                    if (mode === 'share') {
+                      updatePrefs({ catalogVisible: !prefs.catalogVisible })
+                      return
+                    }
+                    updatePrefs(prefs.catalogVisible && prefs.catalogForm === 'pane'
+                      ? { catalogVisible: false }
+                      : { catalogVisible: true, catalogForm: 'pane' })
                   },
-                  corner: prefs.catalogCorner,
-                  forms: [
-                    // 侧栏那种"贴边推出一列"也算浮：两者都盖在地图上，不占工作区的列；
-                    // 想指名要哪一种，去「界面偏好 → 目录形式」里挑。这里一个「浮层」就够
-                    { key: 'dock', label: '浮层',
-                      on: prefs.catalogForm === 'dock' || prefs.catalogForm === 'sidebar',
-                      hint: '浮在地图上：角上一个按钮，点开贴在角上（侧栏那种推法在界面偏好里挑）' },
-                    { key: 'pane', label: '停靠', on: prefs.catalogForm === 'pane',
-                      hint: prefs.catalogForm === 'pane'
-                        ? `现在停靠在${prefs.catalogPane === 'left' ? '左' : '右'}边；再点一次换到另一边`
-                        : '停靠成一整列，地图跟着让位' },
-                    ...(prefs.boardLeft ? [{
-                      key: 'showcase', label: '左展示区', on: prefs.catalogForm === 'showcase',
-                      hint: '交给左侧展示区，和图一起排',
-                    }] : []),
-                  ],
-                },
-                {
-                  key: 'legends', label: '图例', on: prefs.legendsVisible,
-                  toggle: () => updatePrefs({ legendsVisible: !prefs.legendsVisible }),
-                  corner: prefs.legends,
-                },
-                {
-                  key: 'dock', label: '工具条', on: prefs.dockVisible,
-                  toggle: () => updatePrefs({ dockVisible: !prefs.dockVisible }),
-                  corner: prefs.dockCorner,
-                  // 工具条只能贴它所在的那条边，另外两个角点了也没意义，画成灰的
-                  corners: (['tl', 'tr', 'bl', 'br'] as Corner[]).filter((corner) =>
-                    cornerAllowed(corner, prefs.dockAxis, prefs.dockX, prefs.dockY)),
-                },
-                {
-                  key: 'zoom', label: '缩放', on: prefs.zoomVisible,
-                  toggle: () => updatePrefs({ zoomVisible: !prefs.zoomVisible }),
-                  corner: prefs.zoom,
                 },
               ]}
-              onWidgetCorner={(key, corner) => {
-                if (key === 'layers') updatePrefs({ layers: corner })
-                else if (key === 'catalog') updatePrefs({ catalogCorner: corner })
-                else if (key === 'legends') updatePrefs({ legends: corner })
-                else if (key === 'zoom') updatePrefs({ zoom: corner })
-                else if (key === 'dock') updatePrefs({ dockCorner: corner })
-              }}
-              onWidgetForm={(key, form) => {
-                // 停靠 / "浮层"这类大形态：再点一次已经在用的那个，就换到另一边 / 换一种浮法
-                if (key === 'layers') {
-                  if (form === 'pane') {
-                    const side: SideX = prefs.layersForm === 'pane'
-                      ? (prefs.layersPane === 'left' ? 'right' : 'left')
-                      : prefs.layersPane
-                    setLayerForm('pane', side)
-                  } else if (form === 'float') setLayerForm('float')
-                  else if (form === 'showcase') setLayerForm('showcase')
-                } else if (key === 'catalog') {
-                  if (form === 'pane') {
-                    const side: SideX = prefs.catalogForm === 'pane'
-                      ? (prefs.catalogPane === 'left' ? 'right' : 'left')
-                      : prefs.catalogPane
-                    updatePrefs({ catalogVisible: true, catalogForm: 'pane', catalogPane: side })
-                  } else if (form === 'dock' || form === 'sidebar' || form === 'showcase') {
-                    updatePrefs({ catalogVisible: true, catalogForm: form })
-                  }
-                }
-              }}
               map={{
                 name: doc.name,
                 draft: doc.id === null,
@@ -821,7 +793,7 @@ export function App() {
       <div className="mgis-body">
         {/* 侧栏常驻渲染、靠宽度开合：这样收起也有过渡（卸载就没得过渡了），
             页签和树的展开状态也能留着 */}
-        {prefs.catalogVisible && prefs.catalogForm === 'sidebar' && (
+        {mode === 'map' && prefs.catalogVisible && prefs.catalogForm === 'sidebar' && (
           <Sidebar
             form="sidebar"
             side={prefs.catalogCorner.endsWith('l') ? 'left' : 'right'}
@@ -848,7 +820,7 @@ export function App() {
 
         {/* 图层窗格：照 ArcGIS Pro 的「内容」窗格，贴一边占一整列，地图跟着让位。
            和浮层/展示区是同一个 LayerPanel，只是换了个不带自己抬头的壳 */}
-        {prefs.layersVisible && prefs.layersForm === 'pane' && (
+        {prefs.layersVisible && (prefs.layersForm === 'pane' || mode === 'share') && (
           <LayerPane
             side={prefs.layersPane}
             layers={layers}
@@ -932,64 +904,7 @@ export function App() {
           </div>
         )}
 
-        {/* 四角一列一个队列：先入队的贴角，谁被关掉后面的自动补位 */}
-        <CornerStack items={[
-          ...(prefs.zoomVisible ? [{
-            id: 'zoom',
-            corner: prefs.zoom,
-            axis: prefs.queue.zoom,
-            node: <ZoomPad onZoom={(delta) => {
-              if (delta > 0) zoomApi.current?.in()
-              else zoomApi.current?.out()
-            }} />,
-          }] : []),
-          // 图层也是"按钮 + 面板"：按钮常驻在角上，亮了就是面板开着，再点一下收起。
-          // 交给展示区 / 停靠成窗格时不画这个按钮——那边已经有一块了，再留个方块就是两个入口
-          ...(prefs.layersVisible && !layersOnBoard && prefs.layersForm !== 'pane' ? [{
-            id: 'layers',
-            corner: prefs.layers,
-            axis: prefs.queue.layers,
-            node: (
-              <button className={`mgis-cube mgis-layer-btn${prefs.layersClosed ? '' : ' is-on'}`}
-                      title={prefs.layersClosed ? '展开图层' : '收起图层'}
-                      aria-pressed={!prefs.layersClosed}
-                      onClick={() => updatePrefs({ layersClosed: !prefs.layersClosed })}>
-                <StackIcon size={16} />
-              </button>
-            ),
-          }] : []),
-          // 图例也排队：一个图层一份，都在「图例区」挑的那个角里摞着
-          ...(prefs.legendsVisible ? layers
-            .filter((layer) => layer.visible && layer.service.legend?.visible)
-            .map((layer) => ({
-              id: `legend-${layer.id}`,
-              corner: prefs.legends,
-              axis: prefs.queue.legends,
-              node: <LegendBox layer={layer} />,
-            })) : []),
-          // 目录把手：也是角队列里的一件。它开出来的东西——侧栏还是浮层——由偏好定；
-          // 交给展示区 / 钉成窗格时这一件不进队列，入口就在那一列里
-          ...(prefs.catalogVisible && !catalogOnBoard && !catalogInPane ? [{
-            id: 'catalog',
-            corner: prefs.catalogCorner,
-            axis: prefs.queue.catalog,
-            node: <CatalogButton open={catalogOpen} onToggle={() => setCatalogOpen((v) => !v)} />,
-          }] : []),
-          // 工具条收起后的方块同样排队：以前它自己按角绝对定位，会跟这一列里的东西叠上
-          ...(prefs.dockVisible && prefs.dockClosed ? [{
-            id: 'dock',
-            corner: prefs.dockCorner,
-            axis: prefs.queue.dock,
-            node: (
-              <button ref={dockCube} className="mgis-cube" title="展开工具条"
-                      aria-label="展开工具条" onClick={() => updatePrefs({ dockClosed: false })}>
-                <ToolIcon size={16} />
-              </button>
-            ),
-          }] : []),
-        ]} />
-
-        {prefs.layersVisible && !layersOnBoard && prefs.layersForm === 'float' && !prefs.layersClosed && (
+        {mode === 'map' && prefs.layersVisible && !layersOnBoard && prefs.layersForm === 'float' && !prefs.layersClosed && (
           <LayerPanel
             corner={prefs.layers}
             layers={layers}
@@ -1011,7 +926,7 @@ export function App() {
           />
         )}
 
-        {prefs.dockVisible && (
+        {prefs.dockVisible && mode === 'map' && (
           <OperationDock
             axis={prefs.dockAxis}
             x={prefs.dockX}
@@ -1026,16 +941,28 @@ export function App() {
             notify={notify}
           />
         )}
+        {/* 分享页：不是"另一个页面"，就是同一张图的另一身衣服——中间那张画布还是它，
+            只是控件（缩放、图例）按分享布局摆，编辑工具条收起来 */}
+        {mode === 'share' && (
+          <>
+            {shareView.zoom.on && (
+              <div className={`mgis-sharew is-${shareView.zoom.corner}`}>
+                <ZoomPad onZoom={(delta) => {
+                  if (delta > 0) zoomApi.current?.in()
+                  else zoomApi.current?.out()
+                }} />
+              </div>
+            )}
+            {shareView.legend.on && (
+              <div className={`mgis-sharew is-stack is-${shareView.legend.corner}`}>
+                {layers.filter((layer) => layer.visible && layer.service.legend?.visible)
+                  .map((layer) => <LegendBox key={layer.id} layer={layer} />)}
+              </div>
+            )}
+          </>
+        )}
         </div>
 
-        {/* 共享页：铺满整个工作台区（连带两条侧栏一起盖住），
-            因为它是"别人点开链接看到的那一屏"，夹着侧栏看就不像了 */}
-        {mode === 'share' && doc.id && (
-          <Suspense fallback={<div className="mgis-sharepeek"><p className="mgis-sharepeek-hint">正在取共享页…</p></div>}>
-            <SharePeek mapId={doc.id} dirty={doc.dirty}
-                       onClose={() => setMode('map')} notify={notify} />
-          </Suspense>
-        )}
       </div>
 
       <footer className="mgis-statusbar">
@@ -1066,7 +993,7 @@ export function App() {
         </div>
       </footer>
 
-      {prefs.catalogVisible && prefs.catalogForm === 'dock' && catalogOpen && (
+      {mode === 'map' && prefs.catalogVisible && prefs.catalogForm === 'dock' && catalogOpen && (
         <Sidebar
           form="dock"
           corner={prefs.catalogCorner}

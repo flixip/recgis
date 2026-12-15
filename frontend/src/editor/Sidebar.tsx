@@ -13,12 +13,13 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, FolderOpenIcon,
-  FormulaIcon, GearIcon, GlobeIcon, MapIcon, MinusIcon, MosaicIcon, MoonIcon, PanelIcon,
+  FormulaIcon, GearIcon, GlobeIcon, LocateIcon, MapIcon, MinusIcon, MosaicIcon, MoonIcon, PanelIcon,
   PlusIcon, RefreshIcon, SaveIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
   ToolIcon, XIcon,
 } from '../view/icons'
 import type { Theme } from './state/theme'
 import { BASEMAPS } from '../domain/basemap'
+import type { ShareView } from './state/mapdoc'
 import { PaneResizer } from './PaneResizer'
 import { CORNERS, type Corner } from './state/prefs'
 import {
@@ -39,12 +40,6 @@ export interface WidgetSpec {
   forms?: { key: string; label: string; on: boolean; hint?: string }[]
 }
 
-const DEFAULT_FORMS: { key: string; label: string; on: boolean; hint?: string }[] = [
-  { key: 'float', label: '浮层', on: false },
-  { key: 'dock', label: '停靠', on: false },
-  { key: 'showcase', label: '展示区', on: false },
-]
-
 const REASON_TEXT: Record<string, string> = {
   hidden: '隐藏文件',
   junk: '垃圾文件',
@@ -61,7 +56,7 @@ export type CatalogTab = Tab
  *  「文件」不在里面：它不是页签，是一整页后台页（新建/打开/保存/共享那里都有）。
  *  控件开关（目录/图层/图例/缩放）还在，只是从"横栏上一排"挪到「视图」页签里——
  *  打开窗格是"视图"的事，不是"开始"的事。 */
-type RibbonTab = 'home' | 'data' | 'analysis' | 'view'
+type RibbonTab = 'home' | 'data' | 'analysis' | 'view' | 'share'
 
 const RIBBON_TABS: { id: RibbonTab; label: string; hint: string }[] = [
   { id: 'home', label: '开始', hint: '地图文件、共享、外观' },
@@ -82,6 +77,12 @@ const PANE_ICONS: Record<string, ReactNode> = {
 /** 控件位置第一排的次序：左上 / 左下 / 右上 / 右下——先竖后横，
  *  和屏幕上"四角"的直觉一致，不按字母或 tl/tr/bl/br 排 */
 const CORNER_ORDER: Corner[] = ['tl', 'bl', 'tr', 'br']
+
+/** 分享页能摆的控件。工作区的「控件」概念已经搬走了，只剩这两件真浮件 */
+const SHARE_WIDGETS: { key: 'zoom' | 'legend'; label: string }[] = [
+  { key: 'zoom', label: '缩放' },
+  { key: 'legend', label: '图例' },
+]
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'files', label: '数据来源', icon: <FolderIcon size={13} /> },
@@ -186,6 +187,20 @@ export function NavBar(props: {
   onPublishUrl: (url: string) => void
   /** 外面（目录里的 +）要把「添加服务」那块叫出来时，换一个数传进来 */
   wantAddService?: number
+
+  /** 现在看的是哪一面：主图（作者视角）/ 分享页（观众视角）。
+   *  分享页上不出 开始/数据/分析/视图 四个页签，只留「文件」加一个临时页签「分享」 */
+  mode: 'map' | 'share'
+  /** 分享页摆哪几件控件、贴哪个角 */
+  shareView: ShareView
+  onShareWidget: (key: 'zoom' | 'legend', on: boolean) => void
+  onShareCorner: (key: 'zoom' | 'legend', corner: Corner) => void
+  /** 共享链接：没发过是 null；发布中 disabled */
+  shareToken: string | null
+  shareBusy: boolean
+  onPublishShare: () => void
+  onOpenShare: () => void
+  onRevokeShare: () => void
   onRefresh: () => void
   catalogOpen: boolean
   onCatalog: () => void
@@ -207,20 +222,16 @@ export function NavBar(props: {
  *  控件 = 浮在地图上的小件（目录 / 图层 / 图例 / 工具条 / 缩放），不占列、盖在画布上。
  *  顺序是"图层在前、目录在后"：图层默认停左边、目录默认停右边，和栏的左右对得上。 */
   panes: { key: string; label: string; on: boolean; toggle: () => void }[]
-  widgets: WidgetSpec[]
-  /** 控件位置：改的是"当前选中那一个"的落点 */
-  onWidgetCorner: (key: string, corner: Corner) => void
-  onWidgetForm: (key: string, form: string) => void
+  /** 控件已经整体搬到分享页签：工作区不再有"控件"这一路 */
+  widgets?: WidgetSpec[]
+  onWidgetCorner?: (key: string, corner: Corner) => void
+  onWidgetForm?: (key: string, form: string) => void
 }) {
   const { map } = props
   const [tab, setTab] = useState<RibbonTab>('home')
-  /** 控件区里"正在被摆弄"的那一个。默认选图层——它是最常挪的 */
-  const [sel, setSel] = useState<string>(() => props.widgets[0]?.key ?? '')
-  const picked = props.widgets.find((item) => item.key === sel) ?? props.widgets[0]
-  /** 控件位置的第二排：控件自己有摆法就用它的，没有（图例、工具条这类只能贴角）也把这排
-   *  画出来、只是全灰——一排按钮凭空消失，功能区高度会跳 */
-  const formRows = picked?.forms && picked.forms.length > 0 ? picked.forms : DEFAULT_FORMS
-  const formOk = !!(picked?.forms && picked.forms.length > 0)
+  /** 分享页签里正在摆的那件控件 */
+  const [sharePick, setSharePick] = useState<'zoom' | 'legend'>('zoom')
+  const activeTab: RibbonTab = props.mode === 'share' ? 'share' : tab
 
   /** 功能区底下那块小表单：现在只有两处会掉——「添加数据」是接文件夹，「添加服务」是
    *  粘 XYZ 模板。同时只开一个，点外面 / Esc 都收 */
@@ -318,7 +329,15 @@ export function NavBar(props: {
         <div className="mgis-ribbon-tabs">
           <button className="mgis-rtab mgis-rtab--file" title="文件后台页：新建 / 打开 / 保存 / 共享"
                   onClick={props.onBackstage}>文件</button>
-          {RIBBON_TABS.map((item) => (
+          {props.mode === 'share' ? (
+            /* Word 那种"选中对象才冒出来的临时页签"：位置在最后、用强调色，
+               一眼看得出这是"另一套东西"，不是第五个常驻页签 */
+            <button className="mgis-rtab mgis-rtab--temp is-on"
+                    aria-current="page"
+                    title="分享页：观众看到的那一屏，控件在这摆">
+              分享
+            </button>
+          ) : RIBBON_TABS.map((item) => (
             <button key={item.id}
                     className={`mgis-rtab${tab === item.id ? ' is-on' : ''}`}
                     aria-current={tab === item.id ? 'page' : undefined}
@@ -327,12 +346,14 @@ export function NavBar(props: {
           ))}
           <span className="mgis-spacer" />
           <span className="mgis-ribbon-note">
-            {map.draft ? '草稿：存一次才有文件' : map.dirty ? '有改动没写回磁盘' : '与磁盘一致'}
+            {props.mode === 'share'
+              ? '分享页 · 观众看到的就是这一屏'
+              : map.draft ? '草稿：存一次才有文件' : map.dirty ? '有改动没写回磁盘' : '与磁盘一致'}
           </span>
         </div>
 
         <div className="mgis-ribbon-tools">
-          {tab === 'home' && (
+          {activeTab === 'home' && (
             <>
               <RGroup name="地图">
                 <RButton icon={<PlusIcon size={17} />} label="新建" title="新建一张地图（草稿）"
@@ -361,7 +382,7 @@ export function NavBar(props: {
             </>
           )}
 
-          {tab === 'data' && (
+          {activeTab === 'data' && (
             <>
               {/* 「添加数据」：两个入口并着——添加数据是"从服务加到地图"（开浮层挑一条），
                   添加服务是"粘一个模板造外部服务"（表单从按钮底下掉出来）。目录里两个 + 也走这两条 */}
@@ -458,7 +479,7 @@ export function NavBar(props: {
             </>
           )}
 
-          {tab === 'analysis' && (
+          {activeTab === 'analysis' && (
             <>
               <RGroup name="算子">
                 <RButton icon={<StackIcon size={17} />} label="转 COG"
@@ -481,7 +502,7 @@ export function NavBar(props: {
             </>
           )}
 
-          {tab === 'view' && (
+          {activeTab === 'view' && (
             <>
               <RGroup name="窗格">
                 {props.panes.map((item) => (
@@ -491,58 +512,6 @@ export function NavBar(props: {
                            title={item.on ? `收起${item.label}窗格` : `把${item.label}开成窗格（占一列）`}
                            onClick={item.toggle} />
                 ))}
-              </RGroup>
-              <span className="mgis-rsep" />
-              <RGroup name="控件">
-                {props.widgets.map((item) => (
-                  <RButton key={item.key} on={item.on} sel={picked?.key === item.key}
-                           icon={PANE_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
-                           label={item.label}
-                           title={item.on
-                             ? `${item.label}开着，再点一下收起来；选中后可在「控件位置」里挪`
-                             : `把${item.label}浮到地图上（选中后可在「控件位置」里挪）`}
-                           onClick={() => { setSel(item.key); item.toggle() }} />
-                ))}
-              </RGroup>
-              <span className="mgis-rsep" />
-              <RGroup name="控件位置">
-                {/* 这个组永远在调"控件区里选中那一个"：先选，再摆。
-                    两排：上面是贴哪个角，下面是浮层 / 停靠 / 展示区这类大形态。
-                    一个控件能摆哪儿由它自己说了算，摆不了的位置画成灰的，不出戏 */}
-                <div className="mgis-rpos" role="group"
-                     aria-label={`${picked?.label ?? '控件'}位置`}>
-                  {/* 没选控件时两排照样在，只是全灰：这块地方一会儿有、一会儿空，
-                      整个功能区的高度会跟着跳，看着像坏了 */}
-                  <div className="mgis-rpos-row">
-                    {CORNER_ORDER.map((corner) => {
-                      const label = CORNERS.find((item) => item.id === corner)?.label ?? corner
-                      const ok = !!picked && (!picked.corners || picked.corners.includes(corner))
-                      const on = !!picked && picked.corner === corner
-                      return (
-                        <button key={corner}
-                                className={`mgis-rpos-btn${on ? ' is-on' : ''}`}
-                                disabled={!ok}
-                                aria-pressed={on}
-                                title={!picked
-                                  ? '先在「控件」里点一个'
-                                  : ok ? `${picked.label}贴到${label}` : `${picked.label}贴不到${label}`}
-                                onClick={() => picked && props.onWidgetCorner(picked.key, corner)}>{label}</button>
-                      )
-                    })}
-                  </div>
-                  <div className="mgis-rpos-row">
-                    {formRows.map((form) => (
-                      <button key={form.key}
-                              className={`mgis-rpos-btn${picked && form.on ? ' is-on' : ''}`}
-                              disabled={!picked || !formOk}
-                              aria-pressed={!!picked && form.on}
-                              title={!picked ? '先在「控件」里点一个'
-                                : !formOk ? `「${picked.label}」只能贴角，换不了形态`
-                                  : form.hint ?? `${picked.label}：${form.label}`}
-                              onClick={() => picked && props.onWidgetForm(picked.key, form.key)}>{form.label}</button>
-                    ))}
-                  </div>
-                </div>
               </RGroup>
               <span className="mgis-rsep" />
               <RGroup name="展示区">
@@ -561,6 +530,76 @@ export function NavBar(props: {
               </RGroup>
             </>
           )}
+
+          {activeTab === 'share' && (
+            <>
+              <RGroup name="控件">
+                {SHARE_WIDGETS.map((item) => {
+                  const cur = props.shareView[item.key]
+                  return (
+                    <RButton key={item.key} on={cur.on} sel={sharePick === item.key}
+                             icon={item.key === 'zoom' ? <LocateIcon size={17} /> : <PanelIcon size={17} />}
+                             label={item.label}
+                             title={cur.on
+                               ? `${item.label}开着，再点一下收起来；选中后可在「控件位置」里挪`
+                               : `把${item.label}摆到分享页上`}
+                             onClick={() => { setSharePick(item.key); props.onShareWidget(item.key, !cur.on) }} />
+                  )
+                })}
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="控件位置">
+                {/* 只有一排：贴哪个角。分享页上的控件都是浮在角上的小件，
+                    没有"浮层/停靠/展示区"那一套，所以不再有第二排 */}
+                <div className="mgis-rpos" role="group"
+                     aria-label={`${SHARE_WIDGETS.find((w) => w.key === sharePick)?.label ?? '控件'}位置`}>
+                  <div className="mgis-rpos-row">
+                    {CORNER_ORDER.map((corner) => {
+                      const label = CORNERS.find((item) => item.id === corner)?.label ?? corner
+                      const on = props.shareView[sharePick].corner === corner
+                      return (
+                        <button key={corner}
+                                className={`mgis-rpos-btn${on ? ' is-on' : ''}`}
+                                aria-pressed={on}
+                                title={`贴到${label}`}
+                                onClick={() => props.onShareCorner(sharePick, corner)}>{label}</button>
+                      )
+                    })}
+                  </div>
+                </div>
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="窗格">
+                {props.panes.map((item) => (
+                  <RButton key={item.key} on={item.on}
+                           icon={PANE_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
+                           label={item.label}
+                           title={item.on ? `收起${item.label}窗格` : `把${item.label}开成窗格（占一列）`}
+                           onClick={item.toggle} />
+                ))}
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="共享">
+                {/* 发布才产生链接：没发过显示"发布"，发过显示"重拍快照"（链接不变、内容换新） */}
+                <RButton icon={<ShareIcon size={17} />}
+                         on={!!props.shareToken}
+                         label={props.shareBusy ? '发布中…' : props.shareToken ? '重拍快照' : '发布共享页'}
+                         title={props.shareToken
+                           ? '把当前这一屏重拍成快照，链接不变'
+                           : '生成一条只读链接，观众看到的就是这一屏'}
+                         onClick={props.onPublishShare} />
+                <RButton icon={<GlobeIcon size={17} />} label="打开链接"
+                         disabled={!props.shareToken}
+                         title={props.shareToken ? '新窗口打开只读页' : '还没发布，没有链接'}
+                         onClick={props.onOpenShare} />
+                <RButton icon={<XIcon size={17} />} label="取消分享"
+                         disabled={!props.shareToken}
+                         title={props.shareToken ? '撤销这条链接，别人就打不开了' : '还没发布'}
+                         onClick={props.onRevokeShare} />
+              </RGroup>
+            </>
+          )}
+
         </div>
       </div>
     </header>

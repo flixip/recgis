@@ -24,7 +24,7 @@ import {
   RasterIcon, StackIcon, TableIcon, VectorIcon, XIcon,
 } from './icons'
 import type {
-  ChartSlotDto, FeatureCollection, MapViewDto, ShareChartDto, ShareLayerDto, ShareViewDto,
+  ChartSlotDto, FeatureCollection, MapLayoutDto, MapViewDto, ShareChartDto, ShareLayerDto, ShareViewDto,
 } from '../contract/types'
 
 /** 一行 = 投影里的一层 + 观看者本地改的两个开关 */
@@ -185,8 +185,17 @@ export function Viewer({
   /* 排版照发布者那一版来：图层管理器浮着（float）还是排进右列（showcase）。
      缺省按 float——老文档没有这一段，工作台的默认也是浮着。
      这里不自己发明一套，控件主题以后统一安排，先不搞特例。 */
-  const layout = view.map.layout ?? { layers: 'float', catalog: 'sidebar' }
+  const layout: MapLayoutDto = view.map.layout ?? { layers: 'float', catalog: 'sidebar' }
   const layersInColumn = layout.layers === 'showcase'
+  /* 分享页签摆的控件：在不在、贴哪个角。老快照没有这一段，按默认（都开、左上/左下） */
+  const share = layout.share ?? {}
+  const zoomOn = share.zoom?.on ?? true
+  const legendOn = share.legend?.on ?? true
+  const cornerClass: Record<string, string> = {
+    tl: 'is-left-top', tr: 'is-right-top', bl: 'is-left-bottom', br: 'is-right-bottom',
+  }
+  const zoomAt = cornerClass[share.zoom?.corner ?? 'tl'] ?? 'is-left-top'
+  const legendAt = cornerClass[share.legend?.corner ?? 'bl'] ?? 'is-left-bottom'
   /** 有没有图要"排成列"：没有列的时候角落件贴真角落、暗带不画。
       注意 `dock` 不算——dock 是浮出来的一个，不占列，也不推角落件。 */
   const columns = charts === 'columns' && view.charts.length > 0
@@ -434,29 +443,33 @@ export function Viewer({
           </>
         ))}
 
-        {/* 被左列推出来的角落件：缩放贴左上（工作台 zoom 的默认角），图例垫左下 */}
-        <div className="mgis-share-tray is-left-top">
-          <ZoomPad onZoom={(delta) => {
-            if (delta > 0) zoomApi.current?.in()
-            else zoomApi.current?.out()
-          }} />
-        </div>
-        <div className="mgis-share-tray is-left-bottom">
-          <div className="mgis-share-legends">
-            {rows.filter((row) => row.visible && row.dto.legend?.visible).map((row) => (
-              <div className="mgis-legend-box" key={`legend-${row.dto.service}`}>
-                <div className="mgis-legend-head">
-                  {row.dto.legend.title || row.dto.name}
-                  <em>{row.dto.kind === 'vector' ? '矢量'
-                    : row.dto.source === 'external' ? '外部服务' : '服务渲染'}</em>
-                </div>
-                {row.dto.legend_spec
-                  ? <Legend legend={row.dto.legend_spec} config={row.dto.legend} />
-                  : <div className="mgis-legend-meta">这一层没有色标</div>}
-              </div>
-            ))}
+        {/* 控件按分享页签摆的位置走：缩放、图例各归各角 */}
+        {zoomOn && (
+          <div className={`mgis-share-tray ${zoomAt}`}>
+            <ZoomPad onZoom={(delta) => {
+              if (delta > 0) zoomApi.current?.in()
+              else zoomApi.current?.out()
+            }} />
           </div>
-        </div>
+        )}
+        {legendOn && (
+          <div className={`mgis-share-tray ${legendAt}`}>
+            <div className="mgis-share-legends">
+              {rows.filter((row) => row.visible && row.dto.legend?.visible).map((row) => (
+                <div className="mgis-legend-box" key={`legend-${row.dto.service}`}>
+                  <div className="mgis-legend-head">
+                    {row.dto.legend.title || row.dto.name}
+                    <em>{row.dto.kind === 'vector' ? '矢量'
+                      : row.dto.source === 'external' ? '外部服务' : '服务渲染'}</em>
+                  </div>
+                  {row.dto.legend_spec
+                    ? <Legend legend={row.dto.legend_spec} config={row.dto.legend} />
+                    : <div className="mgis-legend-meta">这一层没有色标</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* 被右列推出来的图层管理器：贴右上。发布者把它排进列时（layersForm=showcase）
             这块就不在这儿，跟着右列顺排——现在还多这一段判断，是因为它本来就是两种形态。

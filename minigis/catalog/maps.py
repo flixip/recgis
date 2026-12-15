@@ -118,9 +118,39 @@ DEFAULT_CATALOG_FORM: Final = "sidebar"
 class Layout:
     layers: str = DEFAULT_LAYER_FORM
     catalog: str = DEFAULT_CATALOG_FORM
+    # 分享页上摆什么控件（观众那一屏）。**只认这几个键**，值照原样存：
+    # {"zoom": {"on": true, "corner": "tl"}, "legend": {"on": true, "corner": "bl"}}
+    # 这里不解释角位含义——那是前端的枚举，后端只负责别弄丢
+    share: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"layers": self.layers, "catalog": self.catalog}
+        return {"layers": self.layers, "catalog": self.catalog, "share": dict(self.share)}
+
+
+#: 分享页控件的缺省：缩放贴左上、图例贴左下，都开着
+DEFAULT_SHARE: Final = {
+    "zoom": {"on": True, "corner": "tl"},
+    "legend": {"on": True, "corner": "bl"},
+}
+SHARE_WIDGETS: Final = ("zoom", "legend")
+SHARE_CORNERS: Final = ("tl", "tr", "bl", "br")
+
+
+def _share(raw: Any) -> dict[str, Any]:
+    """分享页那一小段：只留认识的控件与角位，其余丢掉；一个都没有时回缺省。"""
+    if not isinstance(raw, dict):
+        return {name: dict(spec) for name, spec in DEFAULT_SHARE.items()}
+    out: dict[str, Any] = {}
+    for name in SHARE_WIDGETS:
+        spec = raw.get(name)
+        spec = spec if isinstance(spec, dict) else {}
+        on = spec.get("on")
+        corner = str(spec.get("corner") or "").strip().lower()
+        out[name] = {
+            "on": DEFAULT_SHARE[name]["on"] if on is None else bool(on),
+            "corner": corner if corner in SHARE_CORNERS else DEFAULT_SHARE[name]["corner"],
+        }
+    return out
 
 
 def parse_layout(raw: Any) -> Layout:
@@ -134,6 +164,7 @@ def parse_layout(raw: Any) -> Layout:
     return Layout(
         layers=layers if layers in LAYER_FORMS else DEFAULT_LAYER_FORM,
         catalog=catalog if catalog in CATALOG_FORMS else DEFAULT_CATALOG_FORM,
+        share=_share(raw.get("share")),
     )
 
 
