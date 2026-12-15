@@ -25,18 +25,13 @@ def test_catalog_sidebar_dock_and_drag(page, page_errors):
     assert page.locator(".mgis-cat--sidebar.is-open").count() == 1
     assert page.locator(".mgis-stage").bounding_box()["x"] >= 300, "侧栏占列，地图跟着右移"
 
-    # 点把手收起：那一列让出来，导航栏还在；占列只剩左边那条地图侧栏
+    # 点把手收起：那一列让出来，导航栏还在；地图侧栏已经去掉，地图直接贴到最左
     page.locator(".mgis-catalog-btn").click()
     page.wait_for_timeout(400)
     assert page.locator(".mgis-cat--sidebar.is-open").count() == 0
     assert page.locator(".mgis-nav").count() == 1
-    rail = page.locator(".mgis-rail").first.bounding_box()
     stage = page.locator(".mgis-stage").bounding_box()
-    if rail:
-        # 中间还隔着那道窗格缝（--mgis-gutter-w）
-        assert abs(stage["x"] - (rail["x"] + rail["width"])) <= 8, "目录收起后只剩地图侧栏占列"
-    else:
-        assert stage["x"] < 20
+    assert stage["x"] < 20, "目录收起后没有第二条侧栏占列"
 
     # 再点拉回来
     page.locator(".mgis-catalog-btn").click()

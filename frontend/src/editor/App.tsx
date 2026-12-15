@@ -20,7 +20,6 @@ import { MapIcon, ShareIcon, ToolIcon, StackIcon } from '../view/icons'
 import { PreferenceDialog } from './PreferenceDialog'
 import { InfoDialog } from './info/InfoDialog'
 import { ServiceDialog } from './info/ServiceDialog'
-import { MapRail } from './MapRail'
 import { applyTheme, initialTheme, type Theme } from './state/theme'
 import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
@@ -113,9 +112,6 @@ export function App() {
   const [camera, setCamera] = useState<MapViewDto>(() => ({ ...HOME }))
   /** 让画布跳一次：打开一张图要落到它自己的相机上（同一台相机也可能要再跳） */
   const [jump, setJump] = useState<{ center: [number, number]; zoom: number; key: number } | null>(null)
-  /** 地图侧栏开着没有。窄窗口默认收着：它 260 宽，再加上目录那 316，
-   中间那张图就只剩一条缝了（和右展示区那条"宽了才开"是同一个判断） */
-  const [railOpen, setRailOpen] = useState(() => window.innerWidth >= 1200)
   /** 底下那个「主图 | 共享页」：不是两套页面，是同一张图的两个视角。
    *  共享页就地铺满工作台，看的是**快照**（发出去人家看到的那一版） */
   const [mode, setMode] = useState<'map' | 'share'>('map')
@@ -654,6 +650,32 @@ export function App() {
               ]}
               widgets={[
                 {
+                  // 目录/图层也能开成"控件"：浮在地图上的那一份。
+                  // 和工作区里那一列互不干扰——目录窗格钉在右边，地图上照样能浮着图层控件
+                  key: 'catalog', label: '目录',
+                  on: prefs.catalogVisible && prefs.catalogForm !== 'pane'
+                    && prefs.catalogForm !== 'showcase',
+                  toggle: () => {
+                    const asWidget = prefs.catalogVisible && prefs.catalogForm !== 'pane'
+                      && prefs.catalogForm !== 'showcase'
+                    if (asWidget) { updatePrefs({ catalogVisible: false }); return }
+                    // 原来就是侧栏/浮层的那种浮法就留着，只把"窗格/展示区"掰回浮层
+                    const keepForm = prefs.catalogForm === 'sidebar' || prefs.catalogForm === 'dock'
+                    updatePrefs({ catalogVisible: true, ...(keepForm ? {} : { catalogForm: 'dock' as const }) })
+                  },
+                },
+                {
+                  key: 'layers', label: '图层',
+                  on: prefs.layersVisible && prefs.layersForm === 'float',
+                  toggle: () => {
+                    if (prefs.layersVisible && prefs.layersForm === 'float') {
+                      updatePrefs({ layersVisible: false })
+                      return
+                    }
+                    updatePrefs({ layersVisible: true, layersForm: 'float', layersClosed: false })
+                  },
+                },
+                {
                   key: 'legends', label: '图例', on: prefs.legendsVisible,
                   toggle: () => updatePrefs({ legendsVisible: !prefs.legendsVisible }),
                 },
@@ -674,8 +696,6 @@ export function App() {
                 draft: doc.id === null,
                 dirty: doc.dirty,
                 saving: doc.saving,
-                open: railOpen,
-                onToggle: () => setRailOpen((value) => !value),
                 onSave: () => { void doc.save() },
               }} />
 
@@ -729,9 +749,8 @@ export function App() {
           />
         )}
 
-        {/* 地图侧栏：装"当前这一张"。放在目录侧栏和画布之间，
-            开合靠宽度推，和目录那一条是同一个语言 */}
-        {railOpen && <MapRail doc={doc} roots={roots} onClose={() => setRailOpen(false)} />}
+        {/* 地图侧栏已去掉：这一列原本装"新建/保存/最近工程/打开工程"，
+            和标题栏的胶囊 + 功能区「开始」+ 文件后台页三处重复，白占 260px */}
 
         <div className="mgis-stage"
              style={{

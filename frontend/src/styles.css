@@ -110,7 +110,7 @@
   /* 侧栏：比卡片浅一点，和地图分家 */
   --mgis-side-bg: #f7f8fa;
   --mgis-side-head-bg: #eef1f5;
-  /* 窗格之间的那道缝：工作台底色，卡片（窗格/地图/最近工程）之间留出这条深灰，
+  /* 窗格之间的那道缝：工作台底色，卡片（窗格 / 地图）之间留出这条深灰，
      每个部分才是一张卡，而不是一整面被线切成格子的墙 */
   --mgis-gutter: #d3d7dd;
   --mgis-gutter-w: 6px;
@@ -434,7 +434,7 @@ body {
   background: none; border: 0; border-bottom: 1px solid var(--mgis-line-soft);
 }
 .mgis-bs-row:hover { background: var(--mgis-surface-hover); }
-/* 当前这张图：左边一道主色，和地图侧栏里"最近工程"的语言一致 */
+/* 当前这张图：左边一道主色，和开始页「最近工程」那条列表的语言一致 */
 .mgis-bs-row.is-current { box-shadow: inset 2px 0 0 var(--mgis-accent); }
 .mgis-bs-row-icon { display: flex; flex: none; color: var(--mgis-accent); }
 .mgis-bs-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -2343,16 +2343,16 @@ body {
 .mgis-nav-map { display: flex; align-items: center; gap: 6px; min-width: 0; }
 
 /* 中间那个"这是哪张图"的胶囊：坐在深色标题栏上，所以不用浅色面那套变量，
-   换成半透明白描边——浅底那套放上去会像贴了张纸 */
-.mgis-nav-maptoggle {
-  display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 320px;
-  height: 26px; padding: 0 10px; cursor: pointer;
-  border: 1px solid rgba(255, 255, 255, .16); border-radius: 999px;
-  background: rgba(255, 255, 255, .06); color: var(--mgis-header-text);
-  font-size: var(--mgis-fs); font-family: inherit;
+   换成半透明白描边——浅底那套放上去会像贴了张纸。
+   现在是纯标签（点不动）：左边那条「最近工程」栏去掉后，它不用再兼职开合 */
+.mgis-nav-map > .mgis-nav-mapname,
+.mgis-nav-map > .mgis-nav-badge { flex: none; }
+.mgis-nav-map {
+  max-width: 340px; height: 26px; padding: 0 12px;
+  border: 1px solid rgba(255, 255, 255, .14); border-radius: 999px;
+  background: rgba(255, 255, 255, .05); color: var(--mgis-header-text);
+  font-size: var(--mgis-fs);
 }
-.mgis-nav-maptoggle:hover { background: rgba(255, 255, 255, .14); }
-.mgis-nav-maptoggle.is-on { border-color: rgba(120, 165, 255, .55); }
 .mgis-nav-mapname {
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-weight: 600;
@@ -2366,99 +2366,4 @@ body {
 .mgis-nav-badge.is-dirty { color: #ffc47a; background: rgba(214, 138, 0, .22); }
 .mgis-nav-save { flex: none; }
 
-/* 侧栏本体：一条竖栏，宽度定死；中间的地图跟着让位（和目录侧栏一个语言） */
-.mgis-rail {
-  width: 260px; height: 100%; flex: none;
-  display: flex; flex-direction: column; min-height: 0;
-  background: var(--mgis-side-bg);
-}
-/* 抬头/脚注不复用 .mgis-side-head--那边是"目录列"的身份，这边是地图列，各有各的 */
-.mgis-rail-head {
-  flex: none; display: flex; align-items: center; gap: 8px;
-  height: 38px; padding: 0 6px 0 12px;
-  border-bottom: 1px solid var(--mgis-line);
-}
-.mgis-rail-title {
-  font-size: var(--mgis-fs); font-weight: 600; letter-spacing: .04em;
-  color: var(--mgis-text-mid);
-}
-.mgis-rail-foot {
-  flex: none; display: flex; flex-direction: column; gap: 4px;
-  padding: 6px 10px 8px; border-top: 1px solid var(--mgis-line);
-  background: var(--mgis-side-head-bg);
-}
-.mgis-rail-hint { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
-
-.mgis-rail-current {
-  flex: none; padding: 10px 12px 12px;
-  border-bottom: 1px solid var(--mgis-line);
-  display: flex; flex-direction: column; gap: 8px;
-}
-.mgis-rail-row { display: flex; align-items: center; gap: 6px; }
-.mgis-rail-name {
-  flex: 1; min-width: 0; height: 26px; padding: 0 7px;
-  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
-  background: var(--mgis-surface-2); color: var(--mgis-text-strong);
-  font-size: var(--mgis-fs); font-family: inherit; font-weight: 600;
-}
-.mgis-rail-name:focus { outline: none; border-color: var(--mgis-accent); }
-.mgis-rail-badge {
-  flex: none; padding: 2px 7px; border-radius: 999px; font-size: 10px;
-  color: var(--mgis-text-soft); background: var(--mgis-surface-3, rgba(127,127,127,.14));
-}
-.mgis-rail-badge.is-draft { color: var(--mgis-accent); background: var(--mgis-accent-soft, rgba(47,111,237,.14)); }
-.mgis-rail-badge.is-dirty { color: var(--mgis-warn, #b06a00); background: var(--mgis-warn-soft, rgba(214,138,0,.16)); }
-.mgis-rail-actions { display: flex; gap: 6px; }
-.mgis-rail-actions .mgis-btn { flex: 1; text-align: center; }
-.mgis-rail-meta { font-size: var(--mgis-fs-sm); color: var(--mgis-text-soft); }
-.mgis-rail-error {
-  font-size: var(--mgis-fs-sm); color: var(--mgis-danger);
-  background: var(--mgis-danger-soft); border-radius: var(--mgis-radius-sm); padding: 6px 8px;
-}
-
-.mgis-rail-list { flex: 1; min-height: 0; overflow: auto; padding: 8px 8px 12px; }
-.mgis-rail-label {
-  display: flex; align-items: center; gap: 6px;
-  padding: 4px 4px 6px; font-size: var(--mgis-fs-sm); color: var(--mgis-text-soft);
-}
-.mgis-rail-label em { font-style: normal; opacity: .8; }
-.mgis-rail-empty {
-  padding: 10px 6px; font-size: var(--mgis-fs-sm); color: var(--mgis-text-soft); line-height: 1.6;
-}
-.mgis-rail-item {
-  display: flex; align-items: center; gap: 2px; padding: 0 2px 0 0;
-  border-radius: var(--mgis-radius-sm);
-}
-.mgis-rail-item:hover { background: var(--mgis-row-hover, rgba(127,127,127,.08)); }
-.mgis-rail-item.is-current { background: var(--mgis-row-on, rgba(47,111,237,.12)); }
-.mgis-rail-open {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px;
-  padding: 7px 8px; border: 0; background: none; cursor: pointer; text-align: left;
-  color: var(--mgis-text-mid); font-size: var(--mgis-fs); font-family: inherit;
-}
-.mgis-rail-dot {
-  flex: none; width: 6px; height: 6px; border-radius: 50%;
-  background: var(--mgis-line-strong);
-}
-.mgis-rail-item.is-current .mgis-rail-dot { background: var(--mgis-accent); }
-.mgis-rail-item-name {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  color: var(--mgis-text-strong);
-}
-.mgis-rail-open em { flex: none; font-style: normal; font-size: 10px; color: var(--mgis-text-soft); }
-/* 一行里的第二排：这份工程落在哪个文件上。列表里只给文件名，全路径在 tooltip 里 */
-.mgis-rail-open { flex-wrap: wrap; row-gap: 1px; }
-.mgis-rail-item-path {
-  flex-basis: 100%; padding-left: 13px;
-  font-size: 10px; color: var(--mgis-text-faint);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.mgis-rail-item.is-current .mgis-rail-item-path { color: var(--mgis-text-soft); }
-/* 当前这张的落点：和列表里同一个口径，只是常驻在名字底下 */
-.mgis-rail-file {
-  display: flex; align-items: center; gap: 5px; min-width: 0;
-  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
-}
-.mgis-rail-file span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mgis-rail-confirm { display: flex; gap: 6px; padding-right: 4px; }
 .mgis-link.is-danger { color: var(--mgis-danger); }

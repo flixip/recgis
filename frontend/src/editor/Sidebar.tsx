@@ -127,12 +127,10 @@ export function NavBar(props: {
     draft: boolean
     dirty: boolean
     saving: boolean
-    open: boolean
-    onToggle: () => void
     onSave: () => void
   }
   /** 文件区那一批：新建 / 打开工程 / 另存为 / 共享页。
-   *  地图侧栏里也有入口，但"打开一张图"是最高频的动作，不该先展开侧栏才能点到 */
+   *  「开始」页签是唯一入口：左边那条「最近工程」栏去掉之后，这里就是新建/打开的家 */
   onNew: () => void
   onOpenMap: () => void
   onSaveAs: () => void
@@ -180,18 +178,16 @@ export function NavBar(props: {
           <span className="mgis-sub">目录 · 渲染 · 瓦片</span>
         </div>
 
-        <div className="mgis-nav-map">
-          <button className={`mgis-nav-maptoggle${map.open ? ' is-on' : ''}`}
-                  title={map.open ? '收起地图侧栏' : '展开地图侧栏'}
-                  aria-pressed={map.open} onClick={map.onToggle}>
-            <MapIcon size={14} />
-            <span className="mgis-nav-mapname">{map.name || '未命名地图'}</span>
-            {map.draft
-              ? <em className="mgis-nav-badge is-draft">草稿</em>
-              : map.dirty
-                ? <em className="mgis-nav-badge is-dirty">未保存</em>
-                : <em className="mgis-nav-badge">已保存</em>}
-          </button>
+        {/* 当前这张图的名字 + 存没存。纯标签，不是按钮：左边那条「最近工程」栏已经去掉了，
+            新建/打开/另存为都在功能区「开始」页和「文件」后台页里 */}
+        <div className="mgis-nav-map" title={map.name || '未命名地图'}>
+          <MapIcon size={14} />
+          <span className="mgis-nav-mapname">{map.name || '未命名地图'}</span>
+          {map.draft
+            ? <em className="mgis-nav-badge is-draft">草稿</em>
+            : map.dirty
+              ? <em className="mgis-nav-badge is-dirty">未保存</em>
+              : <em className="mgis-nav-badge">已保存</em>}
         </div>
 
         <div className="mgis-title-actions">
