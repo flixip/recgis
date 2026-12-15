@@ -56,6 +56,8 @@ export interface Prefs {
   layersForm: LayerForm
   /** 停靠窗格贴哪边（只对 layersForm = pane 有意义） */
   layersPane: SideX
+  /** 图层窗格的列宽（拖窗格内边改，只对 layersForm = pane 有意义） */
+  layersW: number
   /** 图例区：所有图例共用这一个角落，同一角里多份图例竖着摞（加载两个图层就有两个） */
   legends: Corner
   legendsVisible: boolean
@@ -65,6 +67,8 @@ export interface Prefs {
   catalogForm: CatalogForm
   /** 目录窗格停靠哪边（只对 catalogForm = pane 有意义） */
   catalogPane: SideX
+  /** 目录窗格的列宽（拖窗格内边改） */
+  catalogW: number
   /** 目录控件整体显不显示：关掉连那个小按钮都不画 */
   catalogVisible: boolean
   /** 小按钮落哪个角：左角 → 从左边推进来；右角 → 从右边 */
@@ -87,6 +91,7 @@ export const DEFAULT_PREFS: Prefs = {
   layersClosed: false,
   layersForm: 'float',
   layersPane: 'left',
+  layersW: 264,
   legends: 'bl',
   legendsVisible: true,
   zoom: 'tl',
@@ -94,6 +99,7 @@ export const DEFAULT_PREFS: Prefs = {
   catalogForm: 'pane',
   // 目录默认钉在右边：左边留给图层窗格，中间给画布——照 ArcGIS/PS 那种"工具在两侧"的摆法
   catalogPane: 'right',
+  catalogW: 316,
   catalogVisible: true,
   catalogCorner: 'bl',
   // 默认都竖着摞：老样子，横向排列只在用户把控件从左右相邻角挪过来时才出现
@@ -137,6 +143,12 @@ export function resolveCorner(
 const KEY = 'minigis-prefs-v2'
 const AXES: DockAxis[] = ['h', 'v']
 
+/** 列宽只收一个数：越界（或老偏好里没有）就回默认，别让一列撑满整屏 */
+function clampW(value: unknown, min: number, max: number, fallback: number): number {
+  const number = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback
+  return Math.min(max, Math.max(min, number))
+}
+
 function clean(raw: Partial<Prefs>): Prefs {
   const corner = (value: unknown, fallback: Corner): Corner =>
     CORNERS.some((item) => item.id === value) ? (value as Corner) : fallback
@@ -157,6 +169,7 @@ function clean(raw: Partial<Prefs>): Prefs {
     layersForm: raw.layersForm === 'showcase' ? 'showcase'
       : raw.layersForm === 'pane' ? 'pane' : 'float',
     layersPane: raw.layersPane === 'right' ? 'right' : 'left',
+    layersW: clampW(raw.layersW, 180, 560, DEFAULT_PREFS.layersW),
     legends: corner(raw.legends, DEFAULT_PREFS.legends),
     legendsVisible: raw.legendsVisible !== false,
     zoom: corner(raw.zoom, DEFAULT_PREFS.zoom),
@@ -166,6 +179,7 @@ function clean(raw: Partial<Prefs>): Prefs {
         : raw.catalogForm === 'sidebar' ? 'sidebar'
           : raw.catalogForm === 'pane' ? 'pane' : DEFAULT_PREFS.catalogForm,
     catalogPane: raw.catalogPane === 'left' ? 'left' : 'right',
+    catalogW: clampW(raw.catalogW, 200, 620, DEFAULT_PREFS.catalogW),
     catalogVisible: raw.catalogVisible !== false,
     catalogCorner: corner(raw.catalogCorner, DEFAULT_PREFS.catalogCorner),
     queue: {

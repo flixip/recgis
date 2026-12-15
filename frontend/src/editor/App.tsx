@@ -225,6 +225,8 @@ export function App() {
   /** 「分析」页签点名要开哪个算子：给工具条一个"打开并选中它"的指令 */
   const [wantOp, setWantOp] = useState<{ op: string; key: number } | null>(null)
   const [theme, setTheme] = useState<Theme>(initialTheme)
+  /** 窗格拖着时的临时宽度：拖动中只改渲染，松手才写偏好（每移一像素就落盘会卡） */
+  const [dragW, setDragW] = useState<{ key: 'layers' | 'catalog'; width: number } | null>(null)
   /** 自己画的缩放按钮要摸到地图实例（Leaflet 的 zoomControl 关掉了） */
   const zoomApi = useRef<{ in: () => void; out: () => void } | null>(null)
   /** 工具条收起后的方块画在角队列里，展开时借它的矩形做起飞点 */
@@ -251,6 +253,16 @@ export function App() {
 
   useEffect(() => { applyTheme(theme) }, [theme])
   const flipTheme = () => setTheme((value) => (value === 'dark' ? 'light' : 'dark'))
+
+  /** 窗格宽度 + 那一条拖动缝：两个窗格共用这一套，只是 key 不同 */
+  const paneSize = (key: 'layers' | 'catalog') => ({
+    width: dragW?.key === key ? dragW.width : (key === 'layers' ? prefs.layersW : prefs.catalogW),
+    onResize: (width: number) => setDragW({ key, width }),
+    onResizeDone: (width: number) => {
+      updatePrefs(key === 'layers' ? { layersW: width } : { catalogW: width })
+      setDragW(null)
+    },
+  })
 
   const run = async (tag: string, action: () => Promise<void>) => {
     setBusy(tag)
@@ -812,6 +824,7 @@ export function App() {
             onClose={() => updatePrefs({ catalogVisible: false })}
             tab={catalogTab}
             onTab={setCatalogTab}
+            {...paneSize('catalog')}
             {...catalog}
           />
         )}
@@ -837,6 +850,7 @@ export function App() {
             onOpen={setServiceOpen}
             onRemove={removeLayer}
             onClear={clearLayers}
+            {...paneSize('layers')}
             onClose={() => updatePrefs({ layersVisible: false })}
           />
         )}

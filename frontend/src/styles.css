@@ -2369,7 +2369,24 @@ body {
   flex: none; width: 264px; height: 100%;
   display: flex; flex-direction: column; min-height: 0;
   background: var(--mgis-side-bg);
+  /* 拖动缝绝对定位在这一列的内边上 */
+  position: relative;
 }
+/* 窗格内边那条可拖的缝：平时是透明的，指上去才亮一道细线——
+   不占内容宽度（绝对定位压在内边 6px 上），也不改那道深灰缝的观感。
+   左边那列的内边在右，右边那列的内边在左，方向由 PaneResizer 的 side 给 */
+.mgis-pane-resize {
+  position: absolute; top: 0; bottom: 0; width: 7px; z-index: 6;
+  cursor: col-resize; touch-action: none; outline: none;
+}
+.mgis-pane--left > .mgis-pane-resize { right: -3px; }
+.mgis-pane--right > .mgis-pane-resize { left: -3px; }
+.mgis-pane-resize::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px;
+  transform: translateX(-50%); background: transparent; transition: background .12s;
+}
+.mgis-pane-resize:hover::after,
+.mgis-pane-resize:focus-visible::after { background: var(--mgis-accent); }
 /* 目录那一列比图层宽：它是树 + 页签 + 脚注，窄了名字就全断行 */
 .mgis-pane--cat { width: 316px; }
 .mgis-pane--cat .mgis-side { width: 100%; height: 100%; }
@@ -2387,6 +2404,9 @@ body {
 /* 窗格里的图层列表：把浮层那套外壳全脱掉，只留列表，身子占满整列 */
 .mgis-layer-panel--pane {
   position: static; width: auto; max-height: none; flex: 1; min-height: 0;
+  /* 基础样式里带 z-index:1028（浮层要压在地图上）。窗格形态虽已 static，但它是 flex 子项，
+     z-index 照样生效，会把内边那条拖动缝（z 6）压在底下，所以这里得清零 */
+  z-index: 0;
   background: none; border: 0; border-radius: 0; box-shadow: none;
   animation: none; transition: none;
   display: flex; flex-direction: column;

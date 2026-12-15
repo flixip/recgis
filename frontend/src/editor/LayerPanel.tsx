@@ -17,6 +17,7 @@ import {
   RasterIcon, StackIcon, VectorIcon, XIcon,
 } from '../view/icons'
 import type { Layer, ServiceDto } from '../contract/types'
+import { PaneResizer } from './PaneResizer'
 import type { Corner } from './state/prefs'
 
 interface Props {
@@ -260,12 +261,20 @@ export function LayerPanel(props: Props) {
  * 内容还是同一个 LayerPanel，只是换了个不带自己抬头的版本（variant=pane）。 */
 export function LayerPane(props: Props & {
   side: 'left' | 'right'
+  /** 这一列有多宽（偏好里存着，拖动时是临时值） */
+  width?: number
+  onResize?: (width: number) => void
+  onResizeDone?: (width: number) => void
   /** 收起：等于把图层管理器整体关掉，回头从「视图」页签或界面偏好再叫出来 */
   onClose: () => void
 }) {
   const { layers } = props
   return (
-    <aside className={`mgis-pane mgis-pane--${props.side}`} aria-label="图层窗格">
+    <aside className={`mgis-pane mgis-pane--${props.side}`} aria-label="图层窗格"
+           style={props.width ? { width: `${props.width}px` } : undefined}>
+      <PaneResizer side={props.side} width={props.width ?? 264} min={180} max={560}
+                   onDrag={(width) => props.onResize?.(width)}
+                   onDone={(width) => props.onResizeDone?.(width)} />
       <header className="mgis-pane-head">
         <StackIcon size={13} />
         <span className="mgis-pane-title">图层</span>

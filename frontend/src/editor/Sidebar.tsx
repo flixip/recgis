@@ -18,6 +18,7 @@ import {
   ToolIcon, XIcon,
 } from '../view/icons'
 import type { Theme } from './state/theme'
+import { PaneResizer } from './PaneResizer'
 import { CORNERS, type Corner } from './state/prefs'
 import {
   catalogCounts, FilesPanel, ServicesPanel, type CatalogProps,
@@ -491,6 +492,10 @@ export function Sidebar(props: CatalogProps & {
   side?: 'left' | 'right'
   corner?: string
   open?: boolean
+  /** 窗格形态的列宽（偏好里存着，拖动时是临时值） */
+  width?: number
+  onResize?: (width: number) => void
+  onResizeDone?: (width: number) => void
   onClose?: () => void
   /** 看到哪一栏由外面说了算：功能区的「数据 → 目录」要能直接指到服务那一栏，
    *  几个外壳（侧栏 / 浮层 / 窗格）也得是同一个页签，不然切形态就各记各的 */
@@ -598,9 +603,14 @@ export function Sidebar(props: CatalogProps & {
   )
 
   if (pane) {
+    const side = props.side ?? 'right'
     return (
-      <aside className={`mgis-pane mgis-pane--${props.side ?? 'right'} mgis-pane--cat`}
-             aria-label="目录窗格">
+      <aside className={`mgis-pane mgis-pane--${side} mgis-pane--cat`}
+             aria-label="目录窗格"
+             style={props.width ? { width: `${props.width}px` } : undefined}>
+        <PaneResizer side={side} width={props.width ?? 316} min={200} max={620}
+                     onDrag={(width) => props.onResize?.(width)}
+                     onDone={(width) => props.onResizeDone?.(width)} />
         {inner}
       </aside>
     )
