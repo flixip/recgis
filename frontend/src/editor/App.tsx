@@ -681,13 +681,6 @@ export function App() {
                 if (prefs.catalogForm === 'pane') updatePrefs({ catalogVisible: !prefs.catalogVisible })
                 else setCatalogOpen((value) => !value)
               }}
-              selected={selected
-                ? {
-                  name: selected.name,
-                  onInspect: () => setInfoOpen(true),
-                  onPublish: () => onPublish(selected),
-                }
-                : null}
               onBasemap={() => updatePrefs({ layersVisible: true, layersForm: 'pane' })}
               basemapIds={basemapIds}
               onBasemapPick={chooseBase}

@@ -12,9 +12,9 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  AttributesIcon, BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, FolderOpenIcon,
+  BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, FolderOpenIcon,
   FormulaIcon, GearIcon, GlobeIcon, MapIcon, MinusIcon, MosaicIcon, MoonIcon, PanelIcon,
-  PlusIcon, PublishIcon, RefreshIcon, SaveIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
+  PlusIcon, RefreshIcon, SaveIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
   ToolIcon, XIcon,
 } from '../view/icons'
 import type { Theme } from './state/theme'
@@ -183,8 +183,6 @@ export function NavBar(props: {
   onRefresh: () => void
   catalogOpen: boolean
   onCatalog: () => void
-  /** 选中资源那两件事：看属性、发布成服务。没选中就给个灰按钮，标题里说明为什么 */
-  selected: { name: string; onInspect: () => void; onPublish: () => void } | null
   /** 底图活在图层窗格里（单选那一块）；这里只留一个"去那个窗格"的入口在浮层脚下 */
   onBasemap: () => void
   /** 这张图上已经挂着的底图（点过的就在里面）。底图也是只读服务，加进来才有那一层 */
@@ -417,17 +415,6 @@ export function NavBar(props: {
                          onClick={props.onCatalog} />
               </RGroup>
               <span className="mgis-rsep" />
-              <RGroup name="选中资源">
-                <RButton icon={<AttributesIcon size={17} />} label="属性"
-                         disabled={!props.selected}
-                         title={props.selected ? `看「${props.selected.name}」的属性` : '先在目录里点一个文件'}
-                         onClick={() => props.selected?.onInspect()} />
-                <RButton icon={<PublishIcon size={17} />} label="发布服务"
-                         disabled={!props.selected}
-                         title={props.selected ? `把「${props.selected.name}」发布成服务` : '先在目录里点一个文件'}
-                         onClick={() => props.selected?.onPublish()} />
-              </RGroup>
-              <span className="mgis-rsep" />
               <RGroup name="底图" dock={pop === 'base' && (
                 <div className="mgis-rpop mgis-rpop--base" ref={baseRef} role="dialog" aria-label="底图">
                   <div className="mgis-rpop-list">
@@ -613,7 +600,6 @@ export function Sidebar(props: CatalogProps & {
     files: counts.mounts,
     services: services.length,
   }
-  const hint = tab === 'services' ? '点服务入图 · ⋯ 打开渲染' : '⤴ 发布成服务 · 点文件看属性'
 
   const startDrag = (event: React.PointerEvent<HTMLSpanElement>) => {
     if (!dock) return
@@ -684,7 +670,6 @@ export function Sidebar(props: CatalogProps & {
             ))}
           </ul>
         )}
-        <div className="mgis-side-hint">{hint}</div>
       </footer>
     </aside>
   )
