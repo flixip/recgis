@@ -96,6 +96,9 @@ export function LayerPanel(props: Props) {
       </header>
 
       <div className="mgis-layer-body">
+        {/* 底图是"一张只读服务"，所以它的行和叠加图层一个语言：
+            行尾 × = 移出地图（不是删服务，那张底图还在下面这个列表里可选）。
+            没有「无底图」这个假选项——撤掉就是 ×，再想挂回来在列表里点一张 */}
         <button className="mgis-layer-group" aria-expanded={openBase}
                 onClick={() => setOpenBase((value) => !value)}>
           <ChevronIcon className={`mgis-caret${openBase ? ' is-open' : ''}`} />
@@ -104,22 +107,25 @@ export function LayerPanel(props: Props) {
         </button>
         {openBase && (
           <div className="mgis-bm-list" role="radiogroup" aria-label="底图">
-            {BASEMAPS.map((base) => (
-              <div key={base.id} role="radio" aria-checked={props.baseId === base.id}
-                   className={`mgis-bm-item${props.baseId === base.id ? ' is-on' : ''}`}
-                   title={`${baseMapUrl(base)}\n单选：同一时刻只有一张底图`}
-                   onClick={() => props.onBase(base.id)}>
-                <span className="mgis-radio" />
-                <span className="mgis-layer-name">{base.name}</span>
-              </div>
-            ))}
-            <div role="radio" aria-checked={props.baseId === null}
-                 className={`mgis-bm-item${props.baseId === null ? ' is-on' : ''}`}
-                 title="不挂底图，只看自己的数据"
-                 onClick={() => props.onBase(null)}>
-              <span className="mgis-radio" />
-              <span className="mgis-layer-name">无底图</span>
-            </div>
+            {BASEMAPS.map((base) => {
+              const on = props.baseId === base.id
+              return (
+                <div key={base.id} role="radio" aria-checked={on}
+                     className={`mgis-bm-item${on ? ' is-on' : ''}`}
+                     title={`${baseMapUrl(base)}\n单选：同一时刻只有一张底图`}
+                     onClick={() => props.onBase(base.id)}>
+                  <span className="mgis-radio" />
+                  <span className="mgis-layer-name">{base.name}</span>
+                  {on && (
+                    <button className="mgis-bm-x" aria-label={`移出底图：${base.name}`}
+                            title="移出地图：底图只是一张只读服务，撤下来它还在这个列表里"
+                            onClick={(event) => { event.stopPropagation(); props.onBase(null) }}>
+                      <XIcon size={11} />
+                    </button>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
 

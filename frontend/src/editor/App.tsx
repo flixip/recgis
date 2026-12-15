@@ -26,8 +26,8 @@ import { useCatalog } from './state/useCatalog'
 import { useLayers } from './state/useLayers'
 import { useMapDoc } from './state/useMapDoc'
 import { HOME } from './state/mapdoc'
-import { initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
-import type { LayerForm, SideX } from './state/prefs'
+import { cornerAllowed, initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
+import type { Corner, LayerForm, SideX } from './state/prefs'
 import type {
   ChartSlotDto, ChartSpecDto, CogStateDto, Layer, MapDto, MapViewDto, RasterInfoDto, ResourceDto,
   ServiceDto, TableDto,
@@ -633,25 +633,49 @@ export function App() {
               panes={[
                 {
                   // 窗格 = 工作区里的一列。点一下：开成窗格；再点：这一列收掉。
-                  // 原来是从侧栏/浮层切形态，现在点了就一定是窗格，不会开出一个浮层
-                  key: 'catalog', label: '目录',
-                  on: prefs.catalogVisible && prefs.catalogForm === 'pane',
-                  toggle: () => updatePrefs(prefs.catalogVisible && prefs.catalogForm === 'pane'
-                    ? { catalogVisible: false }
-                    : { catalogVisible: true, catalogForm: 'pane' }),
-                },
-                {
+                  // 顺序是图层在前：它默认停左边，目录默认停右边，和栏的左右对得上
                   key: 'layers', label: '图层',
                   on: prefs.layersVisible && prefs.layersForm === 'pane',
                   toggle: () => updatePrefs(prefs.layersVisible && prefs.layersForm === 'pane'
                     ? { layersVisible: false }
                     : { layersVisible: true, layersForm: 'pane', layersClosed: false }),
                 },
+                {
+                  key: 'catalog', label: '目录',
+                  on: prefs.catalogVisible && prefs.catalogForm === 'pane',
+                  toggle: () => updatePrefs(prefs.catalogVisible && prefs.catalogForm === 'pane'
+                    ? { catalogVisible: false }
+                    : { catalogVisible: true, catalogForm: 'pane' }),
+                },
               ]}
               widgets={[
                 {
-                  // 目录/图层也能开成"控件"：浮在地图上的那一份。
-                  // 和工作区里那一列互不干扰——目录窗格钉在右边，地图上照样能浮着图层控件
+                  // 控件 = 浮在地图上的那一份。和窗格互不干扰——
+                  // 目录窗格钉在右边，地图上照样能浮着图层控件
+                  key: 'layers', label: '图层',
+                  on: prefs.layersVisible && prefs.layersForm === 'float',
+                  toggle: () => {
+                    if (prefs.layersVisible && prefs.layersForm === 'float') {
+                      updatePrefs({ layersVisible: false })
+                      return
+                    }
+                    updatePrefs({ layersVisible: true, layersForm: 'float', layersClosed: false })
+                  },
+                  corner: prefs.layers,
+                  forms: [
+                    { key: 'float', label: '浮层', on: prefs.layersForm === 'float',
+                      hint: '浮层：角上一个按钮，点开贴在角上' },
+                    { key: 'pane', label: '停靠', on: prefs.layersForm === 'pane',
+                      hint: prefs.layersForm === 'pane'
+                        ? `现在停靠在${prefs.layersPane === 'left' ? '左' : '右'}边；再点一次换到另一边`
+                        : '停靠成一整列，地图跟着让位' },
+                    ...(prefs.boardRight ? [{
+                      key: 'showcase', label: '右展示区', on: prefs.layersForm === 'showcase',
+                      hint: '交给右侧展示区，和图一起排',
+                    }] : []),
+                  ],
+                },
+                {
                   key: 'catalog', label: '目录',
                   on: prefs.catalogVisible && prefs.catalogForm !== 'pane'
                     && prefs.catalogForm !== 'showcase',
@@ -663,34 +687,70 @@ export function App() {
                     const keepForm = prefs.catalogForm === 'sidebar' || prefs.catalogForm === 'dock'
                     updatePrefs({ catalogVisible: true, ...(keepForm ? {} : { catalogForm: 'dock' as const }) })
                   },
-                },
-                {
-                  key: 'layers', label: '图层',
-                  on: prefs.layersVisible && prefs.layersForm === 'float',
-                  toggle: () => {
-                    if (prefs.layersVisible && prefs.layersForm === 'float') {
-                      updatePrefs({ layersVisible: false })
-                      return
-                    }
-                    updatePrefs({ layersVisible: true, layersForm: 'float', layersClosed: false })
-                  },
+                  corner: prefs.catalogCorner,
+                  forms: [
+                    // 侧栏那种"贴边推出一列"也算浮：两者都盖在地图上，不占工作区的列；
+                    // 想指名要哪一种，去「界面偏好 → 目录形式」里挑。这里一个「浮层」就够
+                    { key: 'dock', label: '浮层',
+                      on: prefs.catalogForm === 'dock' || prefs.catalogForm === 'sidebar',
+                      hint: '浮在地图上：角上一个按钮，点开贴在角上（侧栏那种推法在界面偏好里挑）' },
+                    { key: 'pane', label: '停靠', on: prefs.catalogForm === 'pane',
+                      hint: prefs.catalogForm === 'pane'
+                        ? `现在停靠在${prefs.catalogPane === 'left' ? '左' : '右'}边；再点一次换到另一边`
+                        : '停靠成一整列，地图跟着让位' },
+                    ...(prefs.boardLeft ? [{
+                      key: 'showcase', label: '左展示区', on: prefs.catalogForm === 'showcase',
+                      hint: '交给左侧展示区，和图一起排',
+                    }] : []),
+                  ],
                 },
                 {
                   key: 'legends', label: '图例', on: prefs.legendsVisible,
                   toggle: () => updatePrefs({ legendsVisible: !prefs.legendsVisible }),
+                  corner: prefs.legends,
                 },
                 {
                   key: 'dock', label: '工具条', on: prefs.dockVisible,
                   toggle: () => updatePrefs({ dockVisible: !prefs.dockVisible }),
+                  corner: prefs.dockCorner,
+                  // 工具条只能贴它所在的那条边，另外两个角点了也没意义，画成灰的
+                  corners: (['tl', 'tr', 'bl', 'br'] as Corner[]).filter((corner) =>
+                    cornerAllowed(corner, prefs.dockAxis, prefs.dockX, prefs.dockY)),
                 },
                 {
                   key: 'zoom', label: '缩放', on: prefs.zoomVisible,
                   toggle: () => updatePrefs({ zoomVisible: !prefs.zoomVisible }),
+                  corner: prefs.zoom,
                 },
               ]}
-              layerForm={prefs.layersForm}
-              layerSide={prefs.layersPane}
-              onLayerForm={setLayerForm}
+              onWidgetCorner={(key, corner) => {
+                if (key === 'layers') updatePrefs({ layers: corner })
+                else if (key === 'catalog') updatePrefs({ catalogCorner: corner })
+                else if (key === 'legends') updatePrefs({ legends: corner })
+                else if (key === 'zoom') updatePrefs({ zoom: corner })
+                else if (key === 'dock') updatePrefs({ dockCorner: corner })
+              }}
+              onWidgetForm={(key, form) => {
+                // 停靠 / "浮层"这类大形态：再点一次已经在用的那个，就换到另一边 / 换一种浮法
+                if (key === 'layers') {
+                  if (form === 'pane') {
+                    const side: SideX = prefs.layersForm === 'pane'
+                      ? (prefs.layersPane === 'left' ? 'right' : 'left')
+                      : prefs.layersPane
+                    setLayerForm('pane', side)
+                  } else if (form === 'float') setLayerForm('float')
+                  else if (form === 'showcase') setLayerForm('showcase')
+                } else if (key === 'catalog') {
+                  if (form === 'pane') {
+                    const side: SideX = prefs.catalogForm === 'pane'
+                      ? (prefs.catalogPane === 'left' ? 'right' : 'left')
+                      : prefs.catalogPane
+                    updatePrefs({ catalogVisible: true, catalogForm: 'pane', catalogPane: side })
+                  } else if (form === 'dock' || form === 'sidebar' || form === 'showcase') {
+                    updatePrefs({ catalogVisible: true, catalogForm: form })
+                  }
+                }
+              }}
               map={{
                 name: doc.name,
                 draft: doc.id === null,

@@ -361,6 +361,37 @@ body {
   font-weight: 600;
 }
 
+/* 「控件位置」：两排小按钮，调的是控件区里选中的那一个。
+   和上面 is-on（"这件开着"）分开：is-sel 是"正在被摆弄"，用一圈描边表示，
+   两者能同时出现——开着且选中，就是这个控件现在归你摆 */
+.mgis-rbtn.is-sel {
+  background: var(--mgis-surface-hover);
+  border-color: var(--mgis-line-strong);
+  color: var(--mgis-text-strong);
+}
+.mgis-rpos { display: flex; flex-direction: column; gap: 3px; align-self: center; width: 150px; }
+.mgis-rpos-row { display: flex; }
+.mgis-rpos-row > .mgis-rpos-btn { flex: 1 1 0; min-width: 0; padding: 0 1px; overflow: hidden; }
+.mgis-rpos-btn {
+  box-sizing: border-box;
+  min-width: 34px; height: 17px; padding: 0 6px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: var(--mgis-fs-xs); line-height: 1; white-space: nowrap;
+  color: var(--mgis-text-mid); background: none; cursor: pointer;
+  border: 1px solid var(--mgis-line); border-left: 0;
+}
+.mgis-rpos-row > .mgis-rpos-btn:first-child {
+  border-left: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius-xs) 0 0 var(--mgis-radius-xs);
+}
+.mgis-rpos-row > .mgis-rpos-btn:last-child {
+  border-radius: 0 var(--mgis-radius-xs) var(--mgis-radius-xs) 0;
+}
+.mgis-rpos-btn:hover:not(:disabled) { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-rpos-btn.is-on { color: var(--mgis-accent); background: var(--mgis-accent-soft, rgba(47, 111, 237, .14)); font-weight: 600; }
+.mgis-rpos-btn:disabled { color: var(--mgis-text-faint); opacity: .45; cursor: default; }
+.mgis-rpos-empty { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); padding: 0 4px; }
+
 /* 文件页签点开：一整页后台页，不是下拉。
    进来时从左边快速盖上来（.2s），盖的过程中底下那张地图还在渐隐——
    两段一起走，眼睛读到的是"翻到另一页"，不是"弹了个框" */
@@ -1357,6 +1388,13 @@ body {
   border: 0; background: none; font-family: inherit; cursor: pointer; text-align: left;
 }
 .mgis-layer-group:hover { color: var(--mgis-text-title); }
+.mgis-bm-x {
+  flex: none; margin-left: auto; width: 16px; height: 16px; padding: 0;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; background: none; border-radius: var(--mgis-radius-xs);
+  color: var(--mgis-text-faint); cursor: pointer;
+}
+.mgis-bm-x:hover { color: var(--mgis-danger); background: var(--mgis-danger-soft, rgba(200,60,60,.12)); }
 .mgis-layer-group em {
   font-style: normal; font-weight: 400; letter-spacing: 0; margin-left: auto;
   color: var(--mgis-text-faint);

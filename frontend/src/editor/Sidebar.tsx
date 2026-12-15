@@ -18,10 +18,24 @@ import {
   ToolIcon, XIcon,
 } from '../view/icons'
 import type { Theme } from './state/theme'
-import type { LayerForm, SideX } from './state/prefs'
+import { CORNERS, type Corner } from './state/prefs'
 import {
   catalogCounts, FilesPanel, ServicesPanel, type CatalogProps,
 } from './CatalogPanels'
+
+/** 视图 → 控件里的一件东西，连同它能摆在哪儿。
+ *  `on` 是"开没开"，`corner` 是它现在贴哪个角（浮着时才有意义），
+ *  `corners` 收窄可选角（工具条只能贴它所在的那条边），
+ *  `forms` 是角之外的那些摆法——浮层 / 停靠 / 展示区，没有就是只能贴角。 */
+export interface WidgetSpec {
+  key: string
+  label: string
+  on: boolean
+  toggle: () => void
+  corner: Corner
+  corners?: Corner[]
+  forms?: { key: string; label: string; on: boolean; hint?: string }[]
+}
 
 const REASON_TEXT: Record<string, string> = {
   hidden: '隐藏文件',
@@ -45,7 +59,7 @@ const RIBBON_TABS: { id: RibbonTab; label: string; hint: string }[] = [
   { id: 'home', label: '开始', hint: '地图文件、共享、外观' },
   { id: 'data', label: '数据', hint: '连接文件夹、刷新目录、发布服务、底图' },
   { id: 'analysis', label: '分析', hint: '算子：转 COG / 镶嵌 / 波段表达式' },
-  { id: 'view', label: '视图', hint: '窗格开关、图层窗格停靠、展示区' },
+  { id: 'view', label: '视图', hint: '窗格开关、控件开关与控件位置、展示区' },
 ]
 
 /** 窗格那一组用哪张图标：键是 App 那边给的，认不出来的退回一个小方块 */
@@ -56,6 +70,10 @@ const PANE_ICONS: Record<string, ReactNode> = {
   dock: <ToolIcon size={17} />,
   zoom: <MinusIcon size={17} />,
 }
+
+/** 控件位置第一排的次序：左上 / 左下 / 右上 / 右下——先竖后横，
+ *  和屏幕上"四角"的直觉一致，不按字母或 tl/tr/bl/br 排 */
+const CORNER_ORDER: Corner[] = ['tl', 'bl', 'tr', 'br']
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'files', label: '文件夹', icon: <FolderIcon size={13} /> },
@@ -72,17 +90,22 @@ function RGroup({ name, children }: { name: string; children: ReactNode }) {
   )
 }
 
-/** 一个大按钮：图标在上、字在下。宽度靠 CSS 定，不按字数撑——一排里五个按钮得一样齐 */
+/** 一个大按钮：图标在上、字在下。宽度靠 CSS 定，不按字数撑——一排里五个按钮得一样齐。
+ *  `sel` 是"当前正在被摆弄的那一个"：控件区里选中的和开着的不是一回事——
+ *  开着只说它在地图上，选中才决定「控件位置」那一组在调谁。 */
 function RButton(props: {
   icon: ReactNode
   label: string
   title?: string
   on?: boolean
+  sel?: boolean
   disabled?: boolean
   onClick: () => void
 }) {
+  const classes = ['mgis-rbtn', props.on ? 'is-on' : '', props.sel ? 'is-sel' : '']
+    .filter(Boolean).join(' ')
   return (
-    <button className={`mgis-rbtn${props.on ? ' is-on' : ''}`}
+    <button className={classes}
             title={props.title ?? props.label}
             aria-pressed={props.on === undefined ? undefined : props.on}
             disabled={props.disabled}
@@ -156,19 +179,20 @@ export function NavBar(props: {
   onDock: () => void
 
   /** 「视图」页签分成两拨，界线是"它在哪儿"：
- *  窗格 = 占工作区一列（目录、图层），开出来和工作区一起排，地图让位；
- *  控件 = 浮在地图上的小件（图例、工具条、缩放），不占列、盖在画布上。
- *  点了窗格，开出来的就一定是一列，不会是浮层——反过来也一样。 */
+ *  窗格 = 占工作区一列（图层、目录），开出来和工作区一起排，地图让位；
+ *  控件 = 浮在地图上的小件（目录 / 图层 / 图例 / 工具条 / 缩放），不占列、盖在画布上。
+ *  顺序是"图层在前、目录在后"：图层默认停左边、目录默认停右边，和栏的左右对得上。 */
   panes: { key: string; label: string; on: boolean; toggle: () => void }[]
-  widgets: { key: string; label: string; on: boolean; toggle: () => void }[]
-  /** 图层窗格摆哪儿：浮层 / 停靠左 / 停靠右 / 交给展示区 */
-  layerForm: LayerForm
-  /** 停靠在左还是右（只跟 layerForm = pane 一起用） */
-  layerSide: SideX
-  onLayerForm: (form: LayerForm, side?: SideX) => void
+  widgets: WidgetSpec[]
+  /** 控件位置：改的是"当前选中那一个"的落点 */
+  onWidgetCorner: (key: string, corner: Corner) => void
+  onWidgetForm: (key: string, form: string) => void
 }) {
   const { map } = props
   const [tab, setTab] = useState<RibbonTab>('home')
+  /** 控件区里"正在被摆弄"的那一个。默认选图层——它是最常挪的 */
+  const [sel, setSel] = useState<string>(() => props.widgets[0]?.key ?? '')
+  const picked = props.widgets.find((item) => item.key === sel) ?? props.widgets[0]
 
   return (
     <header className="mgis-nav">
@@ -319,33 +343,54 @@ export function NavBar(props: {
               <span className="mgis-rsep" />
               <RGroup name="控件">
                 {props.widgets.map((item) => (
-                  <RButton key={item.key} on={item.on}
+                  <RButton key={item.key} on={item.on} sel={picked?.key === item.key}
                            icon={PANE_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
                            label={item.label}
-                           title={`${item.on ? '隐藏' : '显示'}${item.label}（浮在地图上）`}
-                           onClick={item.toggle} />
+                           title={item.on
+                             ? `${item.label}开着，再点一下收起来；选中后可在「控件位置」里挪`
+                             : `把${item.label}浮到地图上（选中后可在「控件位置」里挪）`}
+                           onClick={() => { setSel(item.key); item.toggle() }} />
                 ))}
               </RGroup>
               <span className="mgis-rsep" />
-              <RGroup name="图层位置">
-                {/* 停靠在哪儿：ArcGIS Pro 的内容窗格也是这一路——能钉在左边，也能拆成浮的 */}
-                <div className="mgis-rseg" role="group" aria-label="图层管理器形式">
-                  <button className={`mgis-rseg-btn${props.layerForm === 'float' ? ' is-on' : ''}`}
-                          aria-pressed={props.layerForm === 'float'}
-                          title="浮层：角上一个按钮，点开贴在角上"
-                          onClick={() => props.onLayerForm('float')}>浮层</button>
-                  <button className={`mgis-rseg-btn${props.layerForm === 'pane' && props.layerSide === 'left' ? ' is-on' : ''}`}
-                          aria-pressed={props.layerForm === 'pane' && props.layerSide === 'left'}
-                          title="停靠在左边一整列，地图跟着让位"
-                          onClick={() => props.onLayerForm('pane', 'left')}>靠左</button>
-                  <button className={`mgis-rseg-btn${props.layerForm === 'pane' && props.layerSide === 'right' ? ' is-on' : ''}`}
-                          aria-pressed={props.layerForm === 'pane' && props.layerSide === 'right'}
-                          title="停靠在右边一整列"
-                          onClick={() => props.onLayerForm('pane', 'right')}>靠右</button>
-                  <button className={`mgis-rseg-btn${props.layerForm === 'showcase' ? ' is-on' : ''}`}
-                          aria-pressed={props.layerForm === 'showcase'}
-                          title="交给右侧展示区，和图一起排"
-                          onClick={() => props.onLayerForm('showcase')}>展示区</button>
+              <RGroup name="控件位置">
+                {/* 这个组永远在调"控件区里选中那一个"：先选，再摆。
+                    两排：上面是贴哪个角，下面是浮层 / 停靠 / 展示区这类大形态。
+                    一个控件能摆哪儿由它自己说了算，摆不了的位置画成灰的，不出戏 */}
+                <div className="mgis-rpos" role="group"
+                     aria-label={`${picked?.label ?? '控件'}位置`}>
+                  {picked ? (
+                    <>
+                      <div className="mgis-rpos-row">
+                        {CORNER_ORDER.map((corner) => {
+                          const label = CORNERS.find((item) => item.id === corner)?.label ?? corner
+                          const ok = !picked.corners || picked.corners.includes(corner)
+                          const on = picked.corner === corner
+                          return (
+                            <button key={corner}
+                                    className={`mgis-rpos-btn${on ? ' is-on' : ''}`}
+                                    disabled={!ok}
+                                    aria-pressed={on}
+                                    title={ok ? `${picked.label}贴到${label}` : `${picked.label}贴不到${label}`}
+                                    onClick={() => props.onWidgetCorner(picked.key, corner)}>{label}</button>
+                          )
+                        })}
+                      </div>
+                      {picked.forms && picked.forms.length > 0 && (
+                        <div className="mgis-rpos-row">
+                          {picked.forms.map((form) => (
+                            <button key={form.key}
+                                    className={`mgis-rpos-btn${form.on ? ' is-on' : ''}`}
+                                    aria-pressed={form.on}
+                                    title={form.hint ?? `${picked.label}：${form.label}`}
+                                    onClick={() => props.onWidgetForm(picked.key, form.key)}>{form.label}</button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <span className="mgis-rpos-empty">先在左边选一个控件</span>
+                  )}
                 </div>
               </RGroup>
               <span className="mgis-rsep" />
