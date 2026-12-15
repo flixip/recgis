@@ -156,6 +156,9 @@ export function AddDataDialog(props: Props) {
           </button>
         </div>
         {open && loadingKid && <div className="mgis-path-note" style={{ paddingLeft: 22 + depth * 13 }}>读取…</div>}
+        {open && !loadingKid && children.length === 0 && (
+          <div className="mgis-path-note" style={{ paddingLeft: 22 + depth * 13 }}>没有子目录</div>
+        )}
         {open && children.map((child) => treeRow(child, depth + 1))}
       </div>
     )

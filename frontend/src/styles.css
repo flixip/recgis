@@ -959,11 +959,11 @@ body {
 .mgis-ad-node.is-on { background: var(--mgis-selected); }
 .mgis-ad-caret {
   width: 16px; height: 16px; padding: 0; display: grid; place-items: center; flex: none;
-  background: none; border: 0; color: var(--mgis-text-faint); cursor: pointer;
+  background: none; border: 0; color: var(--mgis-text-mid); cursor: pointer;
 }
 .mgis-ad-caret:hover { color: var(--mgis-text); }
-.mgis-ad-caret svg { transform: rotate(-90deg); transition: transform .12s ease; }
-.mgis-ad-caret.is-open svg { transform: rotate(0); }
+.mgis-ad-caret svg { transition: transform .12s ease; }
+.mgis-ad-caret.is-open svg { transform: rotate(90deg); }
 .mgis-ad-caret.is-blank { cursor: default; }
 .mgis-ad-name {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
