@@ -148,8 +148,8 @@ export function AddDataDialog(props: Props) {
           ) : <span className="mgis-ad-caret is-blank" />}
           <button type="button" className="mgis-ad-name" title={node.title ?? node.label}
                   onClick={() => {
+                    /* 点名字只把这一节铺到右边；左边展开与否归箭头管，别跟着一起打开 */
                     if (node.path || node.key === PC) void load(node.path)
-                    if (canOpen && !open) void expand(node.key, node.path)
                   }}>
             <FolderIcon size={13} />
             <span>{node.label}</span>
