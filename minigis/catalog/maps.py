@@ -198,6 +198,10 @@ class MapDoc:
     layers: tuple[MapLayer, ...]
     view: MapView
     basemap: str | None
+    # 这张图上挂着的那几张底图（0..8 张）：底图也是一份只读服务，
+    # 所以它跟图层一样是"挂在这张图上的一组引用"，`basemap` 只是其中"正在显示的那一张"。
+    # None = 旧文档没记过这个字段，交给前端按默认两张开局
+    basemaps: tuple[str, ...] | None = None
     charts: tuple[Chart, ...] = ()
     layout: Layout = field(default_factory=Layout)
     created_at: float = 0.0
@@ -211,6 +215,7 @@ class MapDoc:
                 "layers": [layer.to_dict() for layer in self.layers],
                 "charts": [chart.to_dict() for chart in self.charts],
                 "view": self.view.to_dict(), "basemap": self.basemap,
+                "basemaps": list(self.basemaps) if self.basemaps is not None else None,
                 "layout": self.layout.to_dict(),
                 "created_at": self.created_at, "updated_at": self.updated_at,
                 "path": self.path}
@@ -283,6 +288,23 @@ def _basemap(raw: Any) -> str | None:
     return text
 
 
+def _basemaps(raw: Any) -> tuple[str, ...] | None:
+    """挂在这张图上的底图 id 表。None = 没记过（旧文档），不是"一张都没有"。
+    没有这一层区分，"撤掉两张"和"老文件"就分不开，前端会把撤空的图又塞回两张。"""
+    if raw is None:
+        return None
+    if not isinstance(raw, (list, tuple)):
+        raise MapError("basemaps 要是数组")
+    out: list[str] = []
+    for item in raw:
+        text = _basemap(item)
+        if text is not None and text not in out:
+            out.append(text)
+    if len(out) > 8:
+        raise MapError("一张图最多挂 8 张底图")
+    return tuple(out)
+
+
 def _home() -> Path:
     return Path(os.environ.get("MINIGIS_HOME") or _HOME)
 
@@ -304,6 +326,7 @@ def _doc_from_row(row: dict[str, Any], path: Path | None = None) -> MapDoc:
         layers=parse_layers(row.get("layers")),
         view=parse_view(row.get("view")),
         basemap=_basemap(row.get("basemap")),
+        basemaps=_basemaps(row.get("basemaps")),
         charts=parse_charts(row.get("charts")),
         layout=parse_layout(row.get("layout")),
         created_at=float(row.get("created_at") or 0),
@@ -500,7 +523,7 @@ class MapStore:
         return names
 
     def create(self, *, name: str | None = None, layers: Any = None,
-               view: Any = None, basemap: Any = None,
+               view: Any = None, basemap: Any = None, basemaps: Any = UNSET,
                charts: Any = None, layout: Any = None,
                path: str | Path | None = None) -> MapDoc:
         with self._lock:
@@ -513,6 +536,7 @@ class MapStore:
                 layers=parse_layers(layers),
                 view=parse_view(view),
                 basemap=_basemap(basemap),
+                basemaps=_basemaps(basemaps) if basemaps is not UNSET else None,
                 charts=parse_charts(charts),
                 layout=parse_layout(layout),
                 created_at=now, updated_at=now,
@@ -533,7 +557,7 @@ class MapStore:
             return replace(made, path=stored.as_posix())
 
     def update(self, mid: str, *, name: Any = UNSET, layers: Any = UNSET,
-               view: Any = UNSET, basemap: Any = UNSET,
+               view: Any = UNSET, basemap: Any = UNSET, basemaps: Any = UNSET,
                charts: Any = UNSET, layout: Any = UNSET) -> MapDoc:
         with self._lock:
             index = self._ensure()
@@ -553,6 +577,8 @@ class MapStore:
                 changed = replace(changed, view=parse_view(view))
             if basemap is not UNSET:
                 changed = replace(changed, basemap=_basemap(basemap))
+            if basemaps is not UNSET:
+                changed = replace(changed, basemaps=_basemaps(basemaps))
             if layout is not UNSET:
                 changed = replace(changed, layout=parse_layout(layout))
             if changed == doc:

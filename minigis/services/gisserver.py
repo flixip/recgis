@@ -861,6 +861,7 @@ def api_map_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
             raise HTTPException(422, f"没有这个文件夹：{folder}")
     doc = MAPS.create(name=body.get("name"), layers=layers,
                       view=body.get("view"), basemap=body.get("basemap"),
+                      basemaps=body.get("basemaps"),
                       charts=charts, layout=body.get("layout"), path=target)
     return {**doc.to_dict(), "shares": []}
 
@@ -889,6 +890,7 @@ def api_map_update(mid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]
         charts=charts,
         view=body["view"] if "view" in body else MAP_UNSET,
         basemap=body["basemap"] if "basemap" in body else MAP_UNSET,
+        basemaps=body["basemaps"] if "basemaps" in body else MAP_UNSET,
         layout=body["layout"] if "layout" in body else MAP_UNSET,
     )
     return {**changed.to_dict(), "shares": _shares_of_map(changed.id)}

@@ -241,6 +241,9 @@ export interface MapDto {
   charts: ChartDto[]
   view: MapViewDto
   basemap: string | null
+  /** 挂在这张图上的底图（0..8 张）。底图也是一份只读服务，所以它是一组引用，
+   *  `basemap` 只是其中"正在显示的那一张"。null/缺省 = 老文档没记过，按默认两张开局 */
+  basemaps?: string[] | null
   /** 布局偏好（老文档没有这一段，缺省等于 float / sidebar） */
   layout?: MapLayoutDto
   created_at: number

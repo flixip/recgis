@@ -7,6 +7,11 @@
  * 纯函数，不碰 React、不碰网络：hook 只负责什么时候读写。
  */
 import type { ChartDto, Layer, MapDto, MapLayerDto, MapViewDto } from '../../contract/types'
+import { BASEMAPS } from '../../domain/basemap'
+
+/** 内置底图服务的 id 全组（目前两张）：老文档没记 basemaps 时按这一组开局，
+ *  这样"没记过"和"用户把底图全撤了（[]）"能分开 */
+export const ALL_BASEMAPS: string[] = BASEMAPS.map((item) => item.id)
 
 /** 新图落在哪：与 `minigis/catalog/maps.py` 的默认相机同一份 */
 export const HOME: MapViewDto = { center: [34.8, 113.9], zoom: 6 }
@@ -19,6 +24,8 @@ export interface Draft {
   layers: MapLayerDto[]
   view: MapViewDto
   basemap: string | null
+  /** 挂在这张图上的底图（一组引用）。撤掉只是从这一组里去掉，服务本身还在 */
+  basemaps: string[]
   charts: ChartDto[]
   layout: { layers: 'float' | 'showcase'; catalog: 'sidebar' | 'dock' | 'showcase' }
 }
@@ -41,6 +48,7 @@ export function fingerprint(draft: Draft): string {
     [Number(draft.view.center[0].toFixed(5)), Number(draft.view.center[1].toFixed(5)),
       Number(draft.view.zoom.toFixed(3))],
     draft.basemap,
+    draft.basemaps,
     draft.charts.map((item) => [item.id, item.service, item.slot, item.spec]),
     [draft.layout.layers, draft.layout.catalog],
   ])
@@ -53,6 +61,7 @@ export function emptyDraft(basemap: string | null, layout: Draft['layout']): Dra
     layers: [],
     view: { center: [...HOME.center] as [number, number], zoom: HOME.zoom },
     basemap,
+    basemaps: [...ALL_BASEMAPS],
     charts: [],
     layout,
   }
@@ -67,6 +76,7 @@ export function draftOf(doc: MapDto, layout: Draft['layout']): Draft {
     })),
     view: { center: [doc.view.center[0], doc.view.center[1]], zoom: doc.view.zoom },
     basemap: doc.basemap,
+    basemaps: doc.basemaps ?? [...ALL_BASEMAPS],
     charts: (doc.charts ?? []).map((chart) => ({ ...chart })),
     layout: doc.layout ?? layout,
   }

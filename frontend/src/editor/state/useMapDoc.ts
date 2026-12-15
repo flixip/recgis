@@ -18,7 +18,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../contract/api'
 import type { ChartDto, Layer, MapDto, MapViewDto } from '../../contract/types'
 import {
-  emptyDraft, fingerprint, NEW_NAME, refsOf, type Draft,
+  ALL_BASEMAPS, emptyDraft, fingerprint, NEW_NAME, refsOf, type Draft,
 } from './mapdoc'
 
 const KEY = 'mgis.currentMap'
@@ -66,6 +66,8 @@ interface Input {
   /** 相机：画布拖到哪儿就是哪儿 */
   view: MapViewDto
   basemap: string | null
+  /** 挂在这张图上的底图（一组引用；`basemap` 是其中正在显示的那一张） */
+  basemaps: string[]
   /** 排版跟着界面偏好走，随保存一起写进去（分享页照这一份排） */
   layout: Draft['layout']
   /** 把一份文档铺到工作台上；返回的 Promise 完成前不算"有改动" */
@@ -97,7 +99,7 @@ export interface MapDoc {
 }
 
 export function useMapDoc(input: Input): MapDoc {
-  const { layers, view, basemap, layout } = input
+  const { layers, view, basemap, basemaps, layout } = input
   const [maps, setMaps] = useState<MapDto[]>([])
   const [id, setId] = useState<string | null>(null)
   const [name, setName] = useState(NEW_NAME)
@@ -114,8 +116,8 @@ export function useMapDoc(input: Input): MapDoc {
   newRef.current = input.onNew
 
   const draft = useMemo<Draft>(() => ({
-    name, layers: refsOf(layers), view, basemap, charts, layout,
-  }), [name, layers, view, basemap, charts, layout])
+    name, layers: refsOf(layers), view, basemap, basemaps, charts, layout,
+  }), [name, layers, view, basemap, basemaps, charts, layout])
 
   /** 有改动：还没存过的草稿只要"有内容"就算；存过的跟上次保存那一下比 */
   const live = fingerprint(draft)
@@ -149,6 +151,7 @@ export function useMapDoc(input: Input): MapDoc {
       layers: doc.layers,
       view: doc.view,
       basemap: doc.basemap,
+      basemaps: doc.basemaps ?? ALL_BASEMAPS,
       charts: doc.charts ?? [],
       layout: doc.layout ?? layout,
     }))
@@ -223,6 +226,7 @@ export function useMapDoc(input: Input): MapDoc {
         layers: refsOf(layers),
         view,
         basemap,
+        basemaps,
         charts,
         layout,
       }
@@ -244,7 +248,7 @@ export function useMapDoc(input: Input): MapDoc {
     } finally {
       setSaving(false)
     }
-  }, [basemap, charts, id, layout, layers, name, view])
+  }, [basemap, basemaps, charts, id, layout, layers, name, view])
 
   const remove = useCallback(async (target: string) => {
     await api.mapDelete(target)

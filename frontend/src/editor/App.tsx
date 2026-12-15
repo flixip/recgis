@@ -25,7 +25,7 @@ import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
 import { useLayers } from './state/useLayers'
 import { useMapDoc } from './state/useMapDoc'
-import { HOME } from './state/mapdoc'
+import { ALL_BASEMAPS, HOME } from './state/mapdoc'
 import { cornerAllowed, initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
 import type { Corner, LayerForm, SideX } from './state/prefs'
 import type {
@@ -121,6 +121,9 @@ export function App() {
   const [backstage, setBackstage] = useState(false)
   /** 底图是单选：null = 不要底图；换一张就换一张。它跟着文档走 */
   const [baseId, setBaseId] = useState<string | null>(DEFAULT_BASEMAP_ID)
+  /** 这张图上挂着哪几张底图（0..8）。底图是只读服务，所以它跟图层一样是"一组引用"，
+   *  `baseId` 只是其中正在显示的那一张；叉掉一张 = 从这一组里去掉，服务本身还在「目录 → 服务」里 */
+  const [basemapIds, setBasemapIds] = useState<string[]>(() => [...ALL_BASEMAPS])
 
   /** 把一份文档铺到工作台上：层要现取（spec / 要素 / 范围），所以是异步的。
    *  取不到的那一层先不画——服务面板里会显示"真源不在"，改完再打开一次。
@@ -157,6 +160,7 @@ export function App() {
     setLayers(built)
     setActiveId(null)
     setBaseId(doc.basemap ?? null)
+    setBasemapIds(doc.basemaps ?? [...ALL_BASEMAPS])
     setCamera({ center: [doc.view.center[0], doc.view.center[1]], zoom: doc.view.zoom })
     setJump({
       center: [doc.view.center[0], doc.view.center[1]], zoom: doc.view.zoom, key: Date.now(),
@@ -168,6 +172,7 @@ export function App() {
     setLayers([])
     setActiveId(null)
     setBaseId(DEFAULT_BASEMAP_ID)
+    setBasemapIds([...ALL_BASEMAPS])
     setCamera({ center: [...HOME.center] as [number, number], zoom: HOME.zoom })
     setJump({ center: [...HOME.center] as [number, number], zoom: HOME.zoom, key: Date.now() })
   }, [])
@@ -177,6 +182,7 @@ export function App() {
     layers,
     view: camera,
     basemap: baseId,
+    basemaps: basemapIds,
     // 窗格（pane）是编辑器自己的摆法：分享页只有"展示区块 / 浮层 / 侧栏"几种，
     // 所以这边照最接近的记——图层记浮层、目录记侧栏
     layout: {
@@ -473,6 +479,19 @@ export function App() {
   }
 
   const base = BASEMAPS.find((item) => item.id === baseId) ?? null
+  /** 选一张底图：挂上它并切过去。已经挂着的那张就只切，不重复加。
+   *  图层管理器里的底图行、目录「服务」里的底图行，走的都是这一条 */
+  const chooseBase = (id: string | null) => {
+    setBaseId(id)
+    if (id) setBasemapIds((current) => (current.includes(id) ? current : [...current, id]))
+  }
+  /** 叉掉一张底图 = 从这张图的底图组里去掉（服务本身不删，还在「目录 → 服务」里）。
+   *  叉掉的正好是当前显示那张时，让剩下第一张顶上；一张都不剩就是空 */
+  const removeBase = (id: string) => {
+    const rest = basemapIds.filter((item) => item !== id)
+    setBasemapIds(rest)
+    if (baseId === id) setBaseId(rest[0] ?? null)
+  }
   const board = doc.charts
   /** 落点是 dock 的图：像图例那样浮在地图右下，不占展示区的宽度 */
   const dockCharts = board.filter((chart) => chart.slot === 'dock')
@@ -508,7 +527,8 @@ export function App() {
     onOpenService: (service) => setServiceOpen(service),
     onDeleteService,
     onPublishUrl,
-    onBase: setBaseId,
+    /* 目录 → 服务 里点一张底图：既是"切过去"，也是"挂回来"（叉掉之后还从这儿拿） */
+    onBase: chooseBase,
     // 目录里的工程文件：点一下就是打开那张图（和工作台开图同一条路）
     onOpenMap: (path) => { void doc.openPath(path) },
   }
@@ -536,7 +556,9 @@ export function App() {
                   layers={layers}
                   activeId={activeId}
                   baseId={baseId}
-                  onBase={setBaseId}
+                  bases={basemapIds}
+                  onBase={chooseBase}
+                  onRemoveBase={removeBase}
                   onActive={setActiveId}
                   onToggle={toggle}
                   onOpacity={setOpacity}
@@ -794,7 +816,9 @@ export function App() {
             layers={layers}
             activeId={activeId}
             baseId={baseId}
-            onBase={setBaseId}
+            bases={basemapIds}
+            onBase={chooseBase}
+            onRemoveBase={removeBase}
             onActive={setActiveId}
             onToggle={toggle}
             onOpacity={setOpacity}
@@ -932,7 +956,9 @@ export function App() {
             layers={layers}
             activeId={activeId}
             baseId={baseId}
-            onBase={setBaseId}
+            bases={basemapIds}
+            onBase={chooseBase}
+            onRemoveBase={removeBase}
             onActive={setActiveId}
             onToggle={toggle}
             onOpacity={setOpacity}

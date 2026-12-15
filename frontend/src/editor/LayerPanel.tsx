@@ -32,6 +32,10 @@ interface Props {
   /** 当前底图的 id，null = 不要底图 */
   baseId: string | null
   onBase: (id: string | null) => void
+  /** 这张图上挂着的底图 id（0..8 张）。不传 = 三张候选全挂着（插件页那种只读场景） */
+  bases?: string[]
+  /** 叉掉一张底图：只是从这张图的底图组里去掉，服务本身不删 */
+  onRemoveBase?: (id: string) => void
   /** 点行 = 选中（露出透明度与行尾按钮）；再点一次 = 收起。
       选中态能取消，是因为它不是"这层属于谁"，只是"现在在调哪层"。 */
   onActive: (id: string | null) => void
@@ -53,6 +57,8 @@ const KIND_LABEL: Record<Layer['kind'], string> = {
 
 export function LayerPanel(props: Props) {
   const { layers, activeId } = props
+  /** 挂着的底图：叉掉的那张就不在这张图上了（服务还在「目录 → 服务」里，点一下能挂回来） */
+  const baseRows = BASEMAPS.filter((base) => !props.bases || props.bases.includes(base.id))
   /** 两个块各自能收：图层一多，底图那三行就是纯占地方 */
   const [openBase, setOpenBase] = useState(true)
   const [openLayers, setOpenLayers] = useState(true)
@@ -97,8 +103,8 @@ export function LayerPanel(props: Props) {
 
       <div className="mgis-layer-body">
         {/* 底图是"一张只读服务"，所以它的行和叠加图层一个语言：
-            行尾 × = 移出地图（不是删服务，那张底图还在下面这个列表里可选）。
-            没有「无底图」这个假选项——撤掉就是 ×，再想挂回来在列表里点一张 */}
+            行尾 × = 从这张图上撤掉那一张（不是删服务，服务还在「目录 → 服务」里，
+            点一下就能挂回来）。撤掉之后这一行就没了，剩下几张还在 */}
         <button className="mgis-layer-group" aria-expanded={openBase}
                 onClick={() => setOpenBase((value) => !value)}>
           <ChevronIcon className={`mgis-caret${openBase ? ' is-open' : ''}`} />
@@ -107,7 +113,10 @@ export function LayerPanel(props: Props) {
         </button>
         {openBase && (
           <div className="mgis-bm-list" role="radiogroup" aria-label="底图">
-            {BASEMAPS.map((base) => {
+            {baseRows.length === 0 && (
+              <div className="mgis-layer-empty">底图都撤掉了，在「目录 → 服务」里点一张挂回来</div>
+            )}
+            {baseRows.map((base) => {
               const on = props.baseId === base.id
               return (
                 <div key={base.id} role="radio" aria-checked={on}
@@ -116,10 +125,13 @@ export function LayerPanel(props: Props) {
                      onClick={() => props.onBase(base.id)}>
                   <span className="mgis-radio" />
                   <span className="mgis-layer-name">{base.name}</span>
-                  {on && (
-                    <button className="mgis-bm-x" aria-label={`移出底图：${base.name}`}
-                            title="移出地图：底图只是一张只读服务，撤下来它还在这个列表里"
-                            onClick={(event) => { event.stopPropagation(); props.onBase(null) }}>
+                  {on && props.onRemoveBase && (
+                    <button className="mgis-bm-x" aria-label={`撤掉底图：${base.name}`}
+                            title="从这张图上撤掉：它只是一张只读服务，服务本身不删"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              props.onRemoveBase?.(base.id)
+                            }}>
                       <XIcon size={11} />
                     </button>
                   )}
@@ -271,7 +283,9 @@ export function LayerPane(props: Props & {
                   layers={layers}
                   activeId={props.activeId}
                   baseId={props.baseId}
+                  bases={props.bases}
                   onBase={props.onBase}
+                  onRemoveBase={props.onRemoveBase}
                   onActive={props.onActive}
                   onToggle={props.onToggle}
                   onOpacity={props.onOpacity}
