@@ -12,11 +12,13 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, FolderOpenIcon, GearIcon, MapIcon,
-  MinusIcon, MoonIcon, PanelIcon, PlusIcon, SaveIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
+  AttributesIcon, BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, FolderOpenIcon,
+  FormulaIcon, GearIcon, GlobeIcon, MapIcon, MinusIcon, MosaicIcon, MoonIcon, PanelIcon,
+  PlusIcon, PublishIcon, RefreshIcon, SaveIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
   ToolIcon, XIcon,
 } from '../view/icons'
 import type { Theme } from './state/theme'
+import type { LayerForm, SideX } from './state/prefs'
 import {
   catalogCounts, FilesPanel, ServicesPanel, type CatalogProps,
 } from './CatalogPanels'
@@ -30,9 +32,24 @@ const REASON_TEXT: Record<string, string> = {
 }
 
 type Tab = 'files' | 'services'
+export type CatalogTab = Tab
 
-/** 控件那一组用哪张图标：键是 App 那边给的，认不出来的退回一个小方块 */
-const CONTROL_ICONS: Record<string, ReactNode> = {
+/** 功能区四个页签：照 ArcGIS Pro / Office 的思路按"你在干哪一类事"分，
+ *  而不是像原来那样一条横栏把几十个按钮摊平。
+ *  「文件」不在里面：它不是页签，是一整页后台页（新建/打开/保存/共享那里都有）。
+ *  控件开关（目录/图层/图例/缩放）还在，只是从"横栏上一排"挪到「视图」页签里——
+ *  打开窗格是"视图"的事，不是"开始"的事。 */
+type RibbonTab = 'home' | 'data' | 'analysis' | 'view'
+
+const RIBBON_TABS: { id: RibbonTab; label: string; hint: string }[] = [
+  { id: 'home', label: '开始', hint: '地图文件、共享、外观' },
+  { id: 'data', label: '数据', hint: '连接文件夹、刷新目录、发布服务、底图' },
+  { id: 'analysis', label: '分析', hint: '算子：转 COG / 镶嵌 / 波段表达式' },
+  { id: 'view', label: '视图', hint: '窗格开关、图层窗格停靠、展示区' },
+]
+
+/** 窗格那一组用哪张图标：键是 App 那边给的，认不出来的退回一个小方块 */
+const PANE_ICONS: Record<string, ReactNode> = {
   catalog: <FolderIcon size={17} />,
   layers: <StackIcon size={17} />,
   legends: <PanelIcon size={17} />,
@@ -45,6 +62,37 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'services', label: '服务', icon: <ServiceIcon size={13} /> },
 ]
 
+/** 功能区分组：一排按钮 + 压在底下的组名（Word / ArcGIS Pro 都这么放） */
+function RGroup({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="mgis-rgroup">
+      <div className="mgis-rgroup-body">{children}</div>
+      <div className="mgis-rgroup-name">{name}</div>
+    </div>
+  )
+}
+
+/** 一个大按钮：图标在上、字在下。宽度靠 CSS 定，不按字数撑——一排里五个按钮得一样齐 */
+function RButton(props: {
+  icon: ReactNode
+  label: string
+  title?: string
+  on?: boolean
+  disabled?: boolean
+  onClick: () => void
+}) {
+  return (
+    <button className={`mgis-rbtn${props.on ? ' is-on' : ''}`}
+            title={props.title ?? props.label}
+            aria-pressed={props.on === undefined ? undefined : props.on}
+            disabled={props.disabled}
+            onClick={props.onClick}>
+      {props.icon}
+      <span>{props.label}</span>
+    </button>
+  )
+}
+
 /** 顶栏：照着 Word 主窗口那一路分两行——上一行标题栏（品牌 / 中间的图 / 右边保存与共享），
  *  下一行功能区（页签 + 分组工具，组名压在组底）。
  *
@@ -52,6 +100,10 @@ const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
  * 但"这是哪个应用、改完存没存、怎么发出去"得一直在，所以它不跟着侧栏走。
  * 为什么是两行：一行放不下"文件 + 十几个动作"，硬塞就得右边排一长串图标，
  * 那又回到原来那条看不清的工具栏了。
+ *
+ * 为什么分成四个页签：一条横栏摊到十几个按钮就到了极限（再往里加只能缩小或用图标猜），
+ * 而"连接文件夹""跑算子""开哪个窗格"本来就不是同时要看的几件事。
+ * 分页之后每个页签一组到三组，宽度松了，也能往里继续加。
  */
 export function NavBar(props: {
   theme: Theme
@@ -88,11 +140,34 @@ export function NavBar(props: {
   /** 「文件」不是一个下拉：它开一整页后台页（地图渐隐、从左边盖上来），
    *  和 Word 一样——那一页要装的东西一屏放不下，塞进 268 宽的下拉只会挤成一列小字 */
   onBackstage: () => void
-  /** 控件显隐（目录 / 图层 / 图例 / 工具条 / 缩放）：和界面偏好是同一份开关，
-   *  功能区只是个更快的入口。由外面组装，这里不关心有哪些 */
-  controls: { key: string; label: string; on: boolean; toggle: () => void }[]
+
+  /** 「数据」页签：接文件夹、重扫一遍、开目录侧栏。都是"往工作区里搬东西"的动作 */
+  onConnect: () => void
+  onRefresh: () => void
+  catalogOpen: boolean
+  onCatalog: () => void
+  /** 选中资源那两件事：看属性、发布成服务。没选中就给个灰按钮，标题里说明为什么 */
+  selected: { name: string; onInspect: () => void; onPublish: () => void } | null
+  /** 底图活在图层窗格里（单选那一块），所以这里只负责把那个窗格叫出来 */
+  onBasemap: () => void
+
+  /** 「分析」页签：三个算子直接点名打开工具条，不用先在条上再找一遍 */
+  onTool: (op: 'cog' | 'mosaic' | 'expression') => void
+  /** 工具条展开 / 收起（整条显不显示是「视图 → 窗格 → 工具条」那件事） */
+  dockOpen: boolean
+  onDock: () => void
+
+  /** 「视图」页签：窗格显隐。和界面偏好是同一份开关，页签只是个更快的入口 */
+  panes: { key: string; label: string; on: boolean; toggle: () => void }[]
+  /** 图层窗格摆哪儿：浮层 / 停靠左 / 停靠右 / 交给展示区 */
+  layerForm: LayerForm
+  /** 停靠在左还是右（只跟 layerForm = pane 一起用） */
+  layerSide: SideX
+  onLayerForm: (form: LayerForm, side?: SideX) => void
 }) {
   const { map } = props
+  const [tab, setTab] = useState<RibbonTab>('home')
+
   return (
     <header className="mgis-nav">
       <div className="mgis-titlebar">
@@ -132,9 +207,15 @@ export function NavBar(props: {
 
       <div className="mgis-ribbon">
         <div className="mgis-ribbon-tabs">
-          <button className="mgis-rtab" title="文件后台页：新建 / 打开 / 保存 / 共享"
+          <button className="mgis-rtab mgis-rtab--file" title="文件后台页：新建 / 打开 / 保存 / 共享"
                   onClick={props.onBackstage}>文件</button>
-          <button className="mgis-rtab is-on" aria-current="page">开始</button>
+          {RIBBON_TABS.map((item) => (
+            <button key={item.id}
+                    className={`mgis-rtab${tab === item.id ? ' is-on' : ''}`}
+                    aria-current={tab === item.id ? 'page' : undefined}
+                    title={item.hint}
+                    onClick={() => setTab(item.id)}>{item.label}</button>
+          ))}
           <span className="mgis-spacer" />
           <span className="mgis-ribbon-note">
             {map.draft ? '草稿：存一次才有文件' : map.dirty ? '有改动没写回磁盘' : '与磁盘一致'}
@@ -142,89 +223,143 @@ export function NavBar(props: {
         </div>
 
         <div className="mgis-ribbon-tools">
-          <div className="mgis-rgroup">
-            <div className="mgis-rgroup-body">
-              <button className="mgis-rbtn" title="新建一张地图（草稿）" onClick={props.onNew}>
-                <PlusIcon size={17} /><span>新建</span>
-              </button>
-              <button className="mgis-rbtn" title="从磁盘打开一个 .mapjson" onClick={props.onOpenMap}>
-                <FolderOpenIcon size={17} /><span>打开</span>
-              </button>
-              <button className="mgis-rbtn" title="另存为：复制一份另起名字" onClick={props.onSaveAs}>
-                <SaveIcon size={17} /><span>另存为</span>
-              </button>
-            </div>
-            <div className="mgis-rgroup-name">地图</div>
-          </div>
+          {tab === 'home' && (
+            <>
+              <RGroup name="地图">
+                <RButton icon={<PlusIcon size={17} />} label="新建" title="新建一张地图（草稿）"
+                         onClick={props.onNew} />
+                <RButton icon={<FolderOpenIcon size={17} />} label="打开"
+                         title="从磁盘打开一个 .mapjson" onClick={props.onOpenMap} />
+                <RButton icon={<SaveIcon size={17} />} label="另存为"
+                         title="另存为：复制一份另起名字" onClick={props.onSaveAs} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="共享">
+                <RButton icon={<ShareIcon size={17} />} label="共享页"
+                         title="拍一版快照，只读对外分享" onClick={props.onShare} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="外观">
+                <RButton icon={props.theme === 'dark' ? <SunIcon size={17} /> : <MoonIcon size={17} />}
+                         label={props.theme === 'dark' ? '浅色' : '暗色'}
+                         title={props.theme === 'dark' ? '切成浅色' : '切成暗色'}
+                         onClick={props.onTheme} />
+                <RButton icon={<GearIcon size={17} />} label="界面偏好"
+                         title="界面偏好：控件摆哪" onClick={props.onPrefs} />
+                <RButton icon={<ChevronLeftIcon size={17} />} label="开始页"
+                         title="回到开始页（最近工程 / 数据服务）" onClick={props.onHome} />
+              </RGroup>
+            </>
+          )}
 
-          <span className="mgis-rsep" />
+          {tab === 'data' && (
+            <>
+              <RGroup name="工作空间">
+                <RButton icon={<FolderIcon size={17} />} label="连接文件夹"
+                         title="把本地一个文件夹接进目录" onClick={props.onConnect} />
+                <RButton icon={<RefreshIcon size={17} />} label="刷新"
+                         title="重扫一遍已连接的文件夹" onClick={props.onRefresh} />
+                <RButton icon={<PanelIcon size={17} />} label="目录"
+                         on={props.catalogOpen} title="展开 / 收起目录侧栏"
+                         onClick={props.onCatalog} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="选中资源">
+                <RButton icon={<AttributesIcon size={17} />} label="属性"
+                         disabled={!props.selected}
+                         title={props.selected ? `看「${props.selected.name}」的属性` : '先在目录里点一个文件'}
+                         onClick={() => props.selected?.onInspect()} />
+                <RButton icon={<PublishIcon size={17} />} label="发布服务"
+                         disabled={!props.selected}
+                         title={props.selected ? `把「${props.selected.name}」发布成服务` : '先在目录里点一个文件'}
+                         onClick={() => props.selected?.onPublish()} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="底图">
+                <RButton icon={<GlobeIcon size={17} />} label="底图"
+                         title="底图是单选，在图层窗格里换" onClick={props.onBasemap} />
+              </RGroup>
+            </>
+          )}
 
-          <div className="mgis-rgroup">
-            <div className="mgis-rgroup-body">
-              <button className="mgis-rbtn" title="拍一版快照，只读对外分享" onClick={props.onShare}>
-                <ShareIcon size={17} /><span>共享页</span>
-              </button>
-              {props.boardLeft && (
-                <button className={`mgis-rbtn${props.leftOpen ? ' is-on' : ''}`}
-                        aria-pressed={props.leftOpen}
-                        title={props.leftOpen ? '收起左侧展示区' : '展开左侧展示区'}
-                        onClick={props.onLeft}>
-                  <BoardLeftIcon size={17} /><span>左区</span>
-                </button>
-              )}
-              {props.boardRight && (
-                <button className={`mgis-rbtn${props.rightOpen ? ' is-on' : ''}`}
-                        aria-pressed={props.rightOpen}
-                        title={props.rightOpen ? '收起右侧展示区' : '展开右侧展示区'}
-                        onClick={props.onRight}>
-                  <BoardRightIcon size={17} /><span>右区</span>
-                </button>
-              )}
-            </div>
-            <div className="mgis-rgroup-name">视图</div>
-          </div>
+          {tab === 'analysis' && (
+            <>
+              <RGroup name="算子">
+                <RButton icon={<StackIcon size={17} />} label="转 COG"
+                         title="重排成云优化栅格（平铺 + 压缩 + 内嵌概览）"
+                         onClick={() => props.onTool('cog')} />
+                <RButton icon={<MosaicIcon size={17} />} label="镶嵌"
+                         title="多块 COG 拼一张虚拟栅格，出 .mosjson"
+                         onClick={() => props.onTool('mosaic')} />
+                <RButton icon={<FormulaIcon size={17} />} label="表达式"
+                         title="读瓦片后算一步 band math（如 NDVI）"
+                         onClick={() => props.onTool('expression')} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="工具条">
+                <RButton icon={<ToolIcon size={17} />} label={props.dockOpen ? '收起' : '展开'}
+                         on={props.dockOpen}
+                         title={props.dockOpen ? '把工具条收成角上一个小方块' : '展开工具条'}
+                         onClick={props.onDock} />
+              </RGroup>
+            </>
+          )}
 
-          <span className="mgis-rsep" />
-
-          <div className="mgis-rgroup">
-            <div className="mgis-rgroup-body">
-              {props.controls.map((item) => (
-                <button key={item.key} className={`mgis-rbtn${item.on ? ' is-on' : ''}`}
-                        aria-pressed={item.on} title={`${item.on ? '隐藏' : '显示'}${item.label}`}
-                        onClick={item.toggle}>
-                  {CONTROL_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
-                  <span>{item.label}</span>
-                </button>
-              ))}
-            </div>
-            <div className="mgis-rgroup-name">控件</div>
-          </div>
-
-          <span className="mgis-rsep" />
-
-          <div className="mgis-rgroup">
-            <div className="mgis-rgroup-body">
-              <button className="mgis-rbtn" title={props.theme === 'dark' ? '切成浅色' : '切成暗色'}
-                      onClick={props.onTheme}>
-                {props.theme === 'dark' ? <SunIcon size={17} /> : <MoonIcon size={17} />}
-                <span>{props.theme === 'dark' ? '浅色' : '暗色'}</span>
-              </button>
-              <button className="mgis-rbtn" title="界面偏好：控件摆哪" onClick={props.onPrefs}>
-                <GearIcon size={17} /><span>界面偏好</span>
-              </button>
-              <button className="mgis-rbtn" title="回到开始页（最近工程 / 数据服务）"
-                      onClick={props.onHome}>
-                <ChevronLeftIcon size={17} /><span>开始页</span>
-              </button>
-            </div>
-            <div className="mgis-rgroup-name">外观</div>
-          </div>
+          {tab === 'view' && (
+            <>
+              <RGroup name="窗格">
+                {props.panes.map((item) => (
+                  <RButton key={item.key} on={item.on}
+                           icon={PANE_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
+                           label={item.label}
+                           title={`${item.on ? '隐藏' : '显示'}${item.label}`}
+                           onClick={item.toggle} />
+                ))}
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="图层窗格">
+                {/* 停靠在哪儿：ArcGIS Pro 的内容窗格也是这一路——能钉在左边，也能拆成浮的 */}
+                <div className="mgis-rseg" role="group" aria-label="图层管理器形式">
+                  <button className={`mgis-rseg-btn${props.layerForm === 'float' ? ' is-on' : ''}`}
+                          aria-pressed={props.layerForm === 'float'}
+                          title="浮层：角上一个按钮，点开贴在角上"
+                          onClick={() => props.onLayerForm('float')}>浮层</button>
+                  <button className={`mgis-rseg-btn${props.layerForm === 'pane' && props.layerSide === 'left' ? ' is-on' : ''}`}
+                          aria-pressed={props.layerForm === 'pane' && props.layerSide === 'left'}
+                          title="停靠在左边一整列，地图跟着让位"
+                          onClick={() => props.onLayerForm('pane', 'left')}>靠左</button>
+                  <button className={`mgis-rseg-btn${props.layerForm === 'pane' && props.layerSide === 'right' ? ' is-on' : ''}`}
+                          aria-pressed={props.layerForm === 'pane' && props.layerSide === 'right'}
+                          title="停靠在右边一整列"
+                          onClick={() => props.onLayerForm('pane', 'right')}>靠右</button>
+                  <button className={`mgis-rseg-btn${props.layerForm === 'showcase' ? ' is-on' : ''}`}
+                          aria-pressed={props.layerForm === 'showcase'}
+                          title="交给右侧展示区，和图一起排"
+                          onClick={() => props.onLayerForm('showcase')}>展示区</button>
+                </div>
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="展示区">
+                {props.boardLeft && (
+                  <RButton icon={<BoardLeftIcon size={17} />} label="左区"
+                           on={props.leftOpen}
+                           title={props.leftOpen ? '收起左侧展示区' : '展开左侧展示区'}
+                           onClick={props.onLeft} />
+                )}
+                {props.boardRight && (
+                  <RButton icon={<BoardRightIcon size={17} />} label="右区"
+                           on={props.rightOpen}
+                           title={props.rightOpen ? '收起右侧展示区' : '展开右侧展示区'}
+                           onClick={props.onRight} />
+                )}
+              </RGroup>
+            </>
+          )}
         </div>
       </div>
     </header>
   )
 }
-
 /** 目录控件的外壳：侧栏形态是贴边一列（从按钮那一侧推出来），
  *  dock 形态是浮在按钮旁边的一块，能抓标题条中间那条短横拖走。
  *  两种形态共用一份内容，只有外壳和标题条上的按钮不一样。 */
@@ -234,6 +369,10 @@ export function Sidebar(props: CatalogProps & {
   corner?: string
   open?: boolean
   onClose?: () => void
+  /** 看到哪一栏由外面说了算：功能区的「数据 → 目录」要能直接指到服务那一栏，
+   *  两个外壳（侧栏 / 浮层）也得是同一个页签，不然切形态就各记各的 */
+  tab?: Tab | null
+  onTab?: (tab: Tab | null) => void
 }) {
   const { view, services } = props
   const dock = props.form === 'dock'
@@ -245,11 +384,13 @@ export function Sidebar(props: CatalogProps & {
     const id = requestAnimationFrame(() => setEntered(true))
     return () => cancelAnimationFrame(id)
   }, [])
-  const [tab, setTab] = useState<Tab | null>('files')
+  /** 没人管的时候自己记：同一个页签再点一次就收起，只剩标题条 */
+  const [ownTab, setOwnTab] = useState<Tab | null>('files')
+  const tab = props.tab !== undefined ? props.tab : ownTab
+  const setTab = (next: Tab | null) => (props.onTab ? props.onTab(next) : setOwnTab(next))
   const [showSkipped, setShowSkipped] = useState(false)
 
-  /** 同一个页签再点一次就收起，只剩标题条 */
-  const pick = (next: Tab) => setTab((current) => (current === next ? null : next))
+  const pick = (next: Tab) => setTab(tab === next ? null : next)
 
   const counts = catalogCounts(props.roots, view)
   const tabCount: Record<Tab, number> = {

@@ -20,8 +20,10 @@ export type CatalogForm = 'sidebar' | 'dock' | 'showcase'
 
 /** 图层管理器的开法：
  *  float = 角上按钮 + 贴角浮层（原来那套，按钮常驻）；
- *  showcase = 交给右侧展示区，图层块和图一起排，角上按钮收掉。 */
-export type LayerForm = 'float' | 'showcase'
+ *  showcase = 交给右侧展示区，图层块和图一起排，角上按钮收掉；
+ *  pane = 像 ArcGIS Pro 的内容窗格：贴左边（或右边）占一整列，地图跟着让位，
+ *         常年在那儿、不跟角上的按钮抢地方。 */
+export type LayerForm = 'float' | 'showcase' | 'pane'
 
 /** 角队列里的槽位：图例区一份（多份图例共用一条线） */
 export type QueueSlot = 'zoom' | 'layers' | 'legends' | 'catalog' | 'dock'
@@ -49,8 +51,10 @@ export interface Prefs {
   layersVisible: boolean
   /** 收成角落里一个小方块：286 宽的长条太占地方，看图时收起来 */
   layersClosed: boolean
-  /** 图层管理器是浮层还是进展示区 */
+  /** 图层管理器是浮层、展示区块还是停靠窗格 */
   layersForm: LayerForm
+  /** 停靠窗格贴哪边（只对 layersForm = pane 有意义） */
+  layersPane: SideX
   /** 图例区：所有图例共用这一个角落，同一角里多份图例竖着摞（加载两个图层就有两个） */
   legends: Corner
   legendsVisible: boolean
@@ -79,6 +83,7 @@ export const DEFAULT_PREFS: Prefs = {
   layersVisible: true,
   layersClosed: false,
   layersForm: 'float',
+  layersPane: 'left',
   legends: 'bl',
   legendsVisible: true,
   zoom: 'tl',
@@ -141,7 +146,9 @@ function clean(raw: Partial<Prefs>): Prefs {
     layers: corner(raw.layers, DEFAULT_PREFS.layers),
     layersVisible: raw.layersVisible !== false,
     layersClosed: raw.layersClosed === true,
-    layersForm: raw.layersForm === 'showcase' ? 'showcase' : 'float',
+    layersForm: raw.layersForm === 'showcase' ? 'showcase'
+      : raw.layersForm === 'pane' ? 'pane' : 'float',
+    layersPane: raw.layersPane === 'right' ? 'right' : 'left',
     legends: corner(raw.legends, DEFAULT_PREFS.legends),
     legendsVisible: raw.legendsVisible !== false,
     zoom: corner(raw.zoom, DEFAULT_PREFS.zoom),

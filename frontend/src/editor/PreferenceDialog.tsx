@@ -169,6 +169,9 @@ export function PreferenceDialog({
               <button className={`mgis-seg-btn${prefs.layersForm === 'float' ? ' is-on' : ''}`}
                       aria-pressed={prefs.layersForm === 'float'} disabled={!prefs.layersVisible}
                       onClick={() => onChange({ layersForm: 'float' })}>浮层</button>
+              <button className={`mgis-seg-btn${prefs.layersForm === 'pane' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.layersForm === 'pane'} disabled={!prefs.layersVisible}
+                      onClick={() => onChange({ layersForm: 'pane' })}>窗格</button>
               <button className={`mgis-seg-btn${prefs.layersForm === 'showcase' ? ' is-on' : ''}`}
                       aria-pressed={prefs.layersForm === 'showcase'} disabled={!prefs.layersVisible}
                       onClick={() => onChange({ layersForm: 'showcase' })}>展示区</button>
@@ -182,8 +185,22 @@ export function PreferenceDialog({
                          onPick={(corner) => onChange({ layers: corner })} />
             </div>
           )}
+          {prefs.layersForm === 'pane' && (
+            <div className="mgis-pref-line">
+              <span className="mgis-pref-tag">停靠</span>
+              <div className="mgis-seg" role="group" aria-label="图层窗格停靠边">
+                <button className={`mgis-seg-btn${prefs.layersPane === 'left' ? ' is-on' : ''}`}
+                        aria-pressed={prefs.layersPane === 'left'} disabled={!prefs.layersVisible}
+                        onClick={() => onChange({ layersPane: 'left' })}>左侧</button>
+                <button className={`mgis-seg-btn${prefs.layersPane === 'right' ? ' is-on' : ''}`}
+                        aria-pressed={prefs.layersPane === 'right'} disabled={!prefs.layersVisible}
+                        onClick={() => onChange({ layersPane: 'right' })}>右侧</button>
+              </div>
+            </div>
+          )}
           <p className="mgis-pref-note">
             浮层：角上那个按钮常驻，亮着就是面板开着，再点一下收起。
+            窗格：占地图外侧一整列（像 ArcGIS 的内容窗格），地图跟着让位而不是被盖住。
             展示区：图层作为一块排进右侧展示区，角上按钮收掉——栏一收就跟块一起不见，切回浮层就回来。
           </p>
         </div>

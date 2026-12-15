@@ -98,6 +98,9 @@ interface Props {
   cubeRef: RefObject<HTMLButtonElement | null>
   /** 已连接的文件夹：路径选择器里的第二个根（源路径不要求在 catalog 里） */
   roots: string[]
+  /** 外面点名要开哪个算子（功能区的「分析」三个按钮）：key 变了就再执行一次，
+   *  这样连点同一个按钮也能把它重新打开 */
+  want?: { op: string; key: number } | null
   onAddService: (service: ServiceDto) => void
   onRefresh: () => Promise<void>
   notify: (notice: { kind: 'ok' | 'error'; text: string }) => void
@@ -112,6 +115,12 @@ export function OperationDock(props: Props) {
   const flight = useRef<DOMRect | null>(null)
 
   const active = OPERATIONS.find((item) => item.id === open) ?? null
+
+  // 外面点名（「分析」页签那三个按钮）：直接切到那一项。整条显不显示在 App 里已经先摆好了
+  const want = props.want
+  useEffect(() => {
+    if (want) setOpen(want.op)
+  }, [want])
 
   const toggle = (next: boolean) => {
     const source = next ? barRef.current : cubeRef.current

@@ -14,7 +14,7 @@ import { useState } from 'react'
 import { BASEMAPS, baseMapUrl } from '../domain/basemap'
 import {
   ArrowDownIcon, ArrowUpIcon, ChevronIcon, EyeIcon, EyeOffIcon, LocateIcon, MoreIcon,
-  RasterIcon, VectorIcon, XIcon,
+  RasterIcon, StackIcon, VectorIcon, XIcon,
 } from '../view/icons'
 import type { Layer, ServiceDto } from '../contract/types'
 import type { Corner } from './state/prefs'
@@ -24,8 +24,9 @@ interface Props {
    *  board 形态跟着展示区走，没有角，可以不传 */
   corner?: Corner
   /** float = 贴角浮层（带自己的标题条与底栏提示）；
-   *  board = 塞进展示区的一块，标题由外面那层块头承担，自己只留列表 */
-  variant?: 'float' | 'board'
+   *  board = 塞进展示区的一块，标题由外面那层块头承担，自己只留列表；
+   *  pane = 停靠窗格，标题条由外面那层窗格头承担，身子占满整列 */
+  variant?: 'float' | 'board' | 'pane'
   layers: Layer[]                       // 底 → 顶
   activeId: string | null
   /** 当前底图的 id，null = 不要底图 */
@@ -82,8 +83,8 @@ export function LayerPanel(props: Props) {
   }
 
   return (
-    <section className={`mgis-layer-panel${props.variant === 'board'
-      ? ' mgis-layer-panel--board' : ` mgis-layer-panel--${props.corner}`}`}
+    <section className={`mgis-layer-panel${props.variant === 'board' || props.variant === 'pane'
+      ? ` mgis-layer-panel--${props.variant}` : ` mgis-layer-panel--${props.corner}`}`}
              aria-label="图层管理器">
       <header className="mgis-layer-head">
         <b>图层</b>
@@ -130,7 +131,7 @@ export function LayerPanel(props: Props) {
         </button>
 
         {openLayers && rows.length === 0 && (
-          <div className="mgis-layer-empty">左侧「服务」里点一个，就能加到地图</div>
+          <div className="mgis-layer-empty">在「目录 → 服务」里点一个，就能加到地图</div>
         )}
         {openLayers && rows.map((layer) => {
           const active = layer.id === activeId
@@ -226,10 +227,56 @@ export function LayerPanel(props: Props) {
 
       <div className="mgis-layer-foot">
         <div className="mgis-layer-hint">
-          拖拽换叠放顺序 · × 只移出地图，服务还在左侧「服务」里
+          拖拽换叠放顺序 · × 只移出地图，服务还在「目录 → 服务」里
         </div>
       </div>
     </section>
+  )
+}
+
+/** 停靠窗格：照 ArcGIS Pro 的「内容」窗格——一条抬头（图标 + 名字 + 数量 + 清空 + 收起），
+ * 底下整列都是列表，地图跟着让出一列宽度而不是被盖住。
+ *
+ * 为什么不复用浮层那块：浮层是"点开看一下就收掉"的东西，带自己的抬头和脚注；
+ * 窗格是"一直在那儿"的东西，抬头得能收起、也得能说清这是哪一列。
+ * 内容还是同一个 LayerPanel，只是换了个不带自己抬头的版本（variant=pane）。 */
+export function LayerPane(props: Props & {
+  side: 'left' | 'right'
+  /** 收起：等于把图层管理器整体关掉，回头从「视图」页签或界面偏好再叫出来 */
+  onClose: () => void
+}) {
+  const { layers } = props
+  return (
+    <aside className={`mgis-pane mgis-pane--${props.side}`} aria-label="图层窗格">
+      <header className="mgis-pane-head">
+        <StackIcon size={13} />
+        <span className="mgis-pane-title">图层</span>
+        <span className="mgis-layer-count">{layers.length}</span>
+        <span className="mgis-spacer" />
+        {layers.length > 0 && (
+          <button className="mgis-link" onClick={props.onClear}>清空</button>
+        )}
+        <button className="mgis-icon-btn" title="收起图层窗格" aria-label="收起图层窗格"
+                onClick={props.onClose}>
+          <XIcon />
+        </button>
+      </header>
+      <LayerPanel variant="pane"
+                  layers={layers}
+                  activeId={props.activeId}
+                  baseId={props.baseId}
+                  onBase={props.onBase}
+                  onActive={props.onActive}
+                  onToggle={props.onToggle}
+                  onOpacity={props.onOpacity}
+                  onMove={props.onMove}
+                  onReorder={props.onReorder}
+                  onRename={props.onRename}
+                  onLocate={props.onLocate}
+                  onOpen={props.onOpen}
+                  onRemove={props.onRemove}
+                  onClear={props.onClear} />
+    </aside>
   )
 }
 

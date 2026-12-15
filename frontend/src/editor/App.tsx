@@ -7,10 +7,10 @@ import { MapCanvas } from '../view/MapCanvas'
 import { CornerStack } from './CornerStack'
 import { ZoomPad } from '../view/ZoomPad'
 import { FolderPicker } from './FolderPicker'
-import { LayerPanel } from './LayerPanel'
+import { LayerPane, LayerPanel } from './LayerPanel'
 import { LegendBox } from './legend/LegendBox'
 import { OperationDock } from './OperationDock'
-import { Sidebar, NavBar } from './Sidebar'
+import { Sidebar, NavBar, type CatalogTab } from './Sidebar'
 import { Backstage } from './Backstage'
 import { catalogCounts, FilesPanel, ServicesPanel, type CatalogProps } from './CatalogPanels'
 import { CatalogButton } from './CatalogButton'
@@ -28,6 +28,7 @@ import { useLayers } from './state/useLayers'
 import { useMapDoc } from './state/useMapDoc'
 import { HOME } from './state/mapdoc'
 import { initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
+import type { LayerForm, SideX } from './state/prefs'
 import type {
   ChartSlotDto, ChartSpecDto, CogStateDto, Layer, MapDto, MapViewDto, RasterInfoDto, ResourceDto,
   ServiceDto, TableDto,
@@ -180,7 +181,8 @@ export function App() {
     layers,
     view: camera,
     basemap: baseId,
-    layout: { layers: prefs.layersForm, catalog: prefs.catalogForm },
+    // 窗格（pane）是编辑器自己的摆法：分享页只有"展示区块 / 浮层"两种，所以这里照浮层记
+    layout: { layers: prefs.layersForm === 'showcase' ? 'showcase' : 'float', catalog: prefs.catalogForm },
     onOpen: hydrate,
     onNew: resetTo,
   })
@@ -208,6 +210,11 @@ export function App() {
   const [serviceOpen, setServiceOpen] = useState<ServiceDto | null>(null)
   /** 目录区开着没有：默认开，收起后靠角上的目录把手再打开 */
   const [catalogOpen, setCatalogOpen] = useState(true)
+  /** 目录看到哪一栏。提到这里是因为两个外壳（侧栏 / 浮层）和功能区的「数据 → 目录」
+   *  都得是同一栏——各自记一份，切个形态就各说各的 */
+  const [catalogTab, setCatalogTab] = useState<CatalogTab | null>('files')
+  /** 「分析」页签点名要开哪个算子：给工具条一个"打开并选中它"的指令 */
+  const [wantOp, setWantOp] = useState<{ op: string; key: number } | null>(null)
   const [theme, setTheme] = useState<Theme>(initialTheme)
   /** 自己画的缩放按钮要摸到地图实例（Leaflet 的 zoomControl 关掉了） */
   const zoomApi = useRef<{ in: () => void; out: () => void } | null>(null)
@@ -563,6 +570,29 @@ export function App() {
     setMode('share')
   }, [doc.id, notify])
 
+  /** 功能区的「分析」点名开算子：先保证工具条在（整条显示 + 没被收起），再点它那一项 */
+  const openTool = useCallback((op: 'cog' | 'mosaic' | 'expression') => {
+    setWantOp({ op, key: Date.now() })
+    updatePrefs({ dockVisible: true, dockClosed: false })
+  }, [])
+
+  /** 「数据 → 连接文件夹」：先亮出目录（接完就在眼前），再挑目录 */
+  const connectFolder = useCallback(() => {
+    setCatalogOpen(true)
+    setCatalogTab('files')
+    setPicking(true)
+  }, [])
+
+  /** 图层窗格摆哪儿：一律先把它叫出来，再记形态 */
+  const setLayerForm = useCallback((form: LayerForm, side?: SideX) => {
+    updatePrefs({
+      layersForm: form,
+      layersVisible: true,
+      layersClosed: false,
+      ...(side ? { layersPane: side } : {}),
+    })
+  }, [])
+
   return (
     <div className={`mgis-app${backstage ? ' is-backstage' : ''}`}>
       <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)}
@@ -576,7 +606,24 @@ export function App() {
               onSaveAs={saveAs}
               onShare={goShare}
               onBackstage={() => setBackstage(true)}
-              controls={[
+              onConnect={connectFolder}
+              onRefresh={() => { void refresh() }}
+              catalogOpen={catalogOpen}
+              onCatalog={() => setCatalogOpen((value) => !value)}
+              selected={selected
+                ? {
+                  name: selected.name,
+                  onInspect: () => setInfoOpen(true),
+                  onPublish: () => onPublish(selected),
+                }
+                : null}
+              onBasemap={() => updatePrefs({ layersVisible: true, layersForm: 'pane' })}
+              onTool={openTool}
+              dockOpen={prefs.dockVisible && !prefs.dockClosed}
+              onDock={() => updatePrefs(prefs.dockVisible && !prefs.dockClosed
+                ? { dockClosed: true }
+                : { dockVisible: true, dockClosed: false })}
+              panes={[
                 {
                   key: 'catalog', label: '目录', on: prefs.catalogVisible,
                   toggle: () => updatePrefs({ catalogVisible: !prefs.catalogVisible }),
@@ -598,6 +645,9 @@ export function App() {
                   toggle: () => updatePrefs({ zoomVisible: !prefs.zoomVisible }),
                 },
               ]}
+              layerForm={prefs.layersForm}
+              layerSide={prefs.layersPane}
+              onLayerForm={setLayerForm}
               map={{
                 name: doc.name,
                 draft: doc.id === null,
@@ -617,7 +667,32 @@ export function App() {
             side={prefs.catalogCorner.endsWith('l') ? 'left' : 'right'}
             open={catalogOpen}
             onClose={() => setCatalogOpen(false)}
+            tab={catalogTab}
+            onTab={setCatalogTab}
             {...catalog}
+          />
+        )}
+
+        {/* 图层窗格：照 ArcGIS Pro 的「内容」窗格，贴一边占一整列，地图跟着让位。
+           和浮层/展示区是同一个 LayerPanel，只是换了个不带自己抬头的壳 */}
+        {prefs.layersVisible && prefs.layersForm === 'pane' && (
+          <LayerPane
+            side={prefs.layersPane}
+            layers={layers}
+            activeId={activeId}
+            baseId={baseId}
+            onBase={setBaseId}
+            onActive={setActiveId}
+            onToggle={toggle}
+            onOpacity={setOpacity}
+            onMove={move}
+            onReorder={reorder}
+            onRename={onRename}
+            onLocate={onLocate}
+            onOpen={setServiceOpen}
+            onRemove={removeLayer}
+            onClear={clearLayers}
+            onClose={() => updatePrefs({ layersVisible: false })}
           />
         )}
 
@@ -694,8 +769,8 @@ export function App() {
             }} />,
           }] : []),
           // 图层也是"按钮 + 面板"：按钮常驻在角上，亮了就是面板开着，再点一下收起。
-          // 交给展示区时不画这个按钮——那边已经有一块了，再留个方块就是两个入口
-          ...(prefs.layersVisible && !layersOnBoard ? [{
+          // 交给展示区 / 停靠成窗格时不画这个按钮——那边已经有一块了，再留个方块就是两个入口
+          ...(prefs.layersVisible && !layersOnBoard && prefs.layersForm !== 'pane' ? [{
             id: 'layers',
             corner: prefs.layers,
             axis: prefs.queue.layers,
@@ -739,7 +814,7 @@ export function App() {
           }] : []),
         ]} />
 
-        {prefs.layersVisible && !layersOnBoard && !prefs.layersClosed && (
+        {prefs.layersVisible && !layersOnBoard && prefs.layersForm === 'float' && !prefs.layersClosed && (
           <LayerPanel
             corner={prefs.layers}
             layers={layers}
@@ -767,6 +842,7 @@ export function App() {
             closed={prefs.dockClosed}
             onClosed={(dockClosed) => updatePrefs({ dockClosed })}
             cubeRef={dockCube}
+            want={wantOp}
             roots={roots}
             onAddService={onAddService}
             onRefresh={refresh}
@@ -818,6 +894,8 @@ export function App() {
           form="dock"
           corner={prefs.catalogCorner}
           onClose={() => setCatalogOpen(false)}
+          tab={catalogTab}
+          onTab={setCatalogTab}
           {...catalog}
         />
       )}

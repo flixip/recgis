@@ -335,6 +335,26 @@ body {
   border: 1.5px solid currentColor; background: transparent;
 }
 .mgis-rbtn.is-on .mgis-rbtn-dot { background: currentColor; }
+/* 「文件」不算页签：它开的是一整页，所以永远是主色、也不落选中态的那条下划线 */
+.mgis-rtab--file { color: var(--mgis-accent); }
+
+/* 功能区分组里的分段按钮（如「图层窗格：浮层 / 靠左 / 靠右 / 展示区」）：
+   一行小字按钮，横向排，比大按钮矮，但得在组里自己居中——组名要压到底 */
+.mgis-rseg {
+  display: flex; align-self: stretch; margin: 2px 0 3px;
+  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-xs); overflow: hidden;
+}
+.mgis-rseg-btn {
+  display: flex; align-items: center; padding: 0 11px; background: none; cursor: pointer;
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid);
+  border: 0; white-space: nowrap;
+}
+.mgis-rseg-btn + .mgis-rseg-btn { border-left: 1px solid var(--mgis-line-soft); }
+.mgis-rseg-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-rseg-btn.is-on {
+  color: var(--mgis-accent); background: var(--mgis-accent-soft, rgba(47, 111, 237, .14));
+  font-weight: 600;
+}
 
 /* 文件页签点开：一整页后台页，不是下拉。
    进来时从左边快速盖上来（.2s），盖的过程中底下那张地图还在渐隐——
@@ -2245,6 +2265,36 @@ body {
 .mgis-layer-panel--board .mgis-layer-head,
 .mgis-layer-panel--board .mgis-layer-foot { display: none; }
 .mgis-layer-panel--board .mgis-layer-body { max-height: none; }
+
+/* 停靠窗格（图层）：像 ArcGIS Pro 的「内容」窗格——贴一边占一整列，地图让位而不是被盖住。
+   64 系不用：它是编辑器的一列，不是浮在地图上的东西，所以没有阴影、没有圆角、没有浮起动画。
+   order 写在这里而不是 DOM 顺序里：左边那列要排在最外（目录、地图列都在它里头） */
+.mgis-pane {
+  flex: none; width: 264px; height: 100%;
+  display: flex; flex-direction: column; min-height: 0;
+  background: var(--mgis-side-bg);
+}
+.mgis-pane--left { order: 0; border-right: 1px solid var(--mgis-line); }
+.mgis-pane--right { order: 4; border-left: 1px solid var(--mgis-line); }
+.mgis-pane-head {
+  flex: none; display: flex; align-items: center; gap: 6px;
+  height: 38px; padding: 0 6px 0 12px;
+  color: var(--mgis-text-mid); border-bottom: 1px solid var(--mgis-line);
+}
+.mgis-pane-title {
+  font-size: var(--mgis-fs); font-weight: 600; letter-spacing: .04em;
+  color: var(--mgis-text-mid);
+}
+/* 窗格里的图层列表：把浮层那套外壳全脱掉，只留列表，身子占满整列 */
+.mgis-layer-panel--pane {
+  position: static; width: auto; max-height: none; flex: 1; min-height: 0;
+  background: none; border: 0; border-radius: 0; box-shadow: none;
+  animation: none; transition: none;
+  display: flex; flex-direction: column;
+}
+.mgis-layer-panel--pane .mgis-layer-head,
+.mgis-layer-panel--pane .mgis-layer-foot { display: none; }
+.mgis-layer-panel--pane .mgis-layer-body { max-height: none; }
 
 /* 块里的字压在影像上：给一层柔和暗影托着。浅字落在亮色河流、城市名上会散掉，
    而这块底是全透明的——不像图卡有画布兜着 */
