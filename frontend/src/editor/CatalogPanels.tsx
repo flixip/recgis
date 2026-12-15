@@ -8,7 +8,7 @@
  * 折叠状态、添加服务的输入框都归面板自己——它们只描述"这一栏现在长什么样"，
  * 不是应用级状态，换个外壳不该跟过去。
  */
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { BASEMAPS, baseMapUrl } from '../domain/basemap'
 import {
   ChevronIcon, FolderIcon, FolderOpenIcon, GlobeIcon, MapIcon, MoreIcon, PlusIcon, PublishIcon,
@@ -25,12 +25,16 @@ export const MODE_LABEL: Record<string, string> = {
 export interface CatalogProps {
   view: ViewDto | null
   roots: string[]
+  /** 默认目录（工具输出默认落点）：目录里单独一棵树，不和用户连的文件夹混着 */
+  space?: string
   services: ServiceDto[]
   selected: ResourceDto | null
   inspecting: boolean
   busy: string | null
   baseId: string | null
   onBrowse: () => void
+  /** 直接挂一个路径（默认目录被断掉之后点它接回来） */
+  onMount?: (path: string) => void
   onUnmount: (path: string) => void
   onSelect: (resource: ResourceDto) => void
   onPublish: (resource: ResourceDto) => void
@@ -38,6 +42,8 @@ export interface CatalogProps {
   onAddService: (service: ServiceDto) => void
   onOpenService: (service: ServiceDto) => void
   onDeleteService: (service: ServiceDto) => void
+  /** 添加服务的入口：面板里只在「数据服务」抬头留一个 +，表单在浮层里 */
+  onAddServiceOpen?: () => void
   onPublishUrl: (url: string) => void
   onBase: (id: string | null) => void
   /** 目录里的工程文件（`*.mapjson`）：点一下 = 打开这张图。不传就当普通文件看属性 */
@@ -64,19 +70,36 @@ export function catalogCounts(roots: string[], view: ViewDto | null) {
   )
 }
 
-/** 文件夹：连接按钮 + 一棵树。点目录行收起/展开，点文件行看属性 */
+/** 数据来源：两棵树——默认目录（工具输出的默认落点）与文件夹连接。
+ *
+ *  以前顶上挂一个大「连接文件夹」按钮，占掉一整行，而它只在"还没连过"时有意义；
+ *  现在两件事都是树里的一行：接文件夹 = 「文件夹连接」抬头右边那个 +，
+ *  默认目录被断掉时点它自己就接回来。目录因此只剩"树"，没有动作条。 */
 export function FilesPanel(props: CatalogProps) {
-  const { view, roots, selected, inspecting, busy } = props
+  const { view, roots, selected, inspecting, busy, space } = props
   const mounts = useMemo(
     () => buildMounts(roots, view?.resources ?? []),
     [roots, view?.resources],
   )
   const [folded, setFolded] = useState<Set<string>>(new Set())   // 记"收起来的"，默认全展开
+  const [shut, setShut] = useState<Set<string>>(new Set())       // 两个组抬头自己的开合
+
+  /** 服务端给的路径和 roots 里的可能是 `\` 也可能是 `/`：比之前先归一 */
+  const norm = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '')
+  const spaceKey = space ? norm(space) : ''
+  const home = spaceKey ? mounts.find((item) => item.root === spaceKey) : undefined
+  const linked = mounts.filter((item) => item.root !== spaceKey)
 
   const toggleDir = (path: string) => setFolded((current) => {
     const next = new Set(current)
     if (next.has(path)) next.delete(path)
     else next.add(path)
+    return next
+  })
+  const toggleGroup = (id: string) => setShut((current) => {
+    const next = new Set(current)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
     return next
   })
 
@@ -181,72 +204,103 @@ export function FilesPanel(props: CatalogProps) {
     )
   }
 
-  return (
-    <div className="mgis-panel mgis-catalog-panel" role="tabpanel" aria-label="文件夹">
-      <div className="mgis-side-actions">
-        <button className="mgis-btn mgis-btn-primary mgis-btn-flex" onClick={props.onBrowse}>
-          <PlusIcon /><span>连接文件夹</span>
+  /** 组抬头：caret + 图标 + 名字 + 计数，右边可选一个 +（这棵树的"添加"就在这儿） */
+  const groupRow = (opts: {
+    label: string
+    icon: ReactNode
+    open: boolean
+    count?: number
+    state?: string
+    title?: string
+    onRow: () => void
+    onPlus?: () => void
+    plusTitle?: string
+  }) => (
+    <div className="mgis-row mgis-row--group" title={opts.title} onClick={opts.onRow}>
+      <span className={`mgis-row-caret${opts.open ? ' is-open' : ''}`}>
+        <ChevronIcon />
+      </span>
+      <span className="mgis-row-icon is-group">{opts.icon}</span>
+      <span className="mgis-row-name">{opts.label}</span>
+      {opts.count !== undefined && (
+        <span className="mgis-row-count"><em>{opts.count}</em></span>
+      )}
+      {opts.state && <span className="mgis-row-state">{opts.state}</span>}
+      {opts.onPlus && (
+        <button className="mgis-icon-btn mgis-row-add" title={opts.plusTitle ?? '添加'}
+                aria-label={opts.plusTitle ?? '添加'}
+                onClick={(event) => { event.stopPropagation(); opts.onPlus?.() }}>
+          <PlusIcon />
         </button>
-      </div>
+      )}
+    </div>
+  )
+
+  const homeOpen = !shut.has('default')
+  const linksOpen = !shut.has('links')
+  const homeEmpty = home ? home.tree.dirs.length + home.tree.files.length === 0 : true
+  const mountsCount = home ? 1 + linked.length : linked.length
+
+  return (
+    <div className="mgis-panel mgis-catalog-panel" role="tree" aria-label="数据来源">
       <div className="mgis-tree">
-        {mounts.length === 0 && (
-          <div className="mgis-empty">
-            <FolderIcon size={22} />
-            <div>还没有连接文件夹</div>
-            <span>连上以后这里会列出能识别的栅格、矢量与表</span>
-          </div>
+        {space && (
+          <>
+            {groupRow({
+              label: '默认目录',
+              icon: homeOpen ? <FolderOpenIcon /> : <FolderIcon />,
+              open: homeOpen,
+              count: home ? home.raster + home.vector + home.table + home.map : undefined,
+              state: home ? undefined : '未挂载',
+              title: `${space}\n工具输出的默认落点；点行展开，断掉后点它接回来`,
+              onRow: () => {
+                if (!home) props.onMount?.(space)
+                else toggleGroup('default')
+              },
+            })}
+            {homeOpen && home && (
+              <>
+                {home.tree.dirs.map((child) => dirRow(child, 1, home, false))}
+                {home.tree.files.map((file) => fileRow(file, 1))}
+                {homeEmpty && (
+                  <div className="mgis-tree-empty">空目录：工具输出默认落这儿</div>
+                )}
+              </>
+            )}
+          </>
         )}
-        {mounts.map((mount) => dirRow(mount.tree, 0, mount, true))}
+
+        {groupRow({
+          label: '文件夹连接',
+          icon: linksOpen ? <FolderOpenIcon /> : <FolderIcon />,
+          open: linksOpen,
+          count: linked.length,
+          title: '接进来的本地文件夹；+ 就是「连接文件夹」',
+          onRow: () => toggleGroup('links'),
+          onPlus: props.onBrowse,
+          plusTitle: '连接文件夹',
+        })}
+        {linksOpen && (
+          <>
+            {linked.map((mount) => dirRow(mount.tree, 1, mount, true))}
+            {linked.length === 0 && (
+              <div className="mgis-tree-empty">还没有连文件夹，点这一行右边的 + 接一个</div>
+            )}
+          </>
+        )}
       </div>
     </div>
   )
 }
 
-/** 服务：添加外部模板 + 底图单选 + 数据服务列表。表不进地图，点开看结构与列摘要 */
+/** 服务：底图单选 + 数据服务列表。表不进地图，点开看结构与列摘要。
+ *  添加服务的表单搬去了浮层（功能区「数据 → 添加服务」也开那一层），
+ *  这里只在「数据服务」抬头留一个 + 当快捷入口。 */
 export function ServicesPanel(props: CatalogProps) {
   const { services, baseId } = props
-  const [adding, setAdding] = useState(false)
-  const [url, setUrl] = useState('')
-  const [urlError, setUrlError] = useState<string | null>(null)
-
-  const submitUrl = () => {
-    const text = url.trim()
-    if (!text) {
-      setUrlError('先粘一个瓦片模板')
-      return
-    }
-    const missing = ['{z}', '{x}', '{y}'].filter((token) => !text.includes(token))
-    if (missing.length > 0) {
-      setUrlError(`模板里缺 ${missing.join(' / ')}（形如 …/{z}/{x}/{y}.png）`)
-      return
-    }
-    setUrlError(null)
-    setUrl('')
-    setAdding(false)
-    props.onPublishUrl(text)
-  }
 
   return (
     <div className="mgis-panel mgis-catalog-panel" role="tabpanel" aria-label="服务">
-      <div className="mgis-side-actions">
-        <button className={`mgis-btn mgis-btn-flex${adding ? ' is-on' : ''}`}
-                title="粘一个 XYZ 模板，建一个外部服务"
-                onClick={() => { setAdding((value) => !value); setUrlError(null) }}>
-          <ServiceIcon /><span>添加服务</span>
-        </button>
-      </div>
-
-      {adding && (
-        <div className="mgis-side-add">
-          <input className="mgis-input" autoFocus placeholder="https://…/{z}/{x}/{y}.png"
-                 value={url} aria-label="外部瓦片模板"
-                 onChange={(event) => { setUrl(event.target.value); setUrlError(null) }}
-                 onKeyDown={(event) => { if (event.key === 'Enter') submitUrl() }} />
-          <button className="mgis-btn mgis-btn-sm" onClick={submitUrl}>添加</button>
-        </div>
-      )}
-      {urlError && <div className="mgis-note mgis-note--error mgis-side-add-note">{urlError}</div>}
-
       <div className="mgis-tree">
         <div className="mgis-subhead">底图<em>只读 · 单选</em></div>
         {BASEMAPS.map((base) => {
@@ -264,15 +318,22 @@ export function ServicesPanel(props: CatalogProps) {
         })}
         <div role="radio" aria-checked={baseId === null}
              className={`mgis-row mgis-row--base${baseId === null ? ' is-on' : ''}`}
-             title="不挂底图，只看自己的数据"
+             title="先不显示底图：底图组还在，切回来点一张就行"
              onClick={() => props.onBase(null)}>
           <span className="mgis-row-icon is-none"><XIcon /></span>
           <span className="mgis-row-name">无底图</span>
         </div>
 
-        <div className="mgis-subhead">数据服务<em>{services.length}</em></div>
+        <div className="mgis-subhead mgis-subhead--add">数据服务<em>{services.length}</em>
+          {props.onAddServiceOpen && (
+            <button className="mgis-icon-btn mgis-row-add" title="添加服务：粘 URL 或从已发布里挑"
+                    aria-label="添加服务" onClick={props.onAddServiceOpen}>
+              <PlusIcon />
+            </button>
+          )}
+        </div>
         {services.length === 0 && (
-          <div className="mgis-tree-empty">还没有服务：点数据行的 ⤴ 发布，或「添加服务」</div>
+          <div className="mgis-tree-empty">还没有服务：点数据行的 ⤴ 发布，或用「数据 → 添加服务」</div>
         )}
         {services.map((service) => {
           const isTable = service.kind === 'table'

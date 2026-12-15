@@ -256,7 +256,9 @@ body {
   flex: none; display: flex; flex-direction: column;
   background: var(--mgis-header-bg);
   border-bottom: 1px solid var(--mgis-line);
-  position: relative; z-index: 30;
+  /* 要压过 leaflet 的 pane（600/700）和地图上的角件（1020）：功能区里从按钮
+     底下掉出来的那块（添加数据）和组是同一个层叠上下文，nav 只有 30 时会整个钻进地图 */
+  position: relative; z-index: 1030;
 }
 
 /* 标题栏：左品牌 / 中图名 / 右动作。用 grid 是为了让中间那块真居中，
@@ -314,7 +316,7 @@ body {
 /* 「文件」打开时工具行压暗：那会儿在点的是一整列菜单，底下的组不该跟着抢注意力，
    但也不能抽掉——抽掉整条功能区会忽然变矮，工作台跟着跳一下 */
 .mgis-ribbon-tools.is-dim { opacity: .4; pointer-events: none; }
-.mgis-rgroup { display: flex; flex-direction: column; justify-content: space-between; }
+.mgis-rgroup { display: flex; flex-direction: column; justify-content: space-between; position: relative; }
 .mgis-rgroup-body { display: flex; align-items: stretch; gap: 2px; }
 .mgis-rgroup-name {
   margin-top: 2px; padding-bottom: 1px; text-align: center; line-height: 1.25;
@@ -360,6 +362,22 @@ body {
   color: var(--mgis-accent); background: var(--mgis-accent-soft, rgba(47, 111, 237, .14));
   font-weight: 600;
 }
+
+/* 「添加数据」底下那块小表单：从组名下面掉出来，贴着按钮那一列的左边。
+   它是"顺手接个路径"的快捷口，不是必须走完的流程——所以点外面就收 */
+.mgis-rpop {
+  position: absolute; top: calc(100% + 2px); left: 0; z-index: 1300;
+  width: 340px; padding: 9px 10px 8px;
+  display: flex; flex-direction: column; gap: 7px;
+  background: var(--mgis-surface); border: 1px solid var(--mgis-line-strong);
+  border-radius: var(--mgis-radius); box-shadow: var(--mgis-shadow);
+}
+.mgis-rpop-row { display: flex; gap: 6px; }
+.mgis-rpop-foot {
+  display: flex; align-items: baseline; gap: 8px;
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); line-height: 1.4;
+}
+.mgis-rpop-foot > span { flex: 1; min-width: 0; }
 
 /* 「控件位置」：两排小按钮，调的是控件区里选中的那一个。
    和上面 is-on（"这件开着"）分开：is-sel 是"正在被摆弄"，用一圈描边表示，
@@ -1002,7 +1020,7 @@ body {
 }
 .mgis-tool-link:disabled { opacity: .45; cursor: not-allowed; }
 
-/* 标题条下的页签：文件夹 / 服务。点开的那个下沿一道亮线，再点收起。
+/* 标题条下的页签：数据来源 / 服务。点开的那个下沿一道亮线，再点收起。
    名字带 side：浮层详情里已经有一套 .mgis-tabs/.mgis-tab，别撞。 */
 .mgis-side-tabs {
   flex: none; display: flex; gap: 2px; padding: 0 6px;
@@ -1096,6 +1114,13 @@ body {
 .mgis-row--dir { color: var(--mgis-text-strong); }
 .mgis-row--dir.is-mount { font-weight: 550; }
 
+/* 数据来源的两个组抬头（默认目录 / 文件夹连接）：它是一条分组的线，比普通行重一点；
+   右边的 + 是这一组的"添加"，所以常显，不像行尾动作那样要 hover 才出来 */
+.mgis-row--group { color: var(--mgis-text-strong); font-weight: 550; }
+.mgis-row-icon.is-group { color: var(--mgis-icon-dir); }
+.mgis-row-add { flex: none; width: 18px; height: 18px; margin-left: 2px; color: var(--mgis-text-weak); }
+.mgis-row-add:hover { color: var(--mgis-accent); background: var(--mgis-surface-hover); }
+
 .mgis-row-caret {
   flex: none; width: 12px; height: 12px; display: inline-flex; align-items: center;
   justify-content: center; color: var(--mgis-text-faint); transition: transform .12s;
@@ -1147,6 +1172,9 @@ body {
   color: var(--mgis-text-faint); letter-spacing: .03em;
 }
 .mgis-subhead em { margin-left: auto; font-style: normal; }
+/* 抬头里带 "+" 的那种（数据服务）：基线对齐会把按钮拉低，改成居中 */
+.mgis-subhead--add { align-items: center; }
+.mgis-subhead--add .mgis-row-add { margin-left: 2px; }
 
 .mgis-tree-empty { padding: 6px 6px 6px 12px; font-size: var(--mgis-fs-sm); color: var(--mgis-text-faint); }
 
@@ -1595,6 +1623,21 @@ body {
 .mgis-modal-foot {
   display: flex; align-items: center; gap: 8px; padding: 9px 14px;
   border-top: 1px solid var(--mgis-line-soft); background: var(--mgis-surface-3);
+}
+
+/* ---------------------------------------------------------- 添加服务浮层 */
+/* 上一条 URL，下一串已发布的服务：两件事都是"挑一个"或"造一个"，放一层里比拆两处顺手 */
+.mgis-addsvc { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px 14px; }
+.mgis-addsvc-url { display: flex; gap: 6px; }
+.mgis-addsvc-hint { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); line-height: 1.5; }
+.mgis-addsvc-head {
+  display: flex; align-items: baseline; gap: 6px; margin-top: 2px;
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); letter-spacing: .03em;
+}
+.mgis-addsvc-head em { font-style: normal; color: var(--mgis-text-weak); }
+.mgis-addsvc-list {
+  max-height: 44vh; overflow: auto; display: flex; flex-direction: column; gap: 1px;
+  padding: 4px; border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
 }
 
 /* ---------------------------------------------------------- 界面偏好 */

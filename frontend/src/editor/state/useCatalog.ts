@@ -11,6 +11,8 @@ import type { Notice } from './notice'
  */
 export function useCatalog(notify: (notice: Notice) => void) {
   const [roots, setRoots] = useState<string[]>([])
+  /** 默认目录：工具输出默认落这儿，服务端启动时挂成第一个根。目录里单独列一条 */
+  const [space, setSpace] = useState('')
   const [view, setView] = useState<ViewDto | null>(null)
   const [services, setServices] = useState<ServiceDto[]>([])
 
@@ -35,9 +37,14 @@ export function useCatalog(notify: (notice: Notice) => void) {
         notify({ kind: 'error', text: `连不上服务：${error.message}` }))
     refreshServices().catch((error: Error) =>
       notify({ kind: 'error', text: `读服务列表失败：${error.message}` }))
+    api.space()
+      .then((next) => setSpace(next.path))
+      .catch(() => {
+        // 读不到默认空间就只少那一条：连接文件夹照常
+      })
     // 初次加载只跑一次：notify / refresh 都是稳定引用
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return { roots, view, services, setServices, refresh, refreshServices }
+  return { roots, space, view, services, setServices, refresh, refreshServices }
 }

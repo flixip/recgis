@@ -6,6 +6,7 @@ import { TABLE_LIMIT } from '../domain/table'
 import { MapCanvas } from '../view/MapCanvas'
 import { CornerStack } from './CornerStack'
 import { ZoomPad } from '../view/ZoomPad'
+import { AddServiceDialog } from './AddServiceDialog'
 import { FolderPicker } from './FolderPicker'
 import { LayerPane, LayerPanel } from './LayerPanel'
 import { LegendBox } from './legend/LegendBox'
@@ -99,7 +100,7 @@ async function layerOf(service: ServiceDto): Promise<{ layer: Layer; note: strin
 
 export function App() {
   const { notice, notify, clear: clearNotice } = useNotice()
-  const { roots, view, services, setServices, refresh, refreshServices } = useCatalog(notify)
+  const { roots, space, view, services, setServices, refresh, refreshServices } = useCatalog(notify)
   const {
     layers, setLayers, activeId, setActiveId,
     add: addLayer, toggle, setOpacity, move, reorder, keep, remove: removeLayer, clear: clearLayers,
@@ -213,6 +214,8 @@ export function App() {
   const [busy, setBusy] = useState<string | null>(null)
   const [fit, setFit] = useState<{ id: string; key: number } | null>(null)
   const [picking, setPicking] = useState(false)
+  /** 「添加服务」浮层：粘 URL 或从已发布的里挑一个。目录的 + 与功能区按钮共用这一层 */
+  const [addServiceOpen, setAddServiceOpen] = useState(false)
   const [serviceOpen, setServiceOpen] = useState<ServiceDto | null>(null)
   /** 目录区开着没有：默认开，收起后靠角上的目录把手再打开 */
   const [catalogOpen, setCatalogOpen] = useState(true)
@@ -514,11 +517,12 @@ export function App() {
 
   /** 目录这一整份内容：侧栏两种形态和展示区的两块收的是同一份 */
   const catalog: CatalogProps = {
-    view, roots, services, selected,
+    view, roots, space, services, selected,
     inspecting: busy === 'inspect',
     busy,
     baseId,
     onBrowse: () => setPicking(true),
+    onMount,
     onUnmount,
     onSelect,
     onPublish,
@@ -526,6 +530,8 @@ export function App() {
     onAddService,
     onOpenService: (service) => setServiceOpen(service),
     onDeleteService,
+    /* 「服务 → 数据服务」抬头那个 + ：开「添加服务」浮层，和功能区的按钮同一层 */
+    onAddServiceOpen: () => setAddServiceOpen(true),
     onPublishUrl,
     /* 目录 → 服务 里点一张底图：既是"切过去"，也是"挂回来"（叉掉之后还从这儿拿） */
     onBase: chooseBase,
@@ -632,6 +638,8 @@ export function App() {
               onShare={goShare}
               onBackstage={() => setBackstage(true)}
               onConnect={connectFolder}
+              onAddPath={onMount}
+              onAddService={() => setAddServiceOpen(true)}
               onRefresh={() => { void refresh() }}
               catalogOpen={prefs.catalogForm === 'pane' ? prefs.catalogVisible : catalogOpen}
               onCatalog={() => {
@@ -1040,6 +1048,17 @@ export function App() {
 
       {picking && (
         <FolderPicker roots={roots} onClose={() => setPicking(false)} onPick={onPick} />
+      )}
+
+      {/* 添加服务：粘 URL 建外部服务，或从已发布里挑一个入图。目录的 + 与功能区的按钮都开它 */}
+      {addServiceOpen && (
+        <AddServiceDialog
+          services={services}
+          onAdd={(service) => { setAddServiceOpen(false); onAddService(service) }}
+          onOpen={(service) => { setAddServiceOpen(false); setServiceOpen(service) }}
+          onDelete={onDeleteService}
+          onPublishUrl={onPublishUrl}
+          onClose={() => setAddServiceOpen(false)} />
       )}
 
       {/* 文件后台页：盖住整个工作台（地图留在后面渐隐），左栏一条导航、右栏一屏一件事 */}

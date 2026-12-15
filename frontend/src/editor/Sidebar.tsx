@@ -1,6 +1,6 @@
 /** 目录的外壳：标题条 + 页签 + 底栏。
  *
- * 内容在 CatalogPanels 里（文件夹一块、服务一块），因为同一份内容有两个外壳：
+ * 内容在 CatalogPanels 里（数据来源一块、服务一块），因为同一份内容有两个外壳：
  * 这里是从边上推出来 / 浮在角上的"侧栏"，展示区那边是"两块各占一张表高"。
  * 哪个体现在由界面偏好里的 `catalogForm` 决定：sidebar / dock / showcase。
  *
@@ -57,7 +57,7 @@ type RibbonTab = 'home' | 'data' | 'analysis' | 'view'
 
 const RIBBON_TABS: { id: RibbonTab; label: string; hint: string }[] = [
   { id: 'home', label: '开始', hint: '地图文件、共享、外观' },
-  { id: 'data', label: '数据', hint: '连接文件夹、刷新目录、发布服务、底图' },
+  { id: 'data', label: '数据', hint: '添加数据与服务、连接文件夹、刷新目录、底图' },
   { id: 'analysis', label: '分析', hint: '算子：转 COG / 镶嵌 / 波段表达式' },
   { id: 'view', label: '视图', hint: '窗格开关、控件开关与控件位置、展示区' },
 ]
@@ -76,16 +76,18 @@ const PANE_ICONS: Record<string, ReactNode> = {
 const CORNER_ORDER: Corner[] = ['tl', 'bl', 'tr', 'br']
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
-  { id: 'files', label: '文件夹', icon: <FolderIcon size={13} /> },
+  { id: 'files', label: '数据来源', icon: <FolderIcon size={13} /> },
   { id: 'services', label: '服务', icon: <ServiceIcon size={13} /> },
 ]
 
-/** 功能区分组：一排按钮 + 压在底下的组名（Word / ArcGIS Pro 都这么放） */
-function RGroup({ name, children }: { name: string; children: ReactNode }) {
+/** 功能区分组：一排按钮 + 压在底下的组名（Word / ArcGIS Pro 都这么放）。
+ *  `dock` 是"从按钮底下展开的那一块"：定位挂在组上，组名照旧沉底 */
+function RGroup({ name, children, dock }: { name: string; children: ReactNode; dock?: ReactNode }) {
   return (
     <div className="mgis-rgroup">
       <div className="mgis-rgroup-body">{children}</div>
       <div className="mgis-rgroup-name">{name}</div>
+      {dock}
     </div>
   )
 }
@@ -100,6 +102,9 @@ function RButton(props: {
   on?: boolean
   sel?: boolean
   disabled?: boolean
+  /** 它底下挂着一块展开的东西：按下去的 pointerdown 别再冒到 document，
+   *  否则"点一下关掉再点一下打开"会互相抵消，永远关不上 */
+  hold?: boolean
   onClick: () => void
 }) {
   const classes = ['mgis-rbtn', props.on ? 'is-on' : '', props.sel ? 'is-sel' : '']
@@ -109,6 +114,7 @@ function RButton(props: {
             title={props.title ?? props.label}
             aria-pressed={props.on === undefined ? undefined : props.on}
             disabled={props.disabled}
+            onPointerDown={(event) => { if (props.hold) event.stopPropagation() }}
             onClick={props.onClick}>
       {props.icon}
       <span>{props.label}</span>
@@ -164,6 +170,10 @@ export function NavBar(props: {
 
   /** 「数据」页签：接文件夹、重扫一遍、开目录侧栏。都是"往工作区里搬东西"的动作 */
   onConnect: () => void
+  /** 直接按路径接一个文件夹（「添加数据」那块底下的小表单） */
+  onAddPath: (path: string) => void
+  /** 添加服务：一个浮层，粘 URL 或从已发布里挑 */
+  onAddService: () => void
   onRefresh: () => void
   catalogOpen: boolean
   onCatalog: () => void
@@ -193,6 +203,35 @@ export function NavBar(props: {
   /** 控件区里"正在被摆弄"的那一个。默认选图层——它是最常挪的 */
   const [sel, setSel] = useState<string>(() => props.widgets[0]?.key ?? '')
   const picked = props.widgets.find((item) => item.key === sel) ?? props.widgets[0]
+
+  /** 「添加数据」底下那块小表单：开合归它自己，点外面 / Esc 收起来 */
+  const [addOpen, setAddOpen] = useState(false)
+  const [addPath, setAddPath] = useState('')
+  const addRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!addOpen) return
+    const onDown = (event: MouseEvent) => {
+      const node = event.target as HTMLElement | null
+      if (!node) return
+      if (addRef.current?.contains(node)) return
+      if (node.closest('.mgis-rgroup-body')) return   // 组里的按钮自己管开合（见 RButton 的 hold）
+      setAddOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setAddOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [addOpen])
+  const submitPath = () => {
+    const text = addPath.trim()
+    if (!text) return
+    props.onAddPath(text)
+    setAddPath('')
+    setAddOpen(false)
+  }
 
   return (
     <header className="mgis-nav">
@@ -278,6 +317,34 @@ export function NavBar(props: {
 
           {tab === 'data' && (
             <>
+              {/* 「添加数据」：两个入口并着——按路径接一个文件夹（在这排按钮底下展开），
+                  或者开「添加服务」那一层浮层。目录里那两个 + 走的也是这两条 */}
+              <RGroup name="添加数据" dock={addOpen && (
+                <div className="mgis-rpop" ref={addRef} role="dialog" aria-label="连接文件夹">
+                  <div className="mgis-rpop-row">
+                    <input className="mgis-input" autoFocus value={addPath}
+                           placeholder="粘贴绝对路径，如 D:\gisdata"
+                           aria-label="文件夹路径"
+                           onChange={(event) => setAddPath(event.target.value)}
+                           onKeyDown={(event) => { if (event.key === 'Enter') submitPath() }} />
+                    <button className="mgis-btn" disabled={!addPath.trim()}
+                            onClick={submitPath}>连接</button>
+                  </div>
+                  <div className="mgis-rpop-foot">
+                    <button className="mgis-link"
+                            onClick={() => { setAddOpen(false); props.onConnect() }}>浏览…</button>
+                    <span>接进来后出现在「数据来源 → 文件夹连接」</span>
+                  </div>
+                </div>
+              )}>
+                <RButton icon={<PlusIcon size={17} />} label="添加数据" hold on={addOpen}
+                         title={addOpen ? '收起这块小表单' : '按路径接一个文件夹到工作区'}
+                         onClick={() => setAddOpen((value) => !value)} />
+                <RButton icon={<ServiceIcon size={17} />} label="添加服务"
+                         title="粘一个 XYZ 模板，或从已发布的服务里挑一个入图"
+                         onClick={props.onAddService} />
+              </RGroup>
+              <span className="mgis-rsep" />
               <RGroup name="工作空间">
                 <RButton icon={<FolderIcon size={17} />} label="连接文件夹"
                          title="把本地一个文件夹接进目录" onClick={props.onConnect} />
