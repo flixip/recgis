@@ -636,13 +636,23 @@ export function App() {
                 : { dockVisible: true, dockClosed: false })}
               panes={[
                 {
-                  key: 'catalog', label: '目录', on: prefs.catalogVisible,
-                  toggle: () => updatePrefs({ catalogVisible: !prefs.catalogVisible }),
+                  // 窗格 = 工作区里的一列。点一下：开成窗格；再点：这一列收掉。
+                  // 原来是从侧栏/浮层切形态，现在点了就一定是窗格，不会开出一个浮层
+                  key: 'catalog', label: '目录',
+                  on: prefs.catalogVisible && prefs.catalogForm === 'pane',
+                  toggle: () => updatePrefs(prefs.catalogVisible && prefs.catalogForm === 'pane'
+                    ? { catalogVisible: false }
+                    : { catalogVisible: true, catalogForm: 'pane' }),
                 },
                 {
-                  key: 'layers', label: '图层', on: prefs.layersVisible,
-                  toggle: () => updatePrefs({ layersVisible: !prefs.layersVisible }),
+                  key: 'layers', label: '图层',
+                  on: prefs.layersVisible && prefs.layersForm === 'pane',
+                  toggle: () => updatePrefs(prefs.layersVisible && prefs.layersForm === 'pane'
+                    ? { layersVisible: false }
+                    : { layersVisible: true, layersForm: 'pane', layersClosed: false }),
                 },
+              ]}
+              widgets={[
                 {
                   key: 'legends', label: '图例', on: prefs.legendsVisible,
                   toggle: () => updatePrefs({ legendsVisible: !prefs.legendsVisible }),

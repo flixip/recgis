@@ -531,9 +531,8 @@ body {
   gap: var(--mgis-gutter-w); padding: var(--mgis-gutter-w);
   background: var(--mgis-gutter);
 }
-/* 会占列的几样都是卡：圆角 + 裁掉边角，和那道缝一起构成"分块"的观感 */
-.mgis-pane, .mgis-rail, .mgis-stage,
-.mgis-cat--sidebar.is-open .mgis-side { border-radius: var(--mgis-radius); overflow: hidden; }
+/* 窗格不切圆角：这是"工作区里的一列"，不是浮起来的卡片——圆角会让贴边那列看着发飘。
+   分块只靠那道深灰缝（下面的 gap/padding），边都是直角 */
 /* 侧栏收起时宽度是 0，可 gap 还会在它前后各留一条缝：用负边距吃掉，免得地图边上凭空多出一道 */
 .mgis-cat--sidebar:not(.is-open) { margin-inline: calc(var(--mgis-gutter-w) * -1); }
 

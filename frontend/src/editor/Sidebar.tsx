@@ -157,8 +157,12 @@ export function NavBar(props: {
   dockOpen: boolean
   onDock: () => void
 
-  /** 「视图」页签：窗格显隐。和界面偏好是同一份开关，页签只是个更快的入口 */
+  /** 「视图」页签分成两拨，界线是"它在哪儿"：
+ *  窗格 = 占工作区一列（目录、图层），开出来和工作区一起排，地图让位；
+ *  控件 = 浮在地图上的小件（图例、工具条、缩放），不占列、盖在画布上。
+ *  点了窗格，开出来的就一定是一列，不会是浮层——反过来也一样。 */
   panes: { key: string; label: string; on: boolean; toggle: () => void }[]
+  widgets: { key: string; label: string; on: boolean; toggle: () => void }[]
   /** 图层窗格摆哪儿：浮层 / 停靠左 / 停靠右 / 交给展示区 */
   layerForm: LayerForm
   /** 停靠在左还是右（只跟 layerForm = pane 一起用） */
@@ -312,12 +316,22 @@ export function NavBar(props: {
                   <RButton key={item.key} on={item.on}
                            icon={PANE_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
                            label={item.label}
-                           title={`${item.on ? '隐藏' : '显示'}${item.label}`}
+                           title={item.on ? `收起${item.label}窗格` : `把${item.label}开成窗格（占一列）`}
                            onClick={item.toggle} />
                 ))}
               </RGroup>
               <span className="mgis-rsep" />
-              <RGroup name="图层窗格">
+              <RGroup name="控件">
+                {props.widgets.map((item) => (
+                  <RButton key={item.key} on={item.on}
+                           icon={PANE_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
+                           label={item.label}
+                           title={`${item.on ? '隐藏' : '显示'}${item.label}（浮在地图上）`}
+                           onClick={item.toggle} />
+                ))}
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="图层位置">
                 {/* 停靠在哪儿：ArcGIS Pro 的内容窗格也是这一路——能钉在左边，也能拆成浮的 */}
                 <div className="mgis-rseg" role="group" aria-label="图层管理器形式">
                   <button className={`mgis-rseg-btn${props.layerForm === 'float' ? ' is-on' : ''}`}
