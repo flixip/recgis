@@ -132,7 +132,11 @@
   max-height: calc(100% - 16px);
 }
 .mgis-share-tray > * { pointer-events: auto; flex: none; }
-.mgis-share-tray-item { display: flex; flex-direction: column; min-width: 0; max-width: 100%; }
+/* 一件控件 = 托盘里的一格：常驻方块按钮和它展开的面板（图层/目录）上下摞，隔 8px。
+   左角贴左、右角贴右，方块跟着面板的外缘对齐 */
+.mgis-share-tray-item { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; max-width: 100%; }
+.mgis-share-tray.is-right-top .mgis-share-tray-item,
+.mgis-share-tray.is-right-bottom .mgis-share-tray-item { align-items: flex-end; }
 .mgis-share-tray.is-left-top {
   top: 8px; left: var(--mgis-tray-l); align-items: flex-start;
 }

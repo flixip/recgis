@@ -437,6 +437,28 @@ body {
 .mgis-rpos-btn:disabled { color: var(--mgis-text-faint); opacity: .45; cursor: default; }
 .mgis-rpos-empty { font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); padding: 0 4px; }
 
+/* 「显隐」控制区：六件控件各一个开关（亮着 = 分享页上显示着，点一下隐掉 / 再点亮回来）。
+   和「控件」那一排的选中（is-sel）分开：选中只管「控件位置」在调谁，这里只管显隐 */
+.mgis-rvis { display: flex; align-self: center; }
+.mgis-rvis-btn {
+  box-sizing: border-box;
+  min-width: 34px; height: 17px; padding: 0 6px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: var(--mgis-fs-xs); line-height: 1; white-space: nowrap;
+  color: var(--mgis-text-mid); background: none; cursor: pointer;
+  border: 1px solid var(--mgis-line); border-left: 0;
+}
+.mgis-rvis-btn:first-child {
+  border-left: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius-xs) 0 0 var(--mgis-radius-xs);
+}
+.mgis-rvis-btn:last-child { border-radius: 0 var(--mgis-radius-xs) var(--mgis-radius-xs) 0; }
+.mgis-rvis-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-rvis-btn.is-on {
+  color: var(--mgis-accent); background: var(--mgis-accent-soft, rgba(47, 111, 237, .14));
+  font-weight: 600;
+}
+
 /* 文件页签点开：一整页后台页，不是下拉。
    进来时从左边快速盖上来（.2s），盖的过程中底下那张地图还在渐隐——
    两段一起走，眼睛读到的是"翻到另一页"，不是"弹了个框" */
@@ -1423,7 +1445,11 @@ body {
   pointer-events: none;
 }
 .mgis-sharew > * { pointer-events: auto; }
-.mgis-sharew-item { display: flex; flex-direction: column; min-width: 0; max-width: 100%; }
+/* 一件控件 = 托盘里的一格：常驻方块按钮和它展开的面板（图层/目录）上下摞，隔 8px。
+   左角贴左、右角贴右，方块跟着面板的外缘对齐 */
+.mgis-sharew-item { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; max-width: 100%; }
+.mgis-sharew.is-tr .mgis-sharew-item,
+.mgis-sharew.is-br .mgis-sharew-item { align-items: flex-end; }
 .mgis-sharew.is-stack { max-height: calc(100% - 24px); overflow: auto; scrollbar-width: none; }
 .mgis-sharew.is-stack::-webkit-scrollbar { width: 0; height: 0; }
 .mgis-sharew.is-tl { left: calc(10px + var(--mgis-tray-l, 0px)); top: 10px; align-items: flex-start; }

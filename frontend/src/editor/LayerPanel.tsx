@@ -49,8 +49,6 @@ interface Props {
   onOpen: (service: ServiceDto) => void
   onRemove: (id: string) => void
   onClear: () => void
-  /** 浮层抬头上的收起：收起成角上的小方块（分享页控件用；工作区浮层不传） */
-  onCollapse?: () => void
 }
 
 /** 表进不了图层面板：这里的映射只为了类型闭合，不会真的渲染出"表" */
@@ -101,12 +99,6 @@ export function LayerPanel(props: Props) {
         <span className="mgis-spacer" />
         {layers.length > 0 && (
           <button className="mgis-link" onClick={props.onClear}>清空</button>
-        )}
-        {props.onCollapse && (
-          <button className="mgis-icon-btn" title="收起图层管理器" aria-label="收起图层管理器"
-                  onClick={props.onCollapse}>
-            <XIcon size={12} />
-          </button>
         )}
       </header>
 

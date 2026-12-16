@@ -595,20 +595,16 @@ export function NavBar(props: {
           {activeTab === 'share' && (
             <>
               <RGroup name="控件">
-                {/* 分享页上一切皆控件：六件都是"开 + 贴哪个角"，同角的叠成一列。
-                    图层管理器和目录不再是窗格——它们和缩放、图例区、图表区、署名一起摆 */}
-                {SHARE_WIDGET_KEYS.map((item) => {
-                  const cur = props.shareView[item.key]
-                  return (
-                    <RButton key={item.key} on={cur.on} sel={sharePick === item.key}
-                             icon={SHARE_ICONS[item.key]}
-                             label={item.label}
-                             title={cur.on
-                               ? `${item.label}开着，再点一下收起来；选中后可在「控件位置」里挪`
-                               : `把${item.label}摆到分享页上`}
-                             onClick={() => { setSharePick(item.key); props.onShareWidget(item.key, !cur.on) }} />
-                  )
-                })}
+                {/* 分享页上一切皆控件：六件都是"贴哪个角"，同角的叠成一列。
+                    这里只负责**选中**（选谁，「控件位置」就在调谁）；开没开归旁边「显隐」那一组——
+                    选中是选中、显隐是显隐，不再混在一个按钮里 */}
+                {SHARE_WIDGET_KEYS.map((item) => (
+                  <RButton key={item.key} sel={sharePick === item.key}
+                           icon={SHARE_ICONS[item.key]}
+                           label={item.label}
+                           title={`选中${item.label}，在「控件位置」里把它挪到某个角`}
+                           onClick={() => setSharePick(item.key)} />
+                ))}
               </RGroup>
               <span className="mgis-rsep" />
               <RGroup name="控件位置">
@@ -629,6 +625,23 @@ export function NavBar(props: {
                       )
                     })}
                   </div>
+                </div>
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="显隐">
+                {/* 显|隐控制区：六件控件各一个开关，亮着 = 分享页上显示着，点一下隐掉 / 再点亮回来。
+                    和「控件」那一排的选中分开：选中只说「控件位置」在调谁，显隐才是开关 */}
+                <div className="mgis-rvis" role="group" aria-label="控件显隐">
+                  {SHARE_WIDGET_KEYS.map((item) => {
+                    const on = props.shareView[item.key].on
+                    return (
+                      <button key={item.key}
+                              className={`mgis-rvis-btn${on ? ' is-on' : ''}`}
+                              aria-pressed={on}
+                              title={on ? `「${item.label}」显示着，点一下隐藏` : `「${item.label}」隐着，点一下显示`}
+                              onClick={() => props.onShareWidget(item.key, !on)}>{item.label}</button>
+                    )
+                  })}
                 </div>
               </RGroup>
               <span className="mgis-rsep" />
@@ -747,8 +760,6 @@ export function Sidebar(props: CatalogProps & {
   onResize?: (width: number) => void
   onResizeDone?: (width: number) => void
   onClose?: () => void
-  /** 收起按钮的提示语：默认「关闭目录」；分享页控件里是「收起目录」（收成角上的小方块） */
-  closeLabel?: string
   /** 看到哪一栏由外面说了算：功能区的「数据 → 目录」要能直接指到服务那一栏，
    *  几个外壳（侧栏 / 浮层 / 窗格）也得是同一个页签，不然切形态就各记各的 */
   tab?: Tab | null
@@ -797,8 +808,7 @@ export function Sidebar(props: CatalogProps & {
         )}
         <div className="mgis-spacer" />
         {(dock || pane) && props.onClose && (
-          <button className="mgis-icon-btn" title={props.closeLabel ?? '关闭目录'}
-                  aria-label={props.closeLabel ?? '关闭目录'}
+          <button className="mgis-icon-btn" title="关闭目录" aria-label="关闭目录"
                   onClick={props.onClose}>
             <XIcon />
           </button>

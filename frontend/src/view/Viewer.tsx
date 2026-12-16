@@ -247,14 +247,8 @@ export function Viewer({
         <b>{isControl ? '图层管理' : '图层'}</b>
         <span className="mgis-layer-count">{rows.length}</span>
         <span className="mgis-spacer" />
-        {/* 控件那一版没有这个 ×：收起/展开由托盘上那颗常驻按钮管，
-            面板里再放一个× 就是同一件事两个入口 */}
-        {!isControl && (
-          <button className="mgis-icon-btn" title="收起图层" aria-label="收起图层"
-                  onClick={() => setPanelOpen(false)}>
-            <XIcon size={12} />
-          </button>
-        )}
+        {/* 面板里不放 ×：开合只认托盘上那颗常驻方块按钮（控件那版和分享页同一套，
+            同一件事两个入口只会打架） */}
       </header>
       {isControl && (
         <div className="mgis-layer-sec">
@@ -374,14 +368,14 @@ export function Viewer({
     </section>
   )
 
-  /** 图层这块：控件那一版是"常驻按钮 + 面板"（按钮管开合，和 vgfs 地图一样），
-      分享页还是"面板 / 收起后一个方块"——那块没有开合按钮的意义，面板本身就能收。 */
-  const layerBlock = isControl ? (
+  /** 图层这块：常驻方块按钮 + 面板（按钮管开合，和 vgfs 地图一样）。
+      面板自己不带叉——分享页和插件控件版都是这一副：点按钮显/隐面板 */
+  const layerBlock = (
     <>
       <button
         className={`mgis-cube mgis-share-layers-cube${panelOpen ? ' is-on' : ''}`}
-        title={panelOpen ? '收起图层' : '图层管理'}
-        aria-label={panelOpen ? '收起图层' : '图层管理'}
+        title={panelOpen ? '收起图层' : isControl ? '图层管理' : '展开图层'}
+        aria-label={panelOpen ? '收起图层' : isControl ? '图层管理' : '展开图层'}
         aria-expanded={panelOpen}
         onClick={() => setPanelOpen((value) => !value)}
       >
@@ -389,11 +383,6 @@ export function Viewer({
       </button>
       {panelOpen && layerPanel}
     </>
-  ) : panelOpen ? layerPanel : (
-    <button className="mgis-cube mgis-share-layers-cube" title="展开图层" aria-label="展开图层"
-            onClick={() => setPanelOpen(true)}>
-      <StackIcon size={16} />
-    </button>
   )
 
   /** 目录（只读版）：这张图用到的服务清单——图层 + 图表引用的表服务。
@@ -416,11 +405,6 @@ export function Viewer({
       <header className="mgis-layer-head">
         <b>目录</b>
         <span className="mgis-layer-count">{catalogRows.length}</span>
-        <span className="mgis-spacer" />
-        <button className="mgis-icon-btn" title="收起目录" aria-label="收起目录"
-                onClick={() => setCatalogOpen(false)}>
-          <XIcon size={12} />
-        </button>
       </header>
       <div className="mgis-share-list">
         {catalogRows.length === 0 && <div className="mgis-layer-empty">这张图还没有服务</div>}
@@ -476,11 +460,17 @@ export function Viewer({
   }
   if (paneMode && layersOn) pushTray(layersCorner, 'layers', layerBlock)
   if (paneMode && catalogOn) {
-    pushTray(catalogCorner, 'catalog', catalogOpen ? catalogPanel : (
-      <button className="mgis-cube" title="展开目录" aria-label="展开目录"
-              onClick={() => setCatalogOpen(true)}>
-        <FolderIcon size={16} />
-      </button>
+    pushTray(catalogCorner, 'catalog', (
+      <>
+        <button className={`mgis-cube mgis-share-catalog-cube${catalogOpen ? ' is-on' : ''}`}
+                title={catalogOpen ? '收起目录' : '展开目录'}
+                aria-label={catalogOpen ? '收起目录' : '展开目录'}
+                aria-expanded={catalogOpen}
+                onClick={() => setCatalogOpen((value) => !value)}>
+          <FolderIcon size={16} />
+        </button>
+        {catalogOpen && catalogPanel}
+      </>
     ))
   }
   /** 图例：只摆真开着图例的层；一份都没有时什么都不画（观众的页面不放虚线占位） */

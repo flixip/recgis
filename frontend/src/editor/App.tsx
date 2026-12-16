@@ -237,9 +237,9 @@ export function App() {
   /** 分享页图表区空着时，dock 上的 + 打开「添加图表」浮层：从表服务里挑一张摆进图表区 */
   const [chartPickOpen, setChartPickOpen] = useState(false)
   const [chartBusyId, setChartBusyId] = useState<string | null>(null)
-  /** 分享页上的「图层」「目录」两件控件能收起：收起后角上留一颗小方块（控件自己的一部分），
-   *  点它再展开。只是看的那一面的事，不写进文档 */
-  const [shareFolded, setShareFolded] = useState<{ layers?: boolean; catalog?: boolean }>({})
+  /** 分享页上的「图层」「目录」：角上那颗小方块按钮常驻，点它显/隐面板；面板自己不带叉。
+   *  只是看的那一面的事，不写进文档 */
+  const [sharePanel, setSharePanel] = useState({ layers: true, catalog: true })
   /** 目录区开着没有：默认开，收起后靠角上的目录把手再打开 */
   const [catalogOpen, setCatalogOpen] = useState(true)
   /** 目录看到哪一栏。提到这里是因为两个外壳（侧栏 / 浮层）和功能区的「数据 → 目录」
@@ -778,9 +778,9 @@ export function App() {
 
   const setShareWidget = useCallback((key: ShareWidgetKey, on: boolean) => {
     setShareView((current) => ({ ...current, [key]: { ...current[key], on } }))
-    // 重新打开控件时给展开态：收起只是"这一眼看小方块"，不该带到下一次开
+    // 重新打开控件时面板给展开态：之前点合了是上一下的事，不该带到下一次开
     if (on && (key === 'layers' || key === 'catalog')) {
-      setShareFolded((current) => ({ ...current, [key]: false }))
+      setSharePanel((current) => ({ ...current, [key]: true }))
     }
   }, [])
   const setShareCorner = useCallback((key: ShareWidgetKey, corner: string) => {
@@ -831,46 +831,55 @@ export function App() {
           }} />
         )
       } else if (item.key === 'layers') {
-        /* 收起后角上留一颗小方块（和缩放、目录把手同一个壳），点它再展开——
-           小方块是这件控件自己的收起态，不是"关掉控件"（关控件归分享页签的开关） */
-        body = shareFolded.layers ? (
-          <button className="mgis-cube mgis-sharew-cube" title="展开图层管理器"
-                  aria-label="展开图层管理器"
-                  onClick={() => setShareFolded((cur) => ({ ...cur, layers: false }))}>
-            <StackIcon size={16} />
-          </button>
-        ) : (
-          <LayerPanel corner={corner as Corner}
-                      layers={layers}
-                      activeId={activeId}
-                      baseId={baseId}
-                      bases={basemapIds}
-                      onBase={chooseBase}
-                      onRemoveBase={removeBase}
-                      onActive={setActiveId}
-                      onToggle={toggle}
-                      onOpacity={setOpacity}
-                      onMove={move}
-                      onReorder={reorder}
-                      onRename={onRename}
-                      onLocate={onLocate}
-                      onOpen={setServiceOpen}
-                      onRemove={removeLayer}
-                      onClear={clearLayers}
-                      onCollapse={() => setShareFolded((cur) => ({ ...cur, layers: true }))} />
+        /* 角上小方块按钮常驻（和缩放、目录把手同一副壳），点它显/隐图层管理器面板；
+           面板自己不带叉——开关只认这颗常驻按钮（Viewer 控件版同一个语义） */
+        const open = sharePanel.layers
+        body = (
+          <>
+            <button className={`mgis-cube mgis-sharew-cube${open ? ' is-on' : ''}`}
+                    title={open ? '收起图层管理器' : '展开图层管理器'}
+                    aria-label={open ? '收起图层管理器' : '展开图层管理器'}
+                    aria-expanded={open}
+                    onClick={() => setSharePanel((cur) => ({ ...cur, layers: !cur.layers }))}>
+              <StackIcon size={16} />
+            </button>
+            {open && (
+              <LayerPanel corner={corner as Corner}
+                          layers={layers}
+                          activeId={activeId}
+                          baseId={baseId}
+                          bases={basemapIds}
+                          onBase={chooseBase}
+                          onRemoveBase={removeBase}
+                          onActive={setActiveId}
+                          onToggle={toggle}
+                          onOpacity={setOpacity}
+                          onMove={move}
+                          onReorder={reorder}
+                          onRename={onRename}
+                          onLocate={onLocate}
+                          onOpen={setServiceOpen}
+                          onRemove={removeLayer}
+                          onClear={clearLayers} />
+            )}
+          </>
         )
       } else if (item.key === 'catalog') {
-        body = shareFolded.catalog ? (
-          <button className="mgis-cube mgis-sharew-cube" title="展开目录"
-                  aria-label="展开目录"
-                  onClick={() => setShareFolded((cur) => ({ ...cur, catalog: false }))}>
-            <FolderIcon size={16} />
-          </button>
-        ) : (
-          <Sidebar form="dock" corner={corner as Corner}
-                   closeLabel="收起目录"
-                   onClose={() => setShareFolded((cur) => ({ ...cur, catalog: true }))}
-                   tab={catalogTab} onTab={setCatalogTab} {...catalog} />
+        const open = sharePanel.catalog
+        body = (
+          <>
+            <button className={`mgis-cube mgis-sharew-cube${open ? ' is-on' : ''}`}
+                    title={open ? '收起目录' : '展开目录'}
+                    aria-label={open ? '收起目录' : '展开目录'}
+                    aria-expanded={open}
+                    onClick={() => setSharePanel((cur) => ({ ...cur, catalog: !cur.catalog }))}>
+              <FolderIcon size={16} />
+            </button>
+            {open && (
+              <Sidebar form="dock" corner={corner as Corner}
+                       tab={catalogTab} onTab={setCatalogTab} {...catalog} />
+            )}
+          </>
         )
       } else if (item.key === 'legend') {
         body = legendShown.length > 0 ? (
