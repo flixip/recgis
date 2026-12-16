@@ -41,6 +41,19 @@ app.include_router(cog.router, tags=["COG"])
 CMAP = create_colormap_dependency(default_cmap)
 
 
+def _blank_png() -> bytes:
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    Image.new("RGBA", (256, 256), (0, 0, 0, 0)).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+_BLANK_PNG = _blank_png()
+
+
 @app.get("/mosaic/tiles/{tileMatrixSetId}/{z}/{x}/{y}.png")
 def mosaic_tile(
     z: int,
@@ -54,7 +67,7 @@ def mosaic_tile(
     post_process=Depends(ALGORITHMS.dependency),
 ):
     """从镶嵌描述里拼一块瓦片：只读相交的源，重叠区后来的压住先来的。"""
-    from rio_tiler.errors import TileOutsideBounds
+    from rio_tiler.errors import EmptyMosaicError, TileOutsideBounds
 
     doc = mosaic_source.load(url)
     try:
@@ -64,6 +77,10 @@ def mosaic_tile(
         # 这一格没有源覆盖不是错误：地图会把边界外的空瓦片当"没东西"跳过。
         # 不给它翻成 404 的话 FastAPI 只能回 500，前端日志里全是假故障。
         raise HTTPException(status_code=404, detail="这格没有源覆盖") from None
+    except EmptyMosaicError:
+        # 极低缩放（如 z0）一整块源不足一个输出像素时，可能落不进像元中心：
+        # 返回透明瓦片，让地图继续加载别的级，别把"小到看不见"翻成 500。
+        return Response(content=_BLANK_PNG, media_type="image/png")
     if post_process:
         image = post_process(image)
     content, media_type = render_image(

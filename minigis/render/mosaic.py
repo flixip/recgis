@@ -86,6 +86,92 @@ def assets(doc: dict, *, x: int, y: int, z: int, tms: Any | None = None) -> list
     return merged
 
 
+def _below_overview(src: Any, x: int, y: int, z: int, *, tilesize: int | None = None,
+                    **kwargs: Any):
+    """请求层级低于源最粗概览时的取图路径：先读小图，再重投影，别铺原生分辨率。
+
+    rio-tiler 的 `Reader.tile` 在 z < dataset.minzoom 时会走 WarpedVRT，并在低缩放
+    下把 VRT 按源的原生分辨率铺满整块瓦片。我们的源是 12 波段 float64、约 7k×7k：
+    一块 z=4 瓦片会被铺成十万像素见方，GDAL 读满全部波段就能吃掉几个 GB、跑几分钟；
+    Cesium 一开局从 z=0 铺地球，几块这种瓦片并发进来，内存直接起飞。
+
+    这里不再把重投影交给 rio-tiler 的虚拟栅格，而是两步都只碰小数组：
+      1. 在源自己的 CRS 里按「源在目标瓦片里占多少像素」降采样读一次（rasterio
+         会自然走到 COG 概览层）；
+      2. 把这张小图 reproject 到 256×256 的目标 WebMercator 瓦片。
+    返回值与 `Reader.tile` 同形，掩膜标出源外/空值，后面的 mosaic_reader 不用改。
+    """
+    import math
+
+    import numpy as np
+    from rasterio.enums import Resampling
+    from rasterio.transform import from_bounds
+    from rasterio.warp import reproject, transform_bounds
+    from rio_tiler.errors import TileOutsideBounds
+    from rio_tiler.expression import parse_expression
+    from rio_tiler.models import BoundingBox, ImageData
+
+    tms = _tms()
+    from morecantile.models import Tile
+
+    tile = Tile(x=x, y=y, z=z)
+    left, bottom, right, top = tms.xy_bounds(tile)
+    size = tilesize or 256
+    dst_crs = tms.rasterio_crs
+    tile_transform = from_bounds(left, bottom, right, top, size, size)
+
+    src_crs = src.dataset.crs
+    try:
+        sb = transform_bounds(src_crs, dst_crs, *tuple(src.dataset.bounds), densify_pts=21)
+    except Exception:  # noqa: BLE001
+        sb = None
+    if sb and all(math.isfinite(v) for v in sb):
+        if not (sb[2] > left and sb[0] < right and sb[3] > bottom and sb[1] < top):
+            raise TileOutsideBounds(f"Tile(x={x}, y={y}, z={z}) is outside bounds")
+
+    # 源在目标瓦片里占多少像素，预览就至少取多大（再大也只是浪费）；上限防止异常值。
+    pixel = (right - left) / size
+    need = 1024.0
+    if sb:
+        need = max((sb[2] - sb[0]) / pixel, (sb[3] - sb[1]) / pixel)
+    preview = max(16, min(int(math.ceil(need)), 1024)) if math.isfinite(need) else 1024
+
+    read_indexes = parse_expression(kwargs["expression"]) if kwargs.get("expression") else kwargs.get("indexes")
+    read_kwargs: dict[str, Any] = {}
+    if kwargs.get("nodata") is not None:
+        read_kwargs["nodata"] = kwargs["nodata"]
+    if kwargs.get("unscale"):
+        read_kwargs["unscale"] = True
+    resampling = kwargs.get("resampling_method")
+    if resampling is not None:
+        read_kwargs["resampling_method"] = (resampling.name
+                                            if isinstance(resampling, Resampling) else resampling)
+    img = src.read(indexes=read_indexes, max_size=preview, **read_kwargs)
+    if kwargs.get("expression"):
+        img = img.apply_expression(kwargs["expression"])
+
+    method = kwargs.get("reproject_method")
+    if isinstance(method, Resampling):
+        method = method.name
+    resampling_warp = Resampling[method] if method else Resampling.nearest
+    arr = img.array.astype("float64", copy=True)
+    filled = arr.filled(np.nan)
+    dst = np.full((filled.shape[0], size, size), np.nan, dtype=np.float64)
+    for index in range(filled.shape[0]):
+        reproject(
+            source=filled[index], destination=dst[index],
+            src_transform=img.transform, src_crs=img.crs or src_crs,
+            src_nodata=np.nan, dst_transform=tile_transform, dst_crs=dst_crs,
+            dst_nodata=np.nan, resampling=resampling_warp,
+        )
+    return ImageData(
+        np.ma.array(dst, mask=~np.isfinite(dst)),
+        assets=[getattr(src, "input", "")],
+        bounds=BoundingBox(left, bottom, right, top),
+        crs=dst_crs,
+    )
+
+
 def read(doc: dict, *, x: int, y: int, z: int, tilesize: int | None = None,
          **kwargs: Any):
     """拼一块瓦片：返回 ImageData（与单文件 Reader.tile 同形）。
@@ -104,10 +190,15 @@ def read(doc: dict, *, x: int, y: int, z: int, tilesize: int | None = None,
 
     def _one(asset: str, *args: Any, **kw: Any):
         with Reader(asset) as src:
+            if args and args[2] < src.minzoom:
+                return _below_overview(src, *args, **kw)
             return src.tile(*args, **kw)
 
+    # 低于索引层级的瓦片本来就会走概览降采样；源文件按顺序读，避免一个瓦片里
+    # 6 个 COG 同时被打开、再乘上多个并发瓦片请求把内存峰值放大。
+    extra = {"threads": 1} if z < int(doc.get("minzoom") or 0) else {}
     data, _ = mosaic_reader(list(reversed(urls)), _one, x, y, z, tilesize=tilesize,
-                            pixel_selection=defaults.FirstMethod, **kwargs)
+                            pixel_selection=defaults.FirstMethod, **extra, **kwargs)
     return data
 
 
