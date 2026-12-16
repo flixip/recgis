@@ -421,19 +421,78 @@ def _blank_tile() -> bytes:
 BLANK_TILE: Final = _blank_tile()
 
 
-def _tile_covers(z: int, x: int, y: int, path: str) -> bool:
-    """这块瓦片和数据的四至有没有交集。
+@lru_cache(maxsize=256)
+def _native_bounds_cached(path: str, stamp: tuple[float, int]):
+    """(path, mtime, size) -> (原生 CRS, 原生四至)；和 rio-tiler 的 tile_exists 同一份输入。"""
+    import rasterio
 
-    rio-tiler 碰到完全不相交的瓦片是抛 `TileOutsideBounds`（titiler 转成 500），
-    前端只会看到一串报错、图层不画；这里提前给一张透明瓦片，
-    情况跟"瓦片在数据里但全是空值"长得一样，前端不必区分。
+    with rasterio.open(path) as src:
+        return src.crs, tuple(src.bounds)
+
+
+def _native_bounds(path: str):
+    target = Path(path)
+    try:
+        stat = target.stat()
+        stamp = (stat.st_mtime, stat.st_size)
+    except OSError as exc:
+        raise HTTPException(404, f"读不到 {path}：{exc.strerror or exc}") from exc
+    return _native_bounds_cached(path, stamp)
+
+
+def _normalize_bounds(bounds: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
+    """和 rio_tiler.utils.normalize_bounds 一致：统一成 (minx, miny, maxx, maxy)。"""
+    return (min(bounds[0], bounds[2]), min(bounds[1], bounds[3]),
+            max(bounds[0], bounds[2]), max(bounds[1], bounds[3]))
+
+
+def _tile_covers(z: int, x: int, y: int, path: str) -> bool:
+    """这块瓦片和数据有没有交集——与 rio-tiler 的 tile_exists 同口径。
+
+    rio-tiler 碰到不相交的瓦片会抛 `TileOutsideBounds`（titiler 默认路由不接，
+    变成 500）；这里提前判断并给透明瓦片，前端不必区分"越界"和"全空值"。
+
+    栅格必须把 WebMercator 瓦片范围按 densify_pts=21 变换到**数据原生 CRS**，
+    再与原生 src.bounds 比较：只看 WGS84 轴对齐包围盒会被投影弯曲骗到
+    （UTM 数据的南缘在 WGS84 里是弧线，边界瓦片可能擦着包围盒却没有真实交集）。
+    比较式也与 rio-tiler 完全相同（左闭右开的那一组不等号）。
+    镶嵌的 bounds 本身是 WGS84 四至，且 mosaic 路由已把 TileOutsideBounds 转 404，
+    这一支保留 WGS84 四至判断即可。
     """
+    import math
+
     import morecantile
+    from rasterio.warp import transform_bounds
+
+    target = Path(path)
+    tms = morecantile.tms.get("WebMercatorQuad")
+    tile = morecantile.Tile(x=x, y=y, z=z)
+
+    if target.suffix.lower() not in Rule.MOSAIC:
+        try:
+            crs, dst_bounds = _native_bounds(path)
+        except (HTTPException, OSError):
+            return True                          # 拿不到范围就按"有"处理，让下游报真错
+        tile_bounds = tuple(tms.xy_bounds(tile))
+        if crs is not None and tms.rasterio_crs != crs:
+            try:
+                tile_bounds = transform_bounds(
+                    tms.rasterio_crs, crs, *tile_bounds, densify_pts=21)
+            except Exception:                    # noqa: BLE001
+                try:                             # 同 rio-tiler：GDAL 首次可能抛错，重试一次
+                    tile_bounds = transform_bounds(
+                        tms.rasterio_crs, crs, *tile_bounds, densify_pts=21)
+                except Exception:                # noqa: BLE001
+                    return True                  # 变换不了就别误判为空，交给下游报真错
+        if not all(math.isfinite(v) for v in tile_bounds):
+            return True                          # 同 rio-tiler：非有限值视为可能有数据
+        tb = _normalize_bounds(tile_bounds)      # type: ignore[arg-type]
+        db = _normalize_bounds(dst_bounds)       # type: ignore[arg-type]
+        return (tb[0] < db[2] and tb[2] > db[0] and tb[3] > db[1] and tb[1] < db[3])
 
     try:
         west, south, east, north = _wgs84_bounds(path)
     except HTTPException:
-        return True                              # 拿不到范围就按"有"处理，让下游报真错
-    tw, ts, te, tn = morecantile.tms.get("WebMercatorQuad").bounds(
-        morecantile.Tile(x=x, y=y, z=z))
+        return True
+    tw, ts, te, tn = tms.bounds(tile)
     return not (te <= west or tw >= east or tn <= south or ts >= north)
