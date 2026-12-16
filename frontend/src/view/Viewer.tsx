@@ -20,7 +20,7 @@ import { ChartCard } from './chart/ChartCard'
 import { SIDE_MIN_ASPECT } from './Showcase'
 import { Legend } from './legend/Legend'
 import {
-  ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, LocateIcon, MoreIcon,
+  ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, FolderIcon, LocateIcon, MoreIcon,
   RasterIcon, StackIcon, TableIcon, VectorIcon, XIcon,
 } from './icons'
 import type {
@@ -86,6 +86,8 @@ export function Viewer({
   const [selected, setSelected] = useState<string | null>(null)
   /** 图层这块本身也能收：图看整屏时，一列图层行是纯占地方 */
   const [panelOpen, setPanelOpen] = useState(!collapsedLayers)
+  /** 目录这块收没收起：收起后角上留一颗小方块，点它再展开（和图层那块同一个语义） */
+  const [catalogOpen, setCatalogOpen] = useState(true)
   /** 控件那一版（插件页）里的「业务图层」分组：和 VRMS 一样能收起来 */
   const [groupOpen, setGroupOpen] = useState(true)
   const [features, setFeatures] = useState<Record<string, FeatureCollection>>({})
@@ -414,6 +416,11 @@ export function Viewer({
       <header className="mgis-layer-head">
         <b>目录</b>
         <span className="mgis-layer-count">{catalogRows.length}</span>
+        <span className="mgis-spacer" />
+        <button className="mgis-icon-btn" title="收起目录" aria-label="收起目录"
+                onClick={() => setCatalogOpen(false)}>
+          <XIcon size={12} />
+        </button>
       </header>
       <div className="mgis-share-list">
         {catalogRows.length === 0 && <div className="mgis-layer-empty">这张图还没有服务</div>}
@@ -468,7 +475,14 @@ export function Viewer({
     ))
   }
   if (paneMode && layersOn) pushTray(layersCorner, 'layers', layerBlock)
-  if (paneMode && catalogOn) pushTray(catalogCorner, 'catalog', catalogPanel)
+  if (paneMode && catalogOn) {
+    pushTray(catalogCorner, 'catalog', catalogOpen ? catalogPanel : (
+      <button className="mgis-cube" title="展开目录" aria-label="展开目录"
+              onClick={() => setCatalogOpen(true)}>
+        <FolderIcon size={16} />
+      </button>
+    ))
+  }
   /** 图例：只摆真开着图例的层；一份都没有时什么都不画（观众的页面不放虚线占位） */
   const shownLegends = rows.filter((row) => row.visible && row.dto.legend?.visible)
   if (legendOn && shownLegends.length > 0) {

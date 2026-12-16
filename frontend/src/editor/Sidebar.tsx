@@ -747,6 +747,8 @@ export function Sidebar(props: CatalogProps & {
   onResize?: (width: number) => void
   onResizeDone?: (width: number) => void
   onClose?: () => void
+  /** 收起按钮的提示语：默认「关闭目录」；分享页控件里是「收起目录」（收成角上的小方块） */
+  closeLabel?: string
   /** 看到哪一栏由外面说了算：功能区的「数据 → 目录」要能直接指到服务那一栏，
    *  几个外壳（侧栏 / 浮层 / 窗格）也得是同一个页签，不然切形态就各记各的 */
   tab?: Tab | null
@@ -795,7 +797,8 @@ export function Sidebar(props: CatalogProps & {
         )}
         <div className="mgis-spacer" />
         {(dock || pane) && props.onClose && (
-          <button className="mgis-icon-btn" title="关闭目录" aria-label="关闭目录"
+          <button className="mgis-icon-btn" title={props.closeLabel ?? '关闭目录'}
+                  aria-label={props.closeLabel ?? '关闭目录'}
                   onClick={props.onClose}>
             <XIcon />
           </button>
