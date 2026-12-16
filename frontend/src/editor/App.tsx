@@ -15,22 +15,22 @@ import { OperationDock } from './OperationDock'
 import { RightPane, type RightTabSpec } from './RightPane'
 import { CatalogBody, Sidebar, NavBar, type CatalogTab, type DockEdge } from './Sidebar'
 import { Backstage } from './Backstage'
-import { catalogCounts, FilesPanel, ServicesPanel, type CatalogProps } from './CatalogPanels'
+import type { CatalogProps } from './CatalogPanels'
 import { CatalogButton } from './CatalogButton'
-import { Showcase, ShowcaseBlock, ShowcaseEmpty } from '../view/Showcase'
+import { Showcase, ShowcaseEmpty } from '../view/Showcase'
 import { ChartTile, ChartTiles } from './chart/ChartTile'
-import { ChartAddDialog } from './chart/ChartAddDialog'
+import { ChartAddDialog, CHART_SLOT_LABEL } from './chart/ChartAddDialog'
 import { FolderIcon, MapIcon, PanelIcon, PlusIcon, ShareIcon, ToolIcon, StackIcon } from '../view/icons'
 import { PreferenceDialog } from './PreferenceDialog'
 import { InfoDialog } from './info/InfoDialog'
-import { ServiceDialog } from './info/ServiceDialog'
+import { ServiceDialog, type ServiceTab } from './info/ServiceDialog'
 import { applyTheme, initialTheme, type Theme } from './state/theme'
 import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
 import { useLayers } from './state/useLayers'
 import { useMapDoc } from './state/useMapDoc'
 import {
-  ALL_BASEMAPS, DEFAULT_SHARE, HOME, SHARE_WIDGET_KEYS, shareOf,
+  ALL_BASEMAPS, DEFAULT_SHARE, HOME, MAP_DATA_TITLE, SHARE_WIDGET_KEYS, shareOf,
   type ShareColumnKey, type ShareView, type ShareWidgetKey,
 } from './state/mapdoc'
 import { cornerAllowed, initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
@@ -195,22 +195,17 @@ export function App() {
     view: camera,
     basemap: baseId,
     basemaps: basemapIds,
-    // 窗格（pane）是编辑器自己的摆法：分享页只有"展示区块 / 浮层 / 侧栏"几种，
-    // 所以这边照最接近的记——图层记浮层、目录记侧栏
+    // 窗格（pane）是编辑器自己的摆法：分享页只看 share；
+    // 工作区那两种形态里，图层只剩 float、目录在 pane 时记作 sidebar（分享页里目录按控件摆）
     layout: {
-      layers: prefs.layersForm === 'showcase' ? 'showcase' : 'float',
+      layers: 'float',
       catalog: prefs.catalogForm === 'pane' ? 'sidebar' : prefs.catalogForm,
       share: shareView,
     },
     onOpen: hydrate,
     onNew: resetTo,
   })
-  /** 两条展示区开合。收起时只剩一个小方块，和工作台其它角件一个语言 */
-  /* 两条展示区：左边是主展示位（表服务默认落这里），所以默认开着；
-     右边是副位，只在屏幕够宽时才占地方——浏览器窗口窄的时候两条一起开，
-     中间那张图就没地方了 */
-  const [leftOpen, setLeftOpen] = useState(false)
-  const [rightOpen, setRightOpen] = useState(false)
+  /** 分享页左右展示区在不在只归 share 布局管（工作区不再画展示区）；这里只再取一份给舞台算让位 */
 
   const [selected, setSelected] = useState<ResourceDto | null>(null)
   const [infoOpen, setInfoOpen] = useState(false)
@@ -230,12 +225,13 @@ export function App() {
   const [addDataOpen, setAddDataOpen] = useState(false)
   /** 外面要「添加服务」那块：每按一次换一个数，功能区收到了就切到数据页并展开 */
   const [wantAddService, setWantAddService] = useState(0)
-  const [serviceOpen, setServiceOpen] = useState<ServiceDto | null>(null)
+  const [serviceOpen, setServiceOpen] = useState<{ service: ServiceDto; tab?: ServiceTab } | null>(null)
   /** 分享页图例区空着时，dock 上的 + 打开「添加图例」浮层；busyId 是正在提交的那一层 */
   const [legendPickOpen, setLegendPickOpen] = useState(false)
   const [legendBusyId, setLegendBusyId] = useState<string | null>(null)
-  /** 分享页图表区空着时，dock 上的 + 打开「添加图表」浮层：从表服务里挑一张摆进图表区 */
-  const [chartPickOpen, setChartPickOpen] = useState(false)
+  /** 「添加图表」浮层：null = 关着；值是这一张要摆进哪一格（左区/右区/图表区）——
+   *  展示区栏头的 + 与图表区 dock 的 + 共用这一屏，只是落点不同 */
+  const [chartPick, setChartPick] = useState<ChartSlotDto | null>(null)
   const [chartBusyId, setChartBusyId] = useState<string | null>(null)
   /** 分享页上的「图层」「目录」：角上那颗小方块按钮常驻，点它显/隐面板；面板自己不带叉。
    *  只是看的那一面的事，不写进文档 */
@@ -379,9 +375,10 @@ export function App() {
   const onAddService = (service: ServiceDto) => run('add', async () => {
     register(service)
     if (service.kind === 'table') {
-      // 表不是地理数据：没有范围、没有瓦片，加不进地图。它不是失败，
-      // 只是走另一条线——图表源，落点在展示区里挑。
-      notify({ kind: 'ok', text: '表不进地图，去「可视化」页签里放成图' })
+      // 表不是地理数据：没有范围、没有瓦片，**加不进图层**。它挂进「图上数据」的「表」里：
+      // 只能看属性、给图表出数，不会变成一层、也不上地图
+      doc.setTables((current) => (current.includes(service.id) ? current : [...current, service.id]))
+      notify({ kind: 'ok', text: `已把表「${service.name}」加入图上数据（不进图层，只能看属性、出图表）` })
       return
     }
     const { layer, note } = await layerOf(service)
@@ -425,8 +422,7 @@ export function App() {
         series_by: null, kind: suggestion.kind, limit: suggestion.limit, title: '',
         aspect: 4 / 3,
       }, 'left')
-      setLeftOpen(true)
-      notify({ kind: 'ok', text: `已发布并放到左侧展示区：${service.name}` })
+      notify({ kind: 'ok', text: `已发布并放到左侧展示区（分享页）：${service.name}` })
       return
     }
     await onAddService(service)
@@ -462,6 +458,8 @@ export function App() {
     run('service-delete', async () => {
       await api.deleteService(service.id)
       removeLayer(service.id)
+      // 服务没了：图上的「表」也跟着摘掉，别留一个指向空气的引用
+      doc.setTables((current) => current.filter((id) => id !== service.id))
       await refreshServices()
       notify({ kind: 'ok', text: `已删除服务：${service.name}` })
     })
@@ -470,7 +468,7 @@ export function App() {
   /** 服务详情里改完渲染：服务表换成新对象，已在图上的那层换瓦片与图例 */
   const onServiceSaved = async (updated: ServiceDto) => {
     setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)))
-    setServiceOpen(updated)
+    setServiceOpen((current) => ({ service: updated, tab: current?.tab }))
     if (!layers.some((layer) => layer.id === updated.id)) return
     try {
       const spec = updated.source === 'external' ? null : await api.serviceSpec(updated.id)
@@ -501,9 +499,9 @@ export function App() {
     }
   }
 
-  /** 图表区空着时那张 dock 上的 +：从表服务里挑一张，按服务端建议的画法生成图表，
-   *  落点记成 dock——它就摆进图表区（分享页右下那个「图表」控件） */
-  const addChart = async (service: ServiceDto) => {
+  /** 「添加图表」浮层（展示区栏头 + / 图表区 dock +）：只从「图上数据」里的表里挑，
+   *  按服务端建议的画法生成一张图表，落点记成打开这层的那一格（左区 / 右区 / 图表区） */
+  const addChart = async (service: ServiceDto, slot: ChartSlotDto) => {
     if (!service.path) return
     setChartBusyId(service.id)
     try {
@@ -516,9 +514,9 @@ export function App() {
         by: suggestion.by, measure: suggestion.measure, agg: suggestion.agg,
         series_by: null, kind: suggestion.kind, limit: suggestion.limit, title: '',
         aspect: 4 / 3,
-      }, 'dock')
-      setChartPickOpen(false)
-      notify({ kind: 'ok', text: `已把「${service.name}」的图表摆进图表区` })
+      }, slot)
+      setChartPick(null)
+      notify({ kind: 'ok', text: `已把「${service.name}」的图表摆进${CHART_SLOT_LABEL[slot]}` })
     } catch (error) {
       notify({ kind: 'error', text: error instanceof Error ? error.message : '添加图表失败' })
     } finally {
@@ -562,6 +560,9 @@ export function App() {
       const { services: next } = await api.services()
       setServices(next)
       keep(next.map((item) => item.id))
+      // 被级联删掉的服务里可能有挂在图上的表：一起摘掉
+      doc.setTables((current) => current.filter(
+        (id) => next.some((item) => item.id === id && item.kind === 'table')))
       setSelected(null)
       setInfoOpen(false)
       setState(null)
@@ -593,21 +594,19 @@ export function App() {
     if (baseId === id) setBaseId(rest[0] ?? null)
   }
   const board = doc.charts
-  /** 落点是 dock 的图：像图例那样浮在地图右下，不占展示区的宽度 */
+  /** 落点是 dock 的图：分享页归「图表区」控件；主图里像图例那样浮在地图上，不占展示区 */
   const dockCharts = board.filter((chart) => chart.slot === 'dock')
   /* 左右两条排哪些图：slot 过滤是"文档怎么排"的事，归这里。
      展示区只拿一串已经挑好的孩子，不再自己按 slot 认图 */
   const leftCharts = board.filter((chart) => chart.slot === 'left')
   const rightCharts = board.filter((chart) => chart.slot === 'right')
+  /** 「图上数据」里的「表」：挂上来的表（doc.tables）∪ 图表在用的表——
+   *  老文档只记了 charts 没记 tables 的也认。共享页「添加图表」只从这一份里挑 */
+  const tableIds = [...new Set([...doc.tables, ...board.map((chart) => chart.service)])]
+  const tableServices = tableIds
+    .map((id) => services.find((service) => service.id === id && service.kind === 'table'))
+    .filter((service): service is ServiceDto => !!service)
 
-  /* 目录与图层都有一个"交给展示区"的形态：交给展示区之后，角上那两个小按钮就不画了
-     （栏一收，块跟着收，再想叫回来就在界面偏好里切形态——所以这条路必须留得回去）
-     还要跟"那条栏到底在不在"绑在一起：偏好里把左栏关掉之后，块没地方排，
-     这时必须退回去让角上的按钮出来，否则目录和图层会一起人间蒸发、没有任何入口 */
-  const catalogOnBoard = prefs.catalogVisible && prefs.catalogForm === 'showcase'
-    && prefs.boardLeft
-  /** 目录钉成窗格时它是常驻的一列：角上的目录把手不画（那列本身就是入口），
-     和"交给展示区"是同一个道理 */
   // 窗格只是主图的形态；分享页上一切皆控件——图层管理器与目录都挂在分享布局的角上
   const catalogInPane = mode === 'map' && prefs.catalogVisible && prefs.catalogForm === 'pane'
   const layersInPane = mode === 'map' && prefs.layersVisible && prefs.layersForm === 'pane'
@@ -630,15 +629,13 @@ export function App() {
     : (rightTabs[0]?.key ?? 'catalog')
   /** 分享页图例区里该摆哪几份图例：图层可见 + 服务上 legend.visible 打开 */
   const legendShown = layers.filter((layer) => layer.visible && layer.service.legend?.visible)
-  const layersOnBoard = prefs.layersVisible && prefs.layersForm === 'showcase'
-    && prefs.boardRight
-  /** 分享页左右展示区：开没开看 share 布局。工作区预览里栏开着就成列（没图时给一句空态提示），
-   *  和主图展示区一样"点开就看得见栏"；发布出去的只读页（Viewer）那边仍是"有图才成列" */
+  /** 分享页左右展示区：开没开看 share 布局；分享预览里栏开着就成列（没图时给一句空态提示）。
+   *  展示区是**分享页专属**的：主图（工作区）里不再渲染左右展示区 */
   const shareLeftCol = shareView.boardLeft.on
   const shareRightCol = shareView.boardRight.on
-  /** 舞台两边的"让位"距离：主图看展示区开合，分享页看左右区在不在 */
-  const stageBoardLeft = mode === 'share' ? shareLeftCol : (prefs.boardLeft && leftOpen)
-  const stageBoardRight = mode === 'share' ? shareRightCol : (prefs.boardRight && rightOpen)
+  /** 舞台两边的"让位"距离：只看分享页里左右区在不在（主图没有展示区，不让位） */
+  const stageBoardLeft = mode === 'share' && shareLeftCol
+  const stageBoardRight = mode === 'share' && shareRightCol
   /** 分享页底图署名：底图自带的那句 + 外部服务的名字。
    *  分享页上不画 Leaflet 原生那行（它只会钉在右下、没法当控件摆），改由「署名」控件按角摆 */
   const attribText = [
@@ -647,7 +644,7 @@ export function App() {
       .map((layer) => layer.service.name),
   ].filter(Boolean).join(' · ').replace(/&copy;/g, '©')
 
-  /** 目录这一整份内容：侧栏两种形态和展示区的两块收的是同一份 */
+  /** 目录这一整份内容：侧栏、窗格、右侧窗格共用这一份 */
   const catalog: CatalogProps = {
     view, roots, space, services, selected,
     inspecting: busy === 'inspect',
@@ -660,7 +657,7 @@ export function App() {
     onPublish,
     onDelete,
     onAddService,
-    onOpenService: (service) => setServiceOpen(service),
+    onOpenService: (service) => setServiceOpen({ service }),
     onDeleteService,
     /* 「服务 → 数据服务」抬头那个 + ：开「添加服务」浮层，和功能区的按钮同一层 */
     onAddServiceOpen: () => setWantAddService(Date.now()),
@@ -670,45 +667,6 @@ export function App() {
     // 目录里的工程文件：点一下就是打开那张图（和工作台开图同一条路）
     onOpenMap: (path) => { void doc.openPath(path) },
   }
-  const counts = catalogCounts(roots, view)
-
-  /** 左栏顶上那两块：文件夹一块、服务一块。一块 = 一张表的高，两块并下去刚好两张 */
-  const catalogBlocks = catalogOnBoard ? (
-    <>
-      <ShowcaseBlock title="文件夹" count={counts.mounts}>
-        <FilesPanel {...catalog} />
-      </ShowcaseBlock>
-      <ShowcaseBlock title="服务" count={services.length}>
-        <ServicesPanel {...catalog} />
-      </ShowcaseBlock>
-    </>
-  ) : null
-
-  /** 右栏顶上那一块：图层管理器。它自带的标题条与清空按钮归到块头上 */
-  const layerBlock = layersOnBoard ? (
-    <ShowcaseBlock title="图层" count={layers.length}
-                   action={layers.length > 0
-                     ? <button className="mgis-link mgis-showcase-block-act" onClick={clearLayers}>清空</button>
-                     : null}>
-      <LayerPanel variant="board"
-                  layers={layers}
-                  activeId={activeId}
-                  baseId={baseId}
-                  bases={basemapIds}
-                  onBase={chooseBase}
-                  onRemoveBase={removeBase}
-                  onActive={setActiveId}
-                  onToggle={toggle}
-                  onOpacity={setOpacity}
-                  onMove={move}
-                  onReorder={reorder}
-                  onRename={onRename}
-                  onLocate={onLocate}
-                  onOpen={setServiceOpen}
-                  onRemove={removeLayer}
-                  onClear={clearLayers} />
-    </ShowcaseBlock>
-  ) : null
 
   /** 这几件顶栏和后台页都要用：写成一处，两边的口径不会各自长歪 */
   const openMapPicker = useCallback(() => {
@@ -859,7 +817,7 @@ export function App() {
                           onReorder={reorder}
                           onRename={onRename}
                           onLocate={onLocate}
-                          onOpen={setServiceOpen}
+                          onOpen={(service) => setServiceOpen({ service })}
                           onRemove={removeLayer}
                           onClear={clearLayers} />
             )}
@@ -909,14 +867,15 @@ export function App() {
                         onMove={(id, slot) => { chartOps.move(id, slot) }} />
           </div>
         ) : (
-          /* 图表区空着：和图例区同一种虚线 dock，+ 打开「添加图表」浮层，从表服务里挑一张 */
+          /* 图表区空着：和图例区同一种虚线 dock，+ 打开「添加图表」浮层，
+             从图上数据里挑一张表把图摆进图表区 */
           <div className="mgis-chart-dock-empty" role="group" aria-label="图表区">
             <span className="mgis-legend-dock-title">
               <PanelIcon size={13} /><b>图表区</b>
             </span>
             <span className="mgis-legend-dock-note">还没有图表</span>
-            <button className="mgis-legend-dock-add" title="从表服务里挑一张摆进图表区"
-                    aria-label="添加图表" onClick={() => setChartPickOpen(true)}>
+            <button className="mgis-legend-dock-add" title="从图上数据的表里挑一张摆进图表区"
+                    aria-label="添加图表" onClick={() => setChartPick('dock')}>
               <PlusIcon size={13} />
             </button>
           </div>
@@ -939,10 +898,6 @@ export function App() {
     <div className={`mgis-app${backstage ? ' is-backstage' : ''}`}>
       <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)}
               onHome={() => { window.location.href = '/' }}
-              boardLeft={prefs.boardLeft} boardRight={prefs.boardRight}
-              leftOpen={leftOpen} rightOpen={rightOpen}
-              onLeft={() => setLeftOpen((value) => !value)}
-              onRight={() => setRightOpen((value) => !value)}
               onNew={() => { doc.newDraft(); setMode('map') }}
               onOpenMap={openMapPicker}
               onSaveAs={saveAs}
@@ -994,7 +949,7 @@ export function App() {
               )}
               panes={[
                 {
-                  key: 'layers', label: '图层',
+                  key: 'layers', label: MAP_DATA_TITLE,
                   on: prefs.layersVisible && prefs.layersForm === 'pane',
                   toggle: () => updatePrefs(prefs.layersVisible && prefs.layersForm === 'pane'
                     ? { layersVisible: false }
@@ -1053,12 +1008,18 @@ export function App() {
           />
         )}
 
-        {/* 图层窗格：照 ArcGIS Pro 的「内容」窗格，贴一边占一整列，地图跟着让位。
-           和浮层/展示区是同一个 LayerPanel，只是换了个不带自己抬头的壳 */}
+        {/* 图上数据窗格（原图层窗格）：照 ArcGIS Pro 的「内容」窗格，贴一边占一整列，地图跟着让位。
+           底图 / 叠加图层 / 表 / 图表都在这；表只看属性、不进图层。
+           和浮层是同一个 LayerPanel，只是换了个不带自己抬头的壳——表与图表只在窗格里列 */}
         {layersInPane && (
           <LayerPane
             side={layersPaneSide}
             layers={layers}
+            tables={tableServices}
+            charts={board}
+            onRemoveChart={(id) => { void chartOps.detach(id) }}
+            /** 表行：只可查看属性——直接落在服务详情的「属性表」页 */
+            onOpenTable={(service) => setServiceOpen({ service, tab: 'table' })}
             activeId={activeId}
             baseId={baseId}
             bases={basemapIds}
@@ -1071,7 +1032,7 @@ export function App() {
             onReorder={reorder}
             onRename={onRename}
             onLocate={onLocate}
-            onOpen={setServiceOpen}
+            onOpen={(service) => setServiceOpen({ service })}
             onRemove={removeLayer}
             onClear={clearLayers}
             {...paneSize('layers')}
@@ -1147,29 +1108,27 @@ export function App() {
                        : null
                    }} />
 
-        {/* 两条展示区：放的是"作品"，不是资源。表服务发布完默认落左边。
-            主图：开关只在顶栏和界面偏好里，栏自己不画任何按钮；
-            偏好里关掉的那一侧整条不渲染——收起（is-closed）还留着 0 宽的壳子是为了过渡，
-            关掉是"这里就没有这个东西"，壳子也不该在 DOM 里。
-            分享页的左右区常驻渲染、靠 open 收放宽度——这样点左区/右区才有 0.26s 的展开/收起动画；
-            里面只排图，空栏给一句提示。目录与图层管理器各归各的角控件，不再混进展示区 */}
-        {(mode === 'share' || prefs.boardLeft) && (
-          <Showcase side="left" open={mode === 'share' ? shareLeftCol : leftOpen} count={leftCharts.length}>
-            {mode === 'map' && catalogBlocks}
-            {mode === 'map' && leftCharts.length === 0 && !catalogBlocks && <ShowcaseEmpty />}
-            {mode === 'share' && leftCharts.length === 0
-              && <ShowcaseEmpty hint="把图表挪到左侧展示区，就排在这一列" />}
+        {/* 左右展示区：**分享页专属**——工作区（主图）里不渲染展示区，也没有展示区开关。
+            分享预览里常驻渲染、靠 open 收放宽度——点分享页签的左区/右区才有 0.26s 的展开/收起动画；
+            栏头带「+」：从图上数据里挑一张表，把它的图摆进这一栏。
+            里面只排图，空栏给一句提示；目录与图层管理器各归各的角控件，不混进展示区 */}
+        {mode === 'share' && (
+          <Showcase side="left" open={shareLeftCol} count={leftCharts.length}
+                    onAdd={() => setChartPick('left')}
+                    addTitle="从图上数据里挑一张图表，摆进左侧展示区">
+            {leftCharts.length === 0
+              && <ShowcaseEmpty hint="点栏头的 + 从图上数据里挑一张，或把图表挪到左侧展示区" />}
             <ChartTiles charts={leftCharts} services={services}
                         onRemove={(id) => { chartOps.detach(id) }}
                         onMove={(id, slot) => { chartOps.move(id, slot) }} />
           </Showcase>
         )}
-        {(mode === 'share' || prefs.boardRight) && (
-          <Showcase side="right" open={mode === 'share' ? shareRightCol : rightOpen} count={rightCharts.length}>
-            {mode === 'map' && layerBlock}
-            {mode === 'map' && rightCharts.length === 0 && !layerBlock && <ShowcaseEmpty />}
-            {mode === 'share' && rightCharts.length === 0
-              && <ShowcaseEmpty hint="把图表挪到右侧展示区，就排在这一列" />}
+        {mode === 'share' && (
+          <Showcase side="right" open={shareRightCol} count={rightCharts.length}
+                    onAdd={() => setChartPick('right')}
+                    addTitle="从图上数据里挑一张图表，摆进右侧展示区">
+            {rightCharts.length === 0
+              && <ShowcaseEmpty hint="点栏头的 + 从图上数据里挑一张，或把图表挪到右侧展示区" />}
             <ChartTiles charts={rightCharts} services={services}
                         onRemove={(id) => { chartOps.detach(id) }}
                         onMove={(id, slot) => { chartOps.move(id, slot) }} />
@@ -1186,7 +1145,7 @@ export function App() {
           </div>
         )}
 
-        {mode === 'map' && prefs.layersVisible && !layersOnBoard && prefs.layersForm === 'float' && !prefs.layersClosed && (
+        {mode === 'map' && prefs.layersVisible && prefs.layersForm === 'float' && !prefs.layersClosed && (
           <LayerPanel
             corner={prefs.layers}
             layers={layers}
@@ -1202,7 +1161,7 @@ export function App() {
             onReorder={reorder}
             onRename={onRename}
             onLocate={onLocate}
-            onOpen={setServiceOpen}
+            onOpen={(service) => setServiceOpen({ service })}
             onRemove={removeLayer}
             onClear={clearLayers}
           />
@@ -1350,9 +1309,10 @@ export function App() {
 
       {serviceOpen && (
         <ServiceDialog
-          service={serviceOpen}
+          service={serviceOpen.service}
+          initialTab={serviceOpen.tab}
           onClose={() => setServiceOpen(null)}
-          onSaved={onServiceSaved}
+          onSaved={(updated) => { void onServiceSaved(updated) }}
           onAddToMap={(service) => { setServiceOpen(null); void onAddService(service) }}
           charts={board}
           onAttachChart={chartOps.attach}
@@ -1369,21 +1329,20 @@ export function App() {
         />
       )}
 
-      {chartPickOpen && (
+      {/* 添加图表：只列图上数据里的表；落点是打开它的那一格（左区 / 右区 / 图表区） */}
+      {chartPick && (
         <ChartAddDialog
-          services={services}
+          slot={chartPick}
+          tables={tableServices}
           board={board}
           busyId={chartBusyId}
-          onPick={(service) => { void addChart(service) }}
-          onClose={() => setChartPickOpen(false)}
+          onPick={(service) => { void addChart(service, chartPick) }}
+          onClose={() => setChartPick(null)}
         />
       )}
 
       {prefsOpen && (
-        <PreferenceDialog prefs={prefs} onChange={updatePrefs} onClose={() => setPrefsOpen(false)}
-                          leftOpen={leftOpen} rightOpen={rightOpen}
-                          onLeft={() => setLeftOpen((value) => !value)}
-                          onRight={() => setRightOpen((value) => !value)} />
+        <PreferenceDialog prefs={prefs} onChange={updatePrefs} onClose={() => setPrefsOpen(false)} />
       )}
     </div>
   )

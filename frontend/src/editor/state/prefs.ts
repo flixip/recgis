@@ -23,17 +23,17 @@ export type SideY = 'top' | 'bottom'
 
 /** 目录控件（catalog）的开法：
  *  sidebar = 贴着屏幕左/右边整列推出来；dock = 在角落那个小按钮旁边浮一块，凭手柄拖走；
- *  showcase = 整个交给展示区：劈成"文件夹""服务"两块，跟着图一起排，角上那个小按钮就不画了；
  *  pane = 像图层窗格一样贴一边占一整列（默认右边），常年在那儿，地图跟着让位。
- *  前两种都是"点按钮才出现"，按钮在哪个角由 `catalogCorner` 决定。 */
-export type CatalogForm = 'sidebar' | 'dock' | 'showcase' | 'pane'
+ *  前两种都是"点按钮才出现"，按钮在哪个角由 `catalogCorner` 决定。
+ *  （旧版的 showcase = 交给展示区已经撤了：展示区现在只属于分享页） */
+export type CatalogForm = 'sidebar' | 'dock' | 'pane'
 
 /** 图层管理器的开法：
  *  float = 角上按钮 + 贴角浮层（原来那套，按钮常驻）；
- *  showcase = 交给右侧展示区，图层块和图一起排，角上按钮收掉；
  *  pane = 像 ArcGIS Pro 的内容窗格：贴左边（或右边）占一整列，地图跟着让位，
- *         常年在那儿、不跟角上的按钮抢地方。 */
-export type LayerForm = 'float' | 'showcase' | 'pane'
+ *         常年在那儿、不跟角上的按钮抢地方。
+ *  （旧版的 showcase = 交给右侧展示区已经撤了：展示区现在只属于分享页） */
+export type LayerForm = 'float' | 'pane'
 
 /** 角队列里的槽位：图例区一份（多份图例共用一条线） */
 export type QueueSlot = 'zoom' | 'layers' | 'legends' | 'catalog' | 'dock'
@@ -43,10 +43,6 @@ export type QueueSlot = 'zoom' | 'layers' | 'legends' | 'catalog' | 'dock'
 export type QueueAxis = 'v' | 'h'
 
 export interface Prefs {
-  /** 两条展示区整条显不显示。关掉 = 这一侧彻底不存在：栏不渲染、顶栏那个小按钮也不画，
-   *  不是"收成 0 宽"。想让它回来，只有界面偏好这一条路——顶栏按钮跟它同生共死。 */
-  boardLeft: boolean
-  boardRight: boolean
   /** 工具条是浮条、底部窗格还是右侧窗格 */
   dockForm: DockForm
   /** 右侧窗格当前停在哪个底部页签（工具 / 目录） */
@@ -91,8 +87,6 @@ export interface Prefs {
 }
 
 export const DEFAULT_PREFS: Prefs = {
-  boardLeft: true,
-  boardRight: true,
   // 默认：右侧窗格（工具 | 目录 共用右边那一列，底部页签切）
   dockForm: 'right',
   rightTab: 'catalog',
@@ -172,8 +166,6 @@ function clean(raw: Partial<Prefs>): Prefs {
   const queue = (raw.queue ?? {}) as Partial<Record<QueueSlot, QueueAxis>>
   const axis = (value: QueueAxis | undefined): QueueAxis => (value === 'h' ? 'h' : 'v')
   const base: Prefs = {
-    boardLeft: raw.boardLeft !== false,
-    boardRight: raw.boardRight !== false,
     dockForm: raw.dockForm === 'pane' ? 'pane'
       : raw.dockForm === 'float' ? 'float' : DEFAULT_PREFS.dockForm,
     rightTab: raw.rightTab === 'tools' ? 'tools' : 'catalog',
@@ -186,8 +178,7 @@ function clean(raw: Partial<Prefs>): Prefs {
     layers: corner(raw.layers, DEFAULT_PREFS.layers),
     layersVisible: raw.layersVisible !== false,
     layersClosed: raw.layersClosed === true,
-    layersForm: raw.layersForm === 'showcase' ? 'showcase'
-      : raw.layersForm === 'pane' ? 'pane' : 'float',
+    layersForm: raw.layersForm === 'pane' ? 'pane' : 'float',
     layersPane: raw.layersPane === 'right' ? 'right' : 'left',
     layersW: clampW(raw.layersW, 180, 560, DEFAULT_PREFS.layersW),
     legends: corner(raw.legends, DEFAULT_PREFS.legends),
@@ -195,9 +186,8 @@ function clean(raw: Partial<Prefs>): Prefs {
     zoom: corner(raw.zoom, DEFAULT_PREFS.zoom),
     zoomVisible: raw.zoomVisible !== false,
     catalogForm: raw.catalogForm === 'dock' ? 'dock'
-      : raw.catalogForm === 'showcase' ? 'showcase'
-        : raw.catalogForm === 'sidebar' ? 'sidebar'
-          : raw.catalogForm === 'pane' ? 'pane' : DEFAULT_PREFS.catalogForm,
+      : raw.catalogForm === 'sidebar' ? 'sidebar'
+        : raw.catalogForm === 'pane' ? 'pane' : DEFAULT_PREFS.catalogForm,
     catalogPane: raw.catalogPane === 'left' ? 'left' : 'right',
     catalogW: clampW(raw.catalogW, 200, 620, DEFAULT_PREFS.catalogW),
     catalogVisible: raw.catalogVisible !== false,

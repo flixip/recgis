@@ -11,6 +11,10 @@ import type {
 } from '../../contract/types'
 import { BASEMAPS } from '../../domain/basemap'
 
+/** 图上数据的名字：原「图层」窗格升级后的抬头——底图、图层、表、图表都在这张图上。
+ *  起个短名，页签、窗格头、按钮提示共用一个常数，别在三处各写各的 */
+export const MAP_DATA_TITLE = '图上数据'
+
 /** 分享页上贴角的控件：开不开 + 贴哪个角（tl/tr/bl/br 两字母） */
 export interface ShareWidget {
   on: boolean
@@ -109,15 +113,18 @@ export const NEW_NAME = '未命名地图'
 export interface Draft {
   name: string
   layers: MapLayerDto[]
+  /** 挂在图上的表（表服务 id）：图上数据里的「表」，不进图层，只看属性 / 给图表出数 */
+  tables: string[]
   view: MapViewDto
   basemap: string | null
   /** 挂在这张图上的底图（一组引用）。撤掉只是从这一组里去掉，服务本身还在 */
   basemaps: string[]
   charts: ChartDto[]
-  /** 工作区自己的摆法 + 分享页的控件摆法（后者观众看得见） */
+  /** 工作区自己的摆法 + 分享页的控件摆法（后者观众看得见）。
+   *  工作区不再有展示区：展示区是分享页专属的（左区/右区），所以这里只剩浮层/窗格、侧栏/停靠 */
   layout: {
-    layers: 'float' | 'showcase'
-    catalog: 'sidebar' | 'dock' | 'showcase'
+    layers: 'float'
+    catalog: 'sidebar' | 'dock'
     share: ShareView
   }
 }
@@ -137,6 +144,7 @@ export function fingerprint(draft: Draft): string {
   return JSON.stringify([
     draft.name,
     draft.layers.map((item) => [item.service, item.visible, Math.round(item.opacity * 1000)]),
+    draft.tables,
     [Number(draft.view.center[0].toFixed(5)), Number(draft.view.center[1].toFixed(5)),
       Number(draft.view.zoom.toFixed(3))],
     draft.basemap,
@@ -155,6 +163,7 @@ export function emptyDraft(basemap: string | null, layout: Draft['layout']): Dra
   return {
     name: NEW_NAME,
     layers: [],
+    tables: [],
     view: { center: [...HOME.center] as [number, number], zoom: HOME.zoom },
     basemap,
     // 新图不预挂底图：要哪张从「数据 → 底图」里点，点哪张挂哪张
@@ -171,14 +180,16 @@ export function draftOf(doc: MapDto, layout: Draft['layout']): Draft {
     layers: doc.layers.map((item) => ({
       service: item.service, visible: item.visible, opacity: item.opacity,
     })),
+    tables: [...(doc.tables ?? [])],
     view: { center: [doc.view.center[0], doc.view.center[1]], zoom: doc.view.zoom },
     basemap: doc.basemap,
     basemaps: doc.basemaps ?? [...ALL_BASEMAPS],
     charts: (doc.charts ?? []).map((chart) => ({ ...chart })),
-    // 老文档可能没有 layout、也没有 share：按传进来那份补齐，share 走缺省
+    // 老文档可能没有 layout、也没有 share：按传进来那份补齐，share 走缺省；
+    // 老文档里的 showcase（展示区形态）已经不存在，折回缺省：图层浮层、目录侧栏
     layout: {
-      layers: doc.layout?.layers ?? layout.layers,
-      catalog: doc.layout?.catalog ?? layout.catalog,
+      layers: 'float',
+      catalog: doc.layout?.catalog === 'dock' ? 'dock' : 'sidebar',
       share: shareOf(doc.layout?.share ?? layout.share),
     },
   }

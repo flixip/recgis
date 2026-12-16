@@ -1,4 +1,4 @@
-/** 表的「可视化」页：把一张表配成一张图，并且放到工作区的展示区上。
+/** 表的「可视化」页：把一张表配成一张图，并且放到这张图的分享页展示区/图表区上。
  *
  * 这一页只做三件事，按顺序：
  *   1. 起手给个建议（后端 suggest：哪个列当维度、哪个当度量），用户随时改
@@ -6,8 +6,9 @@
  *   3. 配满意了「放上去」——图属于**文档**（MapDoc.charts），不属于服务：
  *      同一张表可以既画柱又画饼，服务不需要记住"当前画法"
  *
- * 落点有三处：左展示区、右展示区、像图例那样浮在地图上（dock）。
+ * 落点有三处：左区、右区（都是分享页专属的展示区）、图表区（图表控件；主图里浮在地图上）。
  * 表和图都不需要先有底图——所以"放上去"这一步不经过地图图层，直接写文档。
+ * 放上去的同时，这张表也进了「图上数据」的「表」区（表不进图层，只看属性、给图出数）。
  */
 import { useEffect, useState } from 'react'
 import { api } from '../../contract/api'
@@ -24,7 +25,7 @@ const AGG_LABEL: Record<ChartSpecDto['agg'], string> = {
   sum: '合计', mean: '均值', count: '计数', min: '最小', max: '最大',
 }
 const SLOT_LABEL: Record<ChartSlotDto, string> = {
-  left: '左侧展示区', right: '右侧展示区', dock: '浮在地图上',
+  left: '左侧展示区', right: '右侧展示区', dock: '图表区',
 }
 const SLOTS: ChartSlotDto[] = ['left', 'right', 'dock']
 const LIMITS = [6, 12, 24, 60]
@@ -278,7 +279,7 @@ export function ChartTab({ service, table, charts, onAttach, onRemove }: Props) 
       )}
 
       <div className="mgis-chart-hint">
-        图不是图层：挂在展示区，不占地图宽度，也不需要先有底图。这儿定的只有高矮。
+        图不是图层：挂在分享页的展示区/图表区，不占地图宽度，也不需要先有底图。这儿定的只有高矮。
       </div>
     </>
   )

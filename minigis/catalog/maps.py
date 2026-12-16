@@ -57,6 +57,7 @@ SPACE_NAME: Final = "workspace"
 
 MAX_NAME: Final = 120
 MAX_LAYERS: Final = 64
+MAX_TABLES: Final = 32
 MAX_CHARTS: Final = 8
 MIN_ZOOM: Final = 0
 MAX_ZOOM: Final = 22
@@ -212,6 +213,30 @@ class Chart:
                 "spec": self.spec, "slot": self.slot}
 
 
+def parse_tables(raw: Any) -> tuple[str, ...]:
+    """挂在这张图上的表（表服务 id）。**表不进 layers**：它没有范围、画不成一层，
+    归"图上数据"另外管——看属性、给图表出数。所以独立成一列，顺序 = 挂上来的先后。"""
+    if raw is None:
+        return ()
+    if not isinstance(raw, (list, tuple)):
+        raise MapError("tables 要是数组")
+    out: list[str] = []
+    for item in raw:
+        if isinstance(item, str):
+            sid = item.strip()
+        elif isinstance(item, dict):
+            sid = str(item.get("service") or "").strip()
+        else:
+            raise MapError("每一张表要么是服务 id，要么是 {service}")
+        if not sid:
+            raise MapError("每张表都要有 service（表服务 id）")
+        if sid not in out:
+            out.append(sid)
+    if len(out) > MAX_TABLES:
+        raise MapError(f"一张地图最多挂 {MAX_TABLES} 张表")
+    return tuple(out)
+
+
 def parse_charts(raw: Any) -> tuple[Chart, ...]:
     """图表面板数组：id 缺了就发一个（前端新建时不必自己编 id）。"""
     if raw is None:
@@ -260,6 +285,8 @@ class MapDoc:
     # 所以它跟图层一样是"挂在这张图上的一组引用"，`basemap` 只是其中"正在显示的那一张"。
     # None = 旧文档没记过这个字段，交给前端按默认两张开局
     basemaps: tuple[str, ...] | None = None
+    # 挂在图上的表（表服务 id）：不进图层、画不成一层，只看属性 / 给图表出数
+    tables: tuple[str, ...] = ()
     charts: tuple[Chart, ...] = ()
     layout: Layout = field(default_factory=Layout)
     created_at: float = 0.0
@@ -271,6 +298,7 @@ class MapDoc:
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.id, "name": self.name,
                 "layers": [layer.to_dict() for layer in self.layers],
+                "tables": list(self.tables),
                 "charts": [chart.to_dict() for chart in self.charts],
                 "view": self.view.to_dict(), "basemap": self.basemap,
                 "basemaps": list(self.basemaps) if self.basemaps is not None else None,
@@ -385,6 +413,7 @@ def _doc_from_row(row: dict[str, Any], path: Path | None = None) -> MapDoc:
         view=parse_view(row.get("view")),
         basemap=_basemap(row.get("basemap")),
         basemaps=_basemaps(row.get("basemaps")),
+        tables=parse_tables(row.get("tables")),
         charts=parse_charts(row.get("charts")),
         layout=parse_layout(row.get("layout")),
         created_at=float(row.get("created_at") or 0),
@@ -582,7 +611,7 @@ class MapStore:
 
     def create(self, *, name: str | None = None, layers: Any = None,
                view: Any = None, basemap: Any = None, basemaps: Any = UNSET,
-               charts: Any = None, layout: Any = None,
+               tables: Any = None, charts: Any = None, layout: Any = None,
                path: str | Path | None = None) -> MapDoc:
         with self._lock:
             index = self._ensure()
@@ -595,6 +624,7 @@ class MapStore:
                 view=parse_view(view),
                 basemap=_basemap(basemap),
                 basemaps=_basemaps(basemaps) if basemaps is not UNSET else None,
+                tables=parse_tables(tables),
                 charts=parse_charts(charts),
                 layout=parse_layout(layout),
                 created_at=now, updated_at=now,
@@ -616,7 +646,7 @@ class MapStore:
 
     def update(self, mid: str, *, name: Any = UNSET, layers: Any = UNSET,
                view: Any = UNSET, basemap: Any = UNSET, basemaps: Any = UNSET,
-               charts: Any = UNSET, layout: Any = UNSET) -> MapDoc:
+               tables: Any = UNSET, charts: Any = UNSET, layout: Any = UNSET) -> MapDoc:
         with self._lock:
             index = self._ensure()
             doc = self._read(mid, index)
@@ -629,6 +659,8 @@ class MapStore:
                     changed = replace(changed, name=text)
             if layers is not UNSET:
                 changed = replace(changed, layers=parse_layers(layers))
+            if tables is not UNSET:
+                changed = replace(changed, tables=parse_tables(tables))
             if charts is not UNSET:
                 changed = replace(changed, charts=parse_charts(charts))
             if view is not UNSET:

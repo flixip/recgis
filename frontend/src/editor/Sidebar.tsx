@@ -1,11 +1,12 @@
 /** 目录的外壳：标题条 + 页签 + 底栏。
  *
  * 内容在 CatalogPanels 里（数据来源一块、服务一块），因为同一份内容有两个外壳：
- * 这里是从边上推出来 / 浮在角上的"侧栏"，展示区那边是"两块各占一张表高"。
- * 哪个体现在由界面偏好里的 `catalogForm` 决定：sidebar / dock / showcase。
+ * 这里是从边上推出来 / 浮在角上的"侧栏"、"停靠"，以及主图那一列的窗格。
+ * 哪个体现在由界面偏好里的 `catalogForm` 决定：sidebar / dock / pane。
+ * （旧版的 showcase = 排进展示区已经撤了：展示区只属于分享页）
  *
- * 为什么侧栏里是页签、展示区里是上下两块：侧栏只有一列宽，并排会把树压成一条缝，
- * 所以两栏切换着看；展示区是"一屏几张表"的思维，两块各占一格才排得下。
+ * 为什么侧栏里是页签：侧栏只有一列宽，并排会把树压成一条缝，
+ * 所以两栏切换着看。
  *
  * 算子不进侧栏：它只会越加越多，塞这里要么滚一长条、要么挤成图标墙，
  * 所以单独立成地图上的 OperationDock。
@@ -65,7 +66,7 @@ const RIBBON_TABS: { id: RibbonTab; label: string; hint: string }[] = [
   { id: 'home', label: '开始', hint: '地图文件、共享、外观' },
   { id: 'data', label: '数据', hint: '添加数据与服务、连接文件夹、刷新目录、底图' },
   { id: 'analysis', label: '分析', hint: '算子：转 COG / 镶嵌 / 波段表达式' },
-  { id: 'view', label: '视图', hint: '窗格开关、控件开关与控件位置、展示区' },
+  { id: 'view', label: '视图', hint: '窗格开关、工具条与工具位置' },
 ]
 
 /** 窗格那一组用哪张图标：键是 App 那边给的，认不出来的退回一个小方块 */
@@ -166,15 +167,6 @@ export function NavBar(props: {
   onPrefs: () => void
   /** 回开始页（`/`）：换一张图、接文件夹都在那一屏，工作台里得有条退路 */
   onHome: () => void
-  /** 两条展示区的开关：放在这里是因为它是"界面布局"，不属于任何一块内容。
-   *  栏头那个叉只关得掉自己，收起来之后就没处点了；这两个一直在。
-   *  偏好里关掉的那一侧，这里连按钮都不画——一个不存在的东西不该留开关 */
-  boardLeft: boolean
-  boardRight: boolean
-  leftOpen: boolean
-  rightOpen: boolean
-  onLeft: () => void
-  onRight: () => void
   /** 当前这张图：名字、存没存、保存。放标题栏是因为"改完要存"得随时看得见，
    *  藏进侧栏就等于只有打开侧栏时才知道自己有未保存的改动 */
   map: {
@@ -496,9 +488,9 @@ export function NavBar(props: {
                     })}
                   </div>
                   <div className="mgis-rpop-foot">
-                    <span>底图也是只读服务：加进来之后在图层窗格里能撤掉</span>
+                    <span>底图也是只读服务：加进来之后在「图上数据」窗格里能撤掉</span>
                     <button className="mgis-link"
-                            onClick={() => { setPop(null); props.onBasemap() }}>图层窗格…</button>
+                            onClick={() => { setPop(null); props.onBasemap() }}>图上数据…</button>
                   </div>
                 </div>
               )}>
@@ -549,21 +541,8 @@ export function NavBar(props: {
                 ))}
               </RGroup>
               <span className="mgis-rsep" />
-              <RGroup name="展示区">
-                {props.boardLeft && (
-                  <RButton icon={<BoardLeftIcon size={17} />} label="左区"
-                           on={props.leftOpen}
-                           title={props.leftOpen ? '收起左侧展示区' : '展开左侧展示区'}
-                           onClick={props.onLeft} />
-                )}
-                {props.boardRight && (
-                  <RButton icon={<BoardRightIcon size={17} />} label="右区"
-                           on={props.rightOpen}
-                           title={props.rightOpen ? '收起右侧展示区' : '展开右侧展示区'}
-                           onClick={props.onRight} />
-                )}
-              </RGroup>
-              <span className="mgis-rsep" />
+              {/* 展示区不在这里：左右展示区是分享页专属的（归「分享」页签的「展示区」组管），
+                  工作区不画展示区，所以「视图」这一页只剩窗格 + 工作区自己的工具条 */}
               {/* 工作区内控件：工具条只在本工作区出现、不跟共享页出去；开了就浮在地图边上 */}
               <RGroup name="工具">
                 <RButton icon={<ToolIcon size={17} />} label="工具条"

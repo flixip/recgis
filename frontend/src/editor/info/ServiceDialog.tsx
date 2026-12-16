@@ -24,10 +24,13 @@ import { RenderEditor } from './RenderEditor'
 import { TableGeneral } from '../../view/info/TableGeneral'
 import { VectorGeneral } from '../../view/info/VectorGeneral'
 
-type Tab = 'general' | 'render' | 'table'
+export type ServiceTab = 'general' | 'render' | 'table'
+type Tab = ServiceTab
 
 interface Props {
   service: ServiceDto
+  /** 打开时落在哪一页：从图上数据里点「表」那一行进来时直接落在「属性表」 */
+  initialTab?: Tab
   onClose: () => void
   onSaved: (service: ServiceDto) => void
   onAddToMap: (service: ServiceDto) => void
@@ -42,14 +45,14 @@ const MODE_LABEL: Record<string, string> = {
 }
 
 export function ServiceDialog({
-  service, onClose, onSaved, onAddToMap, charts, onAttachChart, onDetachChart,
+  service, initialTab, onClose, onSaved, onAddToMap, charts, onAttachChart, onDetachChart,
 }: Props) {
   const isExternal = service.source === 'external'
   const isVector = service.kind === 'vector'
   /** 表服务：和矢量一样"属性从真源继承"，但它连渲染页都没有（图表是文档的事） */
   const isTable = service.kind === 'table'
 
-  const [tab, setTab] = useState<Tab>('general')
+  const [tab, setTab] = useState<Tab>(initialTab ?? 'general')
   const [spec, setSpec] = useState<SpecDto | null>(null)
   const [raster, setRaster] = useState<RasterInfoDto | null>(null)
   const [vector, setVector] = useState<VectorInfoDto | null>(null)
@@ -168,11 +171,12 @@ export function ServiceDialog({
       onClose={onClose}
       footer={
         <>
-          {!isTable && (
-            <button className="mgis-btn" onClick={() => onAddToMap(service)}>
-              加入地图
-            </button>
-          )}
+          {/* 表不进图层：同样的位置换个说法——「加入图上数据」只是把表挂到这张图上
+              （看属性、给图表出数），不会变成一层 */}
+          <button className="mgis-btn" onClick={() => onAddToMap(service)}
+                  title={isTable ? '表不进图层：只挂在图上，看属性、给图表出数' : undefined}>
+            {isTable ? '加入图上数据' : '加入地图'}
+          </button>
           <span className="mgis-spacer" />
           <button className="mgis-btn" onClick={onClose}>关闭</button>
         </>

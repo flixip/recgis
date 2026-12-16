@@ -19,11 +19,6 @@ interface Props {
   prefs: Prefs
   onChange: (patch: Partial<Prefs>) => void
   onClose: () => void
-  /** 两条展示区的开关：和顶栏那对是同一个状态，两处点哪处都一样 */
-  leftOpen: boolean
-  rightOpen: boolean
-  onLeft: () => void
-  onRight: () => void
 }
 
 interface ChoiceProps {
@@ -65,9 +60,7 @@ function CornerRow({ value, allowed, disabled, onPick }: {
   )
 }
 
-export function PreferenceDialog({
-  prefs, onChange, onClose, leftOpen, rightOpen, onLeft, onRight,
-}: Props) {
+export function PreferenceDialog({ prefs, onChange, onClose }: Props) {
   const showX = prefs.dockAxis === 'v'   // 竖条：左右定它贴哪边
   const showY = prefs.dockAxis === 'h'   // 横条：上下定它贴哪边
   return (
@@ -155,53 +148,16 @@ export function PreferenceDialog({
 
         <div className="mgis-pref-block">
           <div className="mgis-pref-head">
-            <Switch on={prefs.boardLeft} label="左侧展示区"
-                    onToggle={() => onChange({ boardLeft: !prefs.boardLeft })} />
-            <span className="mgis-pref-label">左侧展示区</span>
-            <div className="mgis-seg" role="group" aria-label="左侧展示区状态">
-              <button className={`mgis-seg-btn${prefs.boardLeft && leftOpen ? ' is-on' : ''}`}
-                      aria-pressed={prefs.boardLeft && leftOpen} disabled={!prefs.boardLeft}
-                      onClick={() => { if (!leftOpen) onLeft() }}>展开</button>
-              <button className={`mgis-seg-btn${prefs.boardLeft && !leftOpen ? ' is-on' : ''}`}
-                      aria-pressed={prefs.boardLeft && !leftOpen} disabled={!prefs.boardLeft}
-                      onClick={() => { if (leftOpen) onLeft() }}>收起</button>
-            </div>
-          </div>
-          <div className="mgis-pref-head">
-            <Switch on={prefs.boardRight} label="右侧展示区"
-                    onToggle={() => onChange({ boardRight: !prefs.boardRight })} />
-            <span className="mgis-pref-label">右侧展示区</span>
-            <div className="mgis-seg" role="group" aria-label="右侧展示区状态">
-              <button className={`mgis-seg-btn${prefs.boardRight && rightOpen ? ' is-on' : ''}`}
-                      aria-pressed={prefs.boardRight && rightOpen} disabled={!prefs.boardRight}
-                      onClick={() => { if (!rightOpen) onRight() }}>展开</button>
-              <button className={`mgis-seg-btn${prefs.boardRight && !rightOpen ? ' is-on' : ''}`}
-                      aria-pressed={prefs.boardRight && !rightOpen} disabled={!prefs.boardRight}
-                      onClick={() => { if (rightOpen) onRight() }}>收起</button>
-            </div>
-          </div>
-          <p className="mgis-pref-note">
-            放图的那两条。它们只浮着，不推地图；栏开得越宽，四角控件和工具条往里让得越多。
-            开关是整条显不显示——关掉之后栏不渲染、顶栏那个小按钮也一起消失，
-            要它回来只能在偏好里开。右边这对是展开还是收成 0 宽（收着也占位置）。
-          </p>
-        </div>
-
-        <div className="mgis-pref-block">
-          <div className="mgis-pref-head">
-            <Switch on={prefs.layersVisible} label="图层管理器"
+            <Switch on={prefs.layersVisible} label="图上数据"
                     onToggle={() => onChange({ layersVisible: !prefs.layersVisible })} />
-            <span className="mgis-pref-label">图层管理器</span>
-            <div className="mgis-seg" role="group" aria-label="图层管理器形式">
+            <span className="mgis-pref-label">图上数据</span>
+            <div className="mgis-seg" role="group" aria-label="图上数据窗格形式">
               <button className={`mgis-seg-btn${prefs.layersForm === 'float' ? ' is-on' : ''}`}
                       aria-pressed={prefs.layersForm === 'float'} disabled={!prefs.layersVisible}
                       onClick={() => onChange({ layersForm: 'float' })}>浮层</button>
               <button className={`mgis-seg-btn${prefs.layersForm === 'pane' ? ' is-on' : ''}`}
                       aria-pressed={prefs.layersForm === 'pane'} disabled={!prefs.layersVisible}
                       onClick={() => onChange({ layersForm: 'pane' })}>窗格</button>
-              <button className={`mgis-seg-btn${prefs.layersForm === 'showcase' ? ' is-on' : ''}`}
-                      aria-pressed={prefs.layersForm === 'showcase'} disabled={!prefs.layersVisible}
-                      onClick={() => onChange({ layersForm: 'showcase' })}>展示区</button>
             </div>
           </div>
           {prefs.layersForm === 'float' && (
@@ -215,7 +171,7 @@ export function PreferenceDialog({
           {prefs.layersForm === 'pane' && (
             <div className="mgis-pref-line">
               <span className="mgis-pref-tag">停靠</span>
-              <div className="mgis-seg" role="group" aria-label="图层窗格停靠边">
+              <div className="mgis-seg" role="group" aria-label="图上数据窗格停靠边">
                 <button className={`mgis-seg-btn${prefs.layersPane === 'left' ? ' is-on' : ''}`}
                         aria-pressed={prefs.layersPane === 'left'} disabled={!prefs.layersVisible}
                         onClick={() => onChange({ layersPane: 'left' })}>左侧</button>
@@ -226,9 +182,10 @@ export function PreferenceDialog({
             </div>
           )}
           <p className="mgis-pref-note">
-            浮层：角上那个按钮常驻，亮着就是面板开着，再点一下收起。
-            窗格：占地图外侧一整列（像 ArcGIS 的内容窗格），地图跟着让位而不是被盖住。
-            展示区：图层作为一块排进右侧展示区，角上按钮收掉——栏一收就跟块一起不见，切回浮层就回来。
+            原「图层」窗格，现在叫「图上数据」：这张图上的底图、图层、表、图表都在这一份里（表不进图层，只看属性）。
+            浮层：角上那个按钮常驻，亮着就是面板开着，再点一下收起（只看图层，不列图表）。
+            窗格：占地图外侧一整列（像 ArcGIS 的内容窗格），地图跟着让位而不是被盖住；图表区只在窗格里出现。
+            展示区（左区/右区）只属于分享页，工作区不再有。
           </p>
         </div>
 
@@ -267,9 +224,6 @@ export function PreferenceDialog({
               <button className={`mgis-seg-btn${prefs.catalogForm === 'dock' ? ' is-on' : ''}`}
                       aria-pressed={prefs.catalogForm === 'dock'} disabled={!prefs.catalogVisible}
                       onClick={() => onChange({ catalogForm: 'dock' })}>停靠</button>
-              <button className={`mgis-seg-btn${prefs.catalogForm === 'showcase' ? ' is-on' : ''}`}
-                      aria-pressed={prefs.catalogForm === 'showcase'} disabled={!prefs.catalogVisible}
-                      onClick={() => onChange({ catalogForm: 'showcase' })}>展示区</button>
             </div>
           </div>
 
@@ -296,11 +250,9 @@ export function PreferenceDialog({
             </div>
           ) : null}
           <p className="mgis-pref-note">
-            窗格：贴一边占一整列（默认右边），地图跟着让位、不盖上去——和左边图层窗格对称。
+            窗格：贴一边占一整列（默认右边），地图跟着让位、不盖上去——和左边图上数据窗格对称。
             侧栏：从角那一侧推入，开合靠宽度推。
             停靠：浮在把手旁边，标题条上的短横能拖。
-            展示区：把目录劈成"文件夹""服务"两块排进左侧展示区，各占一张表的高，
-            栏一收两块就跟着收。
           </p>
         </div>
 

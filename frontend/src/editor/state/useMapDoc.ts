@@ -82,6 +82,8 @@ export interface MapDoc {
   id: string | null
   name: string
   charts: ChartDto[]
+  /** 挂在图上的表（表服务 id，图上数据的「表」） */
+  tables: string[]
   draft: Draft
   dirty: boolean
   loading: boolean
@@ -89,6 +91,7 @@ export interface MapDoc {
   error: string | null
   setName: (name: string) => void
   setCharts: (next: ChartDto[] | ((current: ChartDto[]) => ChartDto[])) => void
+  setTables: (next: string[] | ((current: string[]) => string[])) => void
   open: (id: string) => Promise<void>
   /** 按文件打开（`*.mapjson`）：认下来之后与 `open(id)` 同一套 */
   openPath: (path: string) => Promise<void>
@@ -104,6 +107,7 @@ export function useMapDoc(input: Input): MapDoc {
   const [id, setId] = useState<string | null>(null)
   const [name, setName] = useState(NEW_NAME)
   const [charts, setChartsState] = useState<ChartDto[]>([])
+  const [tablesState, setTablesState] = useState<string[]>([])
   const [base, setBase] = useState<string | null>(null)
   const [switching, setSwitching] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -116,12 +120,13 @@ export function useMapDoc(input: Input): MapDoc {
   newRef.current = input.onNew
 
   const draft = useMemo<Draft>(() => ({
-    name, layers: refsOf(layers), view, basemap, basemaps, charts, layout,
-  }), [name, layers, view, basemap, basemaps, charts, layout])
+    name, layers: refsOf(layers), tables: tablesState, view, basemap, basemaps, charts, layout,
+  }), [name, layers, tablesState, view, basemap, basemaps, charts, layout])
 
   /** 有改动：还没存过的草稿只要"有内容"就算；存过的跟上次保存那一下比 */
   const live = fingerprint(draft)
-  const seeded = id === null && layers.length === 0 && charts.length === 0 && name === NEW_NAME
+  const seeded = id === null && layers.length === 0 && tablesState.length === 0
+    && charts.length === 0 && name === NEW_NAME
   const dirty = !switching && (base === null ? !seeded : live !== base)
 
   const reload = useCallback(async () => {
@@ -145,16 +150,23 @@ export function useMapDoc(input: Input): MapDoc {
     setId(doc.id)
     setName(doc.name)
     setChartsState(doc.charts ?? [])
-    // 指纹按文档自己算：铺到工作台上的结果应当与它逐字相同
+    setTablesState(doc.tables ?? [])
+    // 指纹按文档自己算：铺到工作台上的结果应当与它逐字相同。
+    // 老文档里的 showcase 形态（展示区）已经不存在——和 live 的 draft 一样折回 float / sidebar
     setBase(fingerprint({
       name: doc.name,
       layers: doc.layers,
+      tables: doc.tables ?? [],
       view: doc.view,
       basemap: doc.basemap,
       basemaps: doc.basemaps ?? ALL_BASEMAPS,
       charts: doc.charts ?? [],
       layout: doc.layout
-        ? { layers: doc.layout.layers, catalog: doc.layout.catalog, share: shareOf(doc.layout.share) }
+        ? {
+            layers: 'float',
+            catalog: doc.layout.catalog === 'dock' ? 'dock' : 'sidebar',
+            share: shareOf(doc.layout.share),
+          }
         : layout,
     }))
     remember(doc.id)
@@ -197,6 +209,7 @@ export function useMapDoc(input: Input): MapDoc {
     setId(null)
     setName(NEW_NAME)
     setChartsState([])
+    setTablesState([])
     setBase(null)
     remember(null)
     toUrl(null)
@@ -226,6 +239,7 @@ export function useMapDoc(input: Input): MapDoc {
       const body = {
         name: name2,
         layers: refsOf(layers),
+        tables: tablesState,
         view,
         basemap,
         basemaps,
@@ -250,7 +264,7 @@ export function useMapDoc(input: Input): MapDoc {
     } finally {
       setSaving(false)
     }
-  }, [basemap, basemaps, charts, id, layout, layers, name, view])
+  }, [basemap, basemaps, charts, id, layout, layers, name, tablesState, view])
 
   const remove = useCallback(async (target: string) => {
     await api.mapDelete(target)
@@ -262,9 +276,13 @@ export function useMapDoc(input: Input): MapDoc {
     setChartsState((current) => (typeof next === 'function' ? next(current) : next))
   }, [])
 
+  const setTables = useCallback((next: string[] | ((current: string[]) => string[])) => {
+    setTablesState((current) => (typeof next === 'function' ? next(current) : next))
+  }, [])
+
   return {
-    maps, id, name, charts, draft, dirty, loading, saving, error,
-    setName, setCharts, open, openPath, newDraft, save, remove, reload,
+    maps, id, name, charts, tables: tablesState, draft, dirty, loading, saving, error,
+    setName, setCharts, setTables, open, openPath, newDraft, save, remove, reload,
   }
 }
 

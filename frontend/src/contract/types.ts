@@ -254,6 +254,9 @@ export interface MapDto {
   id: string
   name: string
   layers: MapLayerDto[]
+  /** 挂在图上的表（表服务 id）：不进图层，只作"图上数据"的一部分——看属性、给图表出数。
+   *  老文档没有这一段，缺省 = 空数组 */
+  tables?: string[]
   /** 图不是图层，但跟着文档走：摆在大屏四角的图表面板 */
   charts: ChartDto[]
   view: MapViewDto

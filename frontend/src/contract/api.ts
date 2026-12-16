@@ -127,7 +127,7 @@ export const api = {
   space: () => request<SpaceDto>('/api/space'),
 
   mapCreate: (body: {
-    name?: string; layers?: unknown[]; charts?: unknown[]; view?: unknown
+    name?: string; layers?: unknown[]; tables?: unknown[]; charts?: unknown[]; view?: unknown
     basemap?: string | null; layout?: MapLayoutDto
     /** 存到哪儿：folder = 目录（文件名按图名起）；path = 就存成这个文件 */
     folder?: string; path?: string

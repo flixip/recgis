@@ -51,7 +51,7 @@ from starlette.requests import Request
 from minigis.catalog import (
     Catalog, MAP_UNSET, MapDoc, MapError, MapLayer, MapStore, Snapshot,
     ServiceError, ServiceStore, ShareStore, UNSET, parse_chart_spec,
-    parse_map_charts, parse_map_layers, parse_map_view, raster_brief,
+    parse_map_charts, parse_map_layers, parse_map_tables, parse_map_view, raster_brief,
 )
 from minigis.catalog.scan import Rule
 from minigis import render, tools
@@ -789,6 +789,24 @@ def _check_charts(charts) -> None:
             raise HTTPException(422, f"这张图画不出来：{exc}") from exc
 
 
+def _check_tables(tables, doc=None) -> None:
+    """挂在图上的表（图上数据里的「表」）：新挂上来的必须是活着的表服务。
+
+    表不进 layers（`_check_new_layers` 挡了），挂在文档的 tables 里只做两件事：
+    看属性、给图表当数据源。非表服务混进来不行——它画得成一层，不该走这条线。
+    已经在文档里的（doc.tables）不再重查：服务删了也不该让旧图存不回去。
+    """
+    known = set(doc.tables) if doc else set()
+    for sid in tables:
+        if sid in known:
+            continue
+        service = SERVICES.get(sid)
+        if service is None:
+            raise HTTPException(422, f"没有这个服务：{sid}（先发布，再挂到图上）")
+        if service.kind != "table":
+            raise HTTPException(422, f"只有表服务能挂进图上数据的「表」：{service.name} 是{service.kind}")
+
+
 def _layer_bounds(service) -> list[list[float]] | None:
     """给 Leaflet 的 bounds：视野外那几格不发请求。算不出来就 null，不拦渲染。"""
     if service.path is None:
@@ -844,6 +862,8 @@ def api_map_open(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 def api_map_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     layers = parse_map_layers(body.get("layers"))
     _check_new_layers(None, layers)
+    tables = parse_map_tables(body.get("tables"))
+    _check_tables(tables)
     charts = parse_map_charts(body.get("charts"))
     _check_charts(charts)
     # folder 是"存到哪个文件夹"（前端传目录），path 是"就存成这个文件"；
@@ -862,7 +882,7 @@ def api_map_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     doc = MAPS.create(name=body.get("name"), layers=layers,
                       view=body.get("view"), basemap=body.get("basemap"),
                       basemaps=body.get("basemaps"),
-                      charts=charts, layout=body.get("layout"), path=target)
+                      tables=tables, charts=charts, layout=body.get("layout"), path=target)
     return {**doc.to_dict(), "shares": []}
 
 
@@ -879,6 +899,10 @@ def api_map_update(mid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]
     if "layers" in body:
         layers = parse_map_layers(body["layers"])
         _check_new_layers(doc, layers)
+    tables = MAP_UNSET
+    if "tables" in body:
+        tables = parse_map_tables(body["tables"])
+        _check_tables(tables, doc)
     charts = MAP_UNSET
     if "charts" in body:
         charts = parse_map_charts(body["charts"])
@@ -887,6 +911,7 @@ def api_map_update(mid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]
         mid,
         name=body["name"] if "name" in body else MAP_UNSET,
         layers=layers,
+        tables=tables,
         charts=charts,
         view=body["view"] if "view" in body else MAP_UNSET,
         basemap=body["basemap"] if "basemap" in body else MAP_UNSET,
