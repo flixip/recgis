@@ -317,7 +317,9 @@ body {
    但也不能抽掉——抽掉整条功能区会忽然变矮，工作台跟着跳一下 */
 .mgis-ribbon-tools.is-dim { opacity: .4; pointer-events: none; }
 .mgis-rgroup { display: flex; flex-direction: column; justify-content: space-between; position: relative; }
-.mgis-rgroup-body { display: flex; align-items: stretch; gap: 2px; }
+/* body 撑满组名以上的高度：位置窄条（.mgis-rpos）靠 align-self:center 才是在整组里居中，
+   不然 body 只有自己那 17px 高，space-between 会把它顶到组的最上沿，下面空一块 */
+.mgis-rgroup-body { flex: 1; min-height: 0; display: flex; align-items: stretch; gap: 2px; }
 .mgis-rgroup-name {
   margin-top: 2px; padding-bottom: 1px; text-align: center; line-height: 1.25;
   font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid); letter-spacing: .04em;
@@ -1617,6 +1619,55 @@ body {
 }
 .mgis-legend-head em { color: var(--mgis-text-weak); font-style: normal; font-size: var(--mgis-fs-xs); }
 .mgis-legend-meta { margin-top: 6px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
+
+/* 图例区空着时的占位 dock：虚线圆角框代表"图例会摆在这儿"（图例区就是虚线框那个语言），
+   右边一个 + 打开「添加图例」浮层。位置照旧由 .mgis-sharew.is-stack 定角 */
+.mgis-legend-dock {
+  display: flex; align-items: center; gap: 8px;
+  min-width: 170px; max-width: 300px;
+  padding: 7px 7px 7px 10px;
+  background: var(--mgis-overlay);
+  border: 1px dashed var(--mgis-line-strong); border-radius: var(--mgis-radius);
+  font-size: var(--mgis-fs-sm);
+}
+.mgis-legend-dock-title { display: inline-flex; align-items: center; gap: 5px; color: var(--mgis-text-title); }
+.mgis-legend-dock-title b { font-weight: 600; letter-spacing: .04em; }
+.mgis-legend-dock-note { flex: 1; min-width: 0; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+.mgis-legend-dock-add {
+  flex: none; display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; padding: 0;
+  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface); color: var(--mgis-text-mid); cursor: pointer;
+}
+.mgis-legend-dock-add:hover {
+  color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); background: var(--mgis-accent-soft);
+}
+
+/* 「添加图例」浮层：一行一个当前图层，点一行就把它的图例加进图例区 */
+.mgis-layerpick {
+  flex: 1; min-height: 0; overflow: auto;
+  display: flex; flex-direction: column; gap: 2px; padding: 8px;
+}
+.mgis-layerpick-row {
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  padding: 8px 10px; border: 1px solid transparent; border-radius: var(--mgis-radius-sm);
+  background: none; color: inherit; text-align: left; cursor: pointer;
+}
+.mgis-layerpick-row:hover:not(:disabled) { background: var(--mgis-surface-hover); border-color: var(--mgis-line); }
+.mgis-layerpick-row:disabled { opacity: .5; cursor: default; }
+.mgis-layerpick-swatch { flex: none; width: 12px; height: 12px; border-radius: 3px; }
+.mgis-layerpick-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.mgis-layerpick-main b {
+  font-weight: 500; font-size: var(--mgis-fs-sm);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mgis-layerpick-main em { font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+.mgis-layerpick-tag { flex: none; font-size: var(--mgis-fs-xs); color: var(--mgis-accent); }
+.mgis-layerpick-row:disabled .mgis-layerpick-tag { color: var(--mgis-text-faint); }
+.mgis-layerpick-foot {
+  padding: 8px 14px 12px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); line-height: 1.5;
+  border-top: 1px solid var(--mgis-line-soft);
+}
 
 .mgis-legend-bar { height: 10px; border-radius: 3px; }
 .mgis-legend-scale {

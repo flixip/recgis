@@ -9,6 +9,7 @@ import { AddDataDialog } from './AddDataDialog'
 import { FolderPicker } from './FolderPicker'
 import { LayerPane, LayerPanel } from './LayerPanel'
 import { LegendBox } from './legend/LegendBox'
+import { LegendAddDialog } from './legend/LegendAddDialog'
 import { OperationDock } from './OperationDock'
 import { RightPane, type RightTabSpec } from './RightPane'
 import { CatalogBody, Sidebar, NavBar, type CatalogTab, type DockEdge } from './Sidebar'
@@ -17,7 +18,7 @@ import { catalogCounts, FilesPanel, ServicesPanel, type CatalogProps } from './C
 import { CatalogButton } from './CatalogButton'
 import { Showcase, ShowcaseBlock, ShowcaseEmpty } from '../view/Showcase'
 import { ChartTile, ChartTiles } from './chart/ChartTile'
-import { FolderIcon, MapIcon, ShareIcon, ToolIcon, StackIcon } from '../view/icons'
+import { FolderIcon, MapIcon, PanelIcon, PlusIcon, ShareIcon, ToolIcon, StackIcon } from '../view/icons'
 import { PreferenceDialog } from './PreferenceDialog'
 import { InfoDialog } from './info/InfoDialog'
 import { ServiceDialog } from './info/ServiceDialog'
@@ -225,6 +226,9 @@ export function App() {
   /** 外面要「添加服务」那块：每按一次换一个数，功能区收到了就切到数据页并展开 */
   const [wantAddService, setWantAddService] = useState(0)
   const [serviceOpen, setServiceOpen] = useState<ServiceDto | null>(null)
+  /** 分享页图例区空着时，dock 上的 + 打开「添加图例」浮层；busyId 是正在提交的那一层 */
+  const [legendPickOpen, setLegendPickOpen] = useState(false)
+  const [legendBusyId, setLegendBusyId] = useState<string | null>(null)
   /** 目录区开着没有：默认开，收起后靠角上的目录把手再打开 */
   const [catalogOpen, setCatalogOpen] = useState(true)
   /** 目录看到哪一栏。提到这里是因为两个外壳（侧栏 / 浮层）和功能区的「数据 → 目录」
@@ -467,6 +471,25 @@ export function App() {
     }
   }
 
+  /** 图例区空着时那张 dock 上的 +：从当前图层里挑一个服务，把它的 legend.visible 打开。
+   *  图例是服务的展示参数，不升 rev：只换服务对象和图例，瓦片与 spec 原样不动 */
+  const addLegend = async (layer: Layer) => {
+    setLegendBusyId(layer.id)
+    try {
+      const updated = await api.updateService(layer.id, {
+        legend: { ...layer.service.legend, visible: true },
+      })
+      setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+      patchLayer(updated.id, (item) => ({ ...item, service: updated }))
+      setLegendPickOpen(false)
+      notify({ kind: 'ok', text: `已把「${updated.name}」的图例加进图例区` })
+    } catch (error) {
+      notify({ kind: 'error', text: (error as Error).message })
+    } finally {
+      setLegendBusyId(null)
+    }
+  }
+
   /** 图层改名 = 改服务名（图层没有自己的名字，名字只在服务上） */
   const onRename = async (id: string, name: string) => {
     try {
@@ -574,6 +597,8 @@ export function App() {
   const rightTab: RightTab = rightTabs.some((item) => item.key === prefs.rightTab)
     ? prefs.rightTab
     : (rightTabs[0]?.key ?? 'catalog')
+  /** 分享页图例区里该摆哪几份图例：图层可见 + 服务上 legend.visible 打开 */
+  const legendShown = layers.filter((layer) => layer.visible && layer.service.legend?.visible)
   const layersOnBoard = prefs.layersVisible && prefs.layersForm === 'showcase'
     && prefs.boardRight
 
@@ -1040,8 +1065,22 @@ export function App() {
             )}
             {shareView.legend.on && (
               <div className={`mgis-sharew is-stack is-${shareView.legend.corner}`}>
-                {layers.filter((layer) => layer.visible && layer.service.legend?.visible)
-                  .map((layer) => <LegendBox key={layer.id} layer={layer} />)}
+                {legendShown.length > 0 ? (
+                  legendShown.map((layer) => <LegendBox key={layer.id} layer={layer} />)
+                ) : (
+                  /* 图例区空着：留一张虚线 dock 占住这个角，代表"图例会摆在这儿"；
+                     角上的 + 打开「添加图例」浮层，从当前图层里挑一个服务加图例 */
+                  <div className="mgis-legend-dock" role="group" aria-label="图例区">
+                    <span className="mgis-legend-dock-title">
+                      <PanelIcon size={13} /><b>图例区</b>
+                    </span>
+                    <span className="mgis-legend-dock-note">还没有图例</span>
+                    <button className="mgis-legend-dock-add" title="从当前图层里选一个加图例"
+                            aria-label="添加图例" onClick={() => setLegendPickOpen(true)}>
+                      <PlusIcon size={13} />
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </>
@@ -1166,6 +1205,15 @@ export function App() {
           charts={board}
           onAttachChart={chartOps.attach}
           onDetachChart={chartOps.detach}
+        />
+      )}
+
+      {legendPickOpen && (
+        <LegendAddDialog
+          layers={layers}
+          busyId={legendBusyId}
+          onPick={(layer) => { void addLegend(layer) }}
+          onClose={() => setLegendPickOpen(false)}
         />
       )}
 
