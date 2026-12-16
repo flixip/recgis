@@ -632,9 +632,10 @@ export function App() {
   const legendShown = layers.filter((layer) => layer.visible && layer.service.legend?.visible)
   const layersOnBoard = prefs.layersVisible && prefs.layersForm === 'showcase'
     && prefs.boardRight
-  /** 分享页左右展示区：开不开看 share 布局；没图就不成列（空栏是工作区的提示，观众不看） */
-  const shareLeftCol = shareView.boardLeft.on && leftCharts.length > 0
-  const shareRightCol = shareView.boardRight.on && rightCharts.length > 0
+  /** 分享页左右展示区：开没开看 share 布局。工作区预览里栏开着就成列（没图时给一句空态提示），
+   *  和主图展示区一样"点开就看得见栏"；发布出去的只读页（Viewer）那边仍是"有图才成列" */
+  const shareLeftCol = shareView.boardLeft.on
+  const shareRightCol = shareView.boardRight.on
   /** 舞台两边的"让位"距离：主图看展示区开合，分享页看左右区在不在 */
   const stageBoardLeft = mode === 'share' ? shareLeftCol : (prefs.boardLeft && leftOpen)
   const stageBoardRight = mode === 'share' ? shareRightCol : (prefs.boardRight && rightOpen)
@@ -957,6 +958,7 @@ export function App() {
               onShareWidget={setShareWidget}
               onShareCorner={setShareCorner}
               onShareBoard={setShareBoard}
+              onWorkspace={() => setMode('map')}
               shareToken={shareToken}
               shareBusy={shareBusy === 'publish'}
               onPublishShare={publishShare}
@@ -1155,6 +1157,8 @@ export function App() {
           <Showcase side="left" open={mode === 'share' ? true : leftOpen} count={leftCharts.length}>
             {mode === 'map' && catalogBlocks}
             {mode === 'map' && leftCharts.length === 0 && !catalogBlocks && <ShowcaseEmpty />}
+            {mode === 'share' && leftCharts.length === 0
+              && <ShowcaseEmpty hint="把图表挪到左侧展示区，就排在这一列" />}
             <ChartTiles charts={leftCharts} services={services}
                         onRemove={(id) => { chartOps.detach(id) }}
                         onMove={(id, slot) => { chartOps.move(id, slot) }} />
@@ -1164,6 +1168,8 @@ export function App() {
           <Showcase side="right" open={mode === 'share' ? true : rightOpen} count={rightCharts.length}>
             {mode === 'map' && layerBlock}
             {mode === 'map' && rightCharts.length === 0 && !layerBlock && <ShowcaseEmpty />}
+            {mode === 'share' && rightCharts.length === 0
+              && <ShowcaseEmpty hint="把图表挪到右侧展示区，就排在这一列" />}
             <ChartTiles charts={rightCharts} services={services}
                         onRemove={(id) => { chartOps.detach(id) }}
                         onMove={(id, slot) => { chartOps.move(id, slot) }} />
