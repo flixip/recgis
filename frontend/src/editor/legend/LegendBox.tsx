@@ -6,18 +6,18 @@
  */
 import type { Layer } from '../../contract/types'
 import { Legend } from '../../view/legend/Legend'
-import { GearIcon } from '../../view/icons'
+import { GearIcon, XIcon } from '../../view/icons'
 
-export function LegendBox({ layer, onEdit }: {
+export function LegendBox({ layer, onEdit, onRemove, busy }: {
   layer: Layer
   /** 传入 = 允许编辑：点这份图例（或头里那颗小齿轮）打开对应服务的「可视化」页 */
   onEdit?: () => void
+  /** 传入 = 头里多一个 ×：从图例区撤掉（关掉这个服务的 legend.visible） */
+  onRemove?: () => void
+  busy?: boolean
 }) {
   const config = layer.service.legend
   if (!config) return null
-  const openEdit = onEdit
-    ? (event: { stopPropagation: () => void }) => { event.stopPropagation(); onEdit() }
-    : undefined
   return (
     <div className={`mgis-legend-box${onEdit ? ' is-editable' : ''}`}
          role={onEdit ? 'button' : undefined}
@@ -25,6 +25,7 @@ export function LegendBox({ layer, onEdit }: {
          title={onEdit ? '编辑图例：打开这个服务的「可视化」页' : undefined}
          onClick={onEdit}
          onKeyDown={onEdit ? (event) => {
+           if (event.target !== event.currentTarget) return
            if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onEdit() }
          } : undefined}>
       <div className="mgis-legend-head">
@@ -34,9 +35,23 @@ export function LegendBox({ layer, onEdit }: {
           : layer.service.source === 'external'
             ? '外部服务'
             : layer.spec?.render_helper === 'recommend' ? '服务端推荐' : '服务渲染'}</em>
-        {onEdit && (
-          <span className="mgis-legend-edit" aria-hidden="true" onClick={openEdit}>
-            <GearIcon size={12} />
+        {(onEdit || onRemove) && (
+          <span className="mgis-legend-acts">
+            {onEdit && (
+              <button type="button" className="mgis-legend-act mgis-legend-edit"
+                      title="编辑图例：打开这个服务的「可视化」页" aria-label="编辑图例"
+                      onClick={(event) => { event.stopPropagation(); onEdit() }}>
+                <GearIcon size={12} />
+              </button>
+            )}
+            {onRemove && (
+              <button type="button" className="mgis-legend-act is-danger mgis-legend-remove"
+                      disabled={busy}
+                      title="从图例区撤掉（关掉这个服务的图例）" aria-label="从图例区撤掉"
+                      onClick={(event) => { event.stopPropagation(); onRemove() }}>
+                <XIcon size={11} />
+              </button>
+            )}
           </span>
         )}
       </div>

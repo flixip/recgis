@@ -1650,13 +1650,20 @@ body {
 .mgis-legend-box.is-editable { cursor: pointer; transition: border-color .12s; }
 .mgis-legend-box.is-editable:hover,
 .mgis-legend-box.is-editable:focus-visible { border-color: var(--mgis-accent-soft-line); outline: none; }
-.mgis-legend-edit {
+.mgis-legend-acts {
   margin-left: auto; flex: none; align-self: center;
-  display: inline-flex; color: var(--mgis-text-faint); cursor: pointer;
-  transition: color .12s;
+  display: inline-flex; align-items: center; gap: 2px;
 }
-.mgis-legend-box.is-editable:hover .mgis-legend-edit,
-.mgis-legend-edit:hover { color: var(--mgis-accent); }
+.mgis-legend-act {
+  width: 18px; height: 18px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; background: none; border-radius: var(--mgis-radius-xs);
+  color: var(--mgis-text-faint); cursor: pointer; line-height: 1;
+}
+.mgis-legend-act:hover { color: var(--mgis-accent); background: var(--mgis-surface-hover); }
+.mgis-legend-act.is-danger:hover { color: var(--mgis-danger); background: var(--mgis-danger-soft, rgba(200, 60, 60, .12)); }
+.mgis-legend-act:disabled { opacity: .4; cursor: default; }
+.mgis-legend-box.is-editable:hover .mgis-legend-edit { color: var(--mgis-accent); }
 .mgis-legend-meta { margin-top: 6px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
 
 /* 图例区 / 图表区空着时的占位 dock：虚线圆角框代表"东西会摆在这儿"（图例区就是虚线框那个语言），

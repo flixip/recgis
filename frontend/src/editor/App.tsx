@@ -499,6 +499,24 @@ export function App() {
     }
   }
 
+  /** 图例卡片头上的 ×：把这个服务的 legend.visible 关掉——它就从图例区撤下去了。
+   *  不删服务、不动图层显隐；图例区走空之后会回到那张"还没有图例"的虚线 dock */
+  const removeLegend = async (layer: Layer) => {
+    setLegendBusyId(layer.id)
+    try {
+      const updated = await api.updateService(layer.id, {
+        legend: { ...layer.service.legend, visible: false },
+      })
+      setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+      patchLayer(updated.id, (item) => ({ ...item, service: updated }))
+      notify({ kind: 'ok', text: `已把「${updated.name}」的图例从图例区撤掉` })
+    } catch (error) {
+      notify({ kind: 'error', text: (error as Error).message })
+    } finally {
+      setLegendBusyId(null)
+    }
+  }
+
   /** 「添加图表」浮层（展示区栏头 + / 图表区 dock +）：只从「图上数据」里的表里挑，
    *  按服务端建议的画法生成一张图表，落点记成打开这层的那一格（左区 / 右区 / 图表区） */
   const addChart = async (service: ServiceDto, slot: ChartSlotDto) => {
@@ -845,7 +863,9 @@ export function App() {
           <div className="mgis-share-legendstack">
             {legendShown.map((layer) => (
               <LegendBox key={layer.id} layer={layer}
-                         onEdit={() => setServiceOpen({ service: layer.service, tab: 'render' })} />
+                         busy={legendBusyId === layer.id}
+                         onEdit={() => setServiceOpen({ service: layer.service, tab: 'render' })}
+                         onRemove={() => { void removeLegend(layer) }} />
             ))}
             {/* 已经有图例了，接着加：同一个「添加图例」浮层，已加过的层置灰 */}
             <button className="mgis-legend-add" title="继续添加图例" aria-label="继续添加图例"
