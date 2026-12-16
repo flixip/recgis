@@ -14,7 +14,9 @@
 """
 from __future__ import annotations
 
+import os
 import shutil
+import sys
 from datetime import datetime
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -22,7 +24,13 @@ from urllib.error import HTTPError, URLError
 import pytest
 from playwright.sync_api import sync_playwright
 
+# 归档后脚本同目录的 ui_api/ui_dom 仍按平铺导入；把本目录加回 sys.path 才能被收集
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from ui_api import BASE, DATA, SHOTS, Api
+
+# 这些剧本写于旧工作台（prefs 角位 / showcase / 服务级图例勾选）时代，
+# 选择器与流程都已过时；默认全部不收集。只有显式设置 MINIGIS_LEGACY_E2E=1 才尝试。
+collect_ignore_glob = [] if os.environ.get("MINIGIS_LEGACY_E2E") == "1" else ["*.py"]
 
 # 真注册表（.minigis/*.json）就在仓库根下；剧本会把它清空，先留个底
 REGISTRY = Path(__file__).resolve().parents[2] / ".minigis"

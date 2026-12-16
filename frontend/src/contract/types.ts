@@ -1,5 +1,7 @@
 /** 这些类型是 gisserver 的 DTO 形状（见 minigis/catalog/model.py 的 to_dict）。
- *  字段名就是契约：改这里必须同时改 Python 侧和测试。 */
+ *  字段名就是契约：改这里必须同时改 Python 侧和测试。
+ *  `scripts/check_contract.py`（pytest 的 test_wire_contract.py 也会跑）会对照
+ *  后端 to_dict 的字面量键与这里的接口字段，字段名漂移会直接报错。 */
 
 /** 五种资源：table 不是地理数据——没有范围、不进地图，只当属性表与图表的源；
  *  map 是工程文件（`*.mapjson`）——它是"一张图"的落盘形态，不是一个数据集，
