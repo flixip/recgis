@@ -843,7 +843,15 @@ export function App() {
       } else if (item.key === 'legend') {
         body = legendShown.length > 0 ? (
           <div className="mgis-share-legendstack">
-            {legendShown.map((layer) => <LegendBox key={layer.id} layer={layer} />)}
+            {legendShown.map((layer) => (
+              <LegendBox key={layer.id} layer={layer}
+                         onEdit={() => setServiceOpen({ service: layer.service, tab: 'render' })} />
+            ))}
+            {/* 已经有图例了，接着加：同一个「添加图例」浮层，已加过的层置灰 */}
+            <button className="mgis-legend-add" title="继续添加图例" aria-label="继续添加图例"
+                    onClick={() => setLegendPickOpen(true)}>
+              <PlusIcon size={12} /><span>添加图例</span>
+            </button>
           </div>
         ) : (
           /* 图例区空着：留一张虚线 dock 占住这个角，代表"图例会摆在这儿"；

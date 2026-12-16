@@ -1645,6 +1645,18 @@ body {
   margin-bottom: 6px;
 }
 .mgis-legend-head em { color: var(--mgis-text-weak); font-style: normal; font-size: var(--mgis-fs-xs); }
+.mgis-legend-head-name { min-width: 0; }
+/* 可编辑的图例（工作台/分享预览里）：整张卡片可点，头里一颗小齿轮提示"能点开改" */
+.mgis-legend-box.is-editable { cursor: pointer; transition: border-color .12s; }
+.mgis-legend-box.is-editable:hover,
+.mgis-legend-box.is-editable:focus-visible { border-color: var(--mgis-accent-soft-line); outline: none; }
+.mgis-legend-edit {
+  margin-left: auto; flex: none; align-self: center;
+  display: inline-flex; color: var(--mgis-text-faint); cursor: pointer;
+  transition: color .12s;
+}
+.mgis-legend-box.is-editable:hover .mgis-legend-edit,
+.mgis-legend-edit:hover { color: var(--mgis-accent); }
 .mgis-legend-meta { margin-top: 6px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
 
 /* 图例区 / 图表区空着时的占位 dock：虚线圆角框代表"东西会摆在这儿"（图例区就是虚线框那个语言），
@@ -1668,6 +1680,19 @@ body {
   background: var(--mgis-surface); color: var(--mgis-text-mid); cursor: pointer;
 }
 .mgis-legend-dock-add:hover {
+  color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); background: var(--mgis-accent-soft);
+}
+/* 图例区已经有图例了，"继续添加"那颗小按钮：虚线小条，接在图例摞的最后 */
+.mgis-legend-add {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 10px 4px 8px;
+  background: var(--mgis-overlay);
+  border: 1px dashed var(--mgis-line-strong); border-radius: var(--mgis-radius);
+  color: var(--mgis-text-mid); font: inherit; font-size: var(--mgis-fs-xs);
+  cursor: pointer;
+  transition: color .12s, border-color .12s, background .12s;
+}
+.mgis-legend-add:hover {
   color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); background: var(--mgis-accent-soft);
 }
 

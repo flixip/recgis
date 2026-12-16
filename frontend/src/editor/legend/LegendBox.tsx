@@ -6,19 +6,39 @@
  */
 import type { Layer } from '../../contract/types'
 import { Legend } from '../../view/legend/Legend'
+import { GearIcon } from '../../view/icons'
 
-export function LegendBox({ layer }: { layer: Layer }) {
+export function LegendBox({ layer, onEdit }: {
+  layer: Layer
+  /** 传入 = 允许编辑：点这份图例（或头里那颗小齿轮）打开对应服务的「可视化」页 */
+  onEdit?: () => void
+}) {
   const config = layer.service.legend
   if (!config) return null
+  const openEdit = onEdit
+    ? (event: { stopPropagation: () => void }) => { event.stopPropagation(); onEdit() }
+    : undefined
   return (
-    <div className="mgis-legend-box">
+    <div className={`mgis-legend-box${onEdit ? ' is-editable' : ''}`}
+         role={onEdit ? 'button' : undefined}
+         tabIndex={onEdit ? 0 : undefined}
+         title={onEdit ? '编辑图例：打开这个服务的「可视化」页' : undefined}
+         onClick={onEdit}
+         onKeyDown={onEdit ? (event) => {
+           if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onEdit() }
+         } : undefined}>
       <div className="mgis-legend-head">
-        {config.title || layer.service.name}
+        <span className="mgis-legend-head-name">{config.title || layer.service.name}</span>
         <em>{layer.kind === 'vector'
           ? '矢量'
           : layer.service.source === 'external'
             ? '外部服务'
             : layer.spec?.render_helper === 'recommend' ? '服务端推荐' : '服务渲染'}</em>
+        {onEdit && (
+          <span className="mgis-legend-edit" aria-hidden="true" onClick={openEdit}>
+            <GearIcon size={12} />
+          </span>
+        )}
       </div>
       {layer.kind === 'vector' ? (
         <>
