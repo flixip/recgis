@@ -24,7 +24,7 @@ import {
   RasterIcon, StackIcon, TableIcon, VectorIcon, XIcon,
 } from './icons'
 import type {
-  ChartSlotDto, FeatureCollection, MapLayoutDto, MapViewDto, ShareChartDto, ShareLayerDto, ShareViewDto,
+  FeatureCollection, MapLayoutDto, MapViewDto, ShareChartDto, ShareLayerDto, ShareViewDto,
 } from '../contract/types'
 
 /** 一行 = 投影里的一层 + 观看者本地改的两个开关 */
@@ -179,35 +179,50 @@ export function Viewer({
   /** 显示顺序上 → 下（叠放顺序是 0 在最下，和图层管理器同一套口径） */
   const topFirst = [...rows].reverse()
 
-  /** 四角的图：同一格位可以挂多张，按文档里的顺序往下排 */
-  const chartsAt = (slot: ChartSlotDto) => view.charts.filter((chart) => chart.slot === slot)
-
   /* 排版照发布者那一版来：图层管理器浮着（float）还是排进右列（showcase）。
      缺省按 float——老文档没有这一段，工作台的默认也是浮着。
      这里不自己发明一套，控件主题以后统一安排，先不搞特例。 */
   const layout: MapLayoutDto = view.map.layout ?? { layers: 'float', catalog: 'sidebar' }
-  /* 分享页签摆的控件：在不在、贴哪个角。老快照没有这一段，按默认（都开、左上/左下） */
+  /* 分享页签摆的控件：分享页上一切皆控件——六件贴角的（开关 + 角位）和两条展示区（列，只有开关）。
+     老快照缺这一段或缺项，按默认补：都开着；缩放左上、图层/目录右上、图例左下、图表/署名右下 */
   const share = layout.share ?? {}
-  const zoomOn = share.zoom?.on ?? true
-  const legendOn = share.legend?.on ?? true
   const cornerClass: Record<string, string> = {
     tl: 'is-left-top', tr: 'is-right-top', bl: 'is-left-bottom', br: 'is-right-bottom',
   }
-  const zoomAt = cornerClass[share.zoom?.corner ?? 'tl'] ?? 'is-left-top'
-  const legendAt = cornerClass[share.legend?.corner ?? 'bl'] ?? 'is-left-bottom'
-  /* 分享页的窗格：图层管理器 + 目录（只读服务清单）。开不开、贴左还是右由 share 布局说了算；
-     缺省都开、图层在左、目录在右。plugin 的 dock 版（charts !== 'columns'）没有这两列，
-     那一路维持老样子（图层块浮在右上托盘） */
+  const cornerKey = (spec: { corner?: string } | undefined, fallback: string) => (
+    spec?.corner && cornerClass[spec.corner] ? spec.corner : fallback)
+  const zoomOn = share.zoom?.on ?? true
+  const zoomCorner = cornerKey(share.zoom, 'tl')
+  const legendOn = share.legend?.on ?? true
+  const legendCorner = cornerKey(share.legend, 'bl')
+  /* 图层管理器 / 目录 / 图表区 / 底图署名：分享页（columns 形态）上的角控件。
+     plugin 的 dock 版（charts !== 'columns'）地方小，仍走自己的老路（图层贴右上、图表是小方块），
+     这里只管分享页那一套 */
   const paneMode = charts === 'columns'
   const layersOn = paneMode && (share.layers?.on ?? true)
+  const layersCorner = cornerKey(share.layers, 'tr')
   const catalogOn = paneMode && (share.catalog?.on ?? true)
-  const layersSide: 'left' | 'right' = share.layers?.side === 'right' ? 'right' : 'left'
-  const catalogSide: 'left' | 'right' = share.catalog?.side === 'left' ? 'left' : 'right'
-  /** 有没有东西要"排成列"：图，或者分享页的窗格。
-      注意 `dock` 不算——dock 是浮出来的一个，不占列，也不推角落件。 */
-  const columns = paneMode && (view.charts.length > 0 || layersOn || catalogOn)
-  /** 图层这块进不进列：分享页的窗格一律进列；dock 版不进（浮在右上托盘） */
-  const layerInAside = paneMode && (share.layers?.on ?? true)
+  const catalogCorner = cornerKey(share.catalog, 'tr')
+  const chartOn = paneMode && (share.chart?.on ?? true)
+  const chartCorner = cornerKey(share.chart, 'br')
+  const attribOn = share.attributor?.on ?? true
+  const attribCorner = cornerKey(share.attributor, 'br')
+  const boardLeftOn = share.boardLeft?.on ?? true
+  const boardRightOn = share.boardRight?.on ?? true
+  /** 展示区只有有图才成列（空栏是工作区的提示，观众不看） */
+  const leftCharts = useMemo(() => view.charts.filter((chart) => chart.slot === 'left'), [view])
+  const rightCharts = useMemo(() => view.charts.filter((chart) => chart.slot === 'right'), [view])
+  const dockCharts = useMemo(() => view.charts.filter((chart) => chart.slot === 'dock'), [view])
+  const hasLeftCol = paneMode && boardLeftOn && leftCharts.length > 0
+  const hasRightCol = paneMode && boardRightOn && rightCharts.length > 0
+  /** 有没有列要摆：有图的那几条展示区才算。列一摆上去，角落件从屏幕角往里让 */
+  const columns = hasLeftCol || hasRightCol
+  /** 底图署名：底图自带那句 + 外部服务的名字。分享页把 Leaflet 原生那行藏掉（它只会钉在右下），
+     改由「署名」控件按角摆 */
+  const attribText = useMemo(() => [
+    base?.attribution ?? '',
+    ...rows.filter((row) => row.dto.source === 'external').map((row) => row.dto.name),
+  ].filter(Boolean).join(' · ').replace(/&copy;/g, '©'), [base, rows])
   /** dock 里放哪一张：作者指定放右下那一张（slot='dock'）优先，其次就第一张。
       固定一张、不做切换——窄栏里"翻图表"比"看地图"还费手，插件只回答一个问题。 */
   const dockChart = useMemo(() => {
@@ -224,8 +239,7 @@ export function Viewer({
   /** 选中一层后那排动作：只读页一个都没有（那边只有显隐与透明度） */
   const hasTools = Boolean(onLayerRemove || onLayerMove || onLayerMore)
   const layerPanel = (
-    <section className={`mgis-layer-panel mgis-share-layers${layerInAside ? ' is-in-column' : ''}`
-             + `${isControl ? ' is-control' : ''}`}
+    <section className={`mgis-layer-panel mgis-share-layers${isControl ? ' is-control' : ''}`}
              aria-label="图层">
       <header className="mgis-layer-head">
         <b>{isControl ? '图层管理' : '图层'}</b>
@@ -437,8 +451,57 @@ export function Viewer({
                aspect={Math.max(chart.spec.aspect ?? 4 / 3, SIDE_MIN_ASPECT)} />
   )
 
+  /** 四角托盘：同角控件叠成一列（顺序同工作台：缩放、图层、目录、图例、图表、署名）。
+   *  托盘贴底时 DOM 里最后一件落在最底下——署名垫底，和原生那行版权条一个位置 */
+  const trays: Record<string, ReactNode[]> = { tl: [], tr: [], bl: [], br: [] }
+  const pushTray = (corner: string, key: string, node: ReactNode) => {
+    trays[corner].push(
+      <div className="mgis-share-tray-item" key={key} data-share-widget={key}>{node}</div>,
+    )
+  }
+  if (zoomOn) {
+    pushTray(zoomCorner, 'zoom', (
+      <ZoomPad onZoom={(delta) => {
+        if (delta > 0) zoomApi.current?.in()
+        else zoomApi.current?.out()
+      }} />
+    ))
+  }
+  if (paneMode && layersOn) pushTray(layersCorner, 'layers', layerBlock)
+  if (paneMode && catalogOn) pushTray(catalogCorner, 'catalog', catalogPanel)
+  /** 图例：只摆真开着图例的层；一份都没有时什么都不画（观众的页面不放虚线占位） */
+  const shownLegends = rows.filter((row) => row.visible && row.dto.legend?.visible)
+  if (legendOn && shownLegends.length > 0) {
+    pushTray(legendCorner, 'legend', (
+      <div className="mgis-share-legends">
+        {shownLegends.map((row) => (
+          <div className="mgis-legend-box" key={`legend-${row.dto.service}`}>
+            <div className="mgis-legend-head">
+              {row.dto.legend.title || row.dto.name}
+              <em>{row.dto.kind === 'vector' ? '矢量'
+                : row.dto.source === 'external' ? '外部服务' : '服务渲染'}</em>
+            </div>
+            {row.dto.legend_spec
+              ? <Legend legend={row.dto.legend_spec} config={row.dto.legend} />
+              : <div className="mgis-legend-meta">这一层没有色标</div>}
+          </div>
+        ))}
+      </div>
+    ))
+  }
+  if (paneMode && chartOn && dockCharts.length > 0) {
+    pushTray(chartCorner, 'chart', (
+      <div className="mgis-share-dockcharts">{dockCharts.map(chartCard)}</div>
+    ))
+  }
+  if (attribOn && attribText) {
+    pushTray(attribCorner, 'attributor',
+      <div className="mgis-attrib" title="底图与服务署名">{attribText}</div>)
+  }
+
   return (
-    <div className={`mgis-share${narrow ? ' is-narrow' : ''}${columns ? '' : ' is-bare'}`}>
+    <div className={`mgis-share${narrow ? ' is-narrow' : ''}${columns ? '' : ' is-bare'}`
+      + `${hasLeftCol ? ' is-col-left' : ''}${hasRightCol ? ' is-col-right' : ''}`}>
       {header}
 
       <div className="mgis-share-stage">
@@ -461,79 +524,45 @@ export function Viewer({
           }}
         />
 
-        {/* 左右两列只排图：这两条就是工作台的展示区，列里装"作品"，不装控件。
-            控件（缩放、图层、图例）是被这两列"推出来"的角落件——工作台那一套
-            --mgis-tray-l/r 的同一口径：列一摆上去，控件就从屏幕角往中间让
-            栏宽 + 间距，而不是压进暗带里贴着边。以前它们挂在列里顺排，
-            结果缩放贴着屏幕最左、图层面板在暗带正中间，跟工作台完全两种语言。
+        {/* 左右两条展示区：只排图（slot 落点 left / right），不装控件——这两条就是工作台的展示区。
+            列一摆上去，四角托盘就从屏幕角往里让（--mgis-tray-l/r，栏宽 + 间距）；
+            只有真的有图的那一侧才成列，没图的那一侧连暗带都不画。
             整列 pointer-events 关掉，只有卡片自己接鼠标，中间的空隙还能拖地图。
-
-            窄栏只有一列：左右两侧的图按 左 → 右 → 右下 的顺序并进右列往下滚，
-            一张都不丢——丢图比挤一点难解释。 */}
-        {/* 左右两列：图 + 分享页的窗格（图层管理器、目录）。窗格贴哪边由 share 布局说了算，
-            和控件贴哪个角是同一套"先选再摆"的语义。
-            窄栏只有一列：窗格与两侧的图并进右列往下滚，一张都不丢。 */}
+            窄栏只有一列：左右两侧的图并进右列往下滚，一张都不丢 */}
         {columns && (narrow ? (
-          <aside className="mgis-share-side is-right" aria-label="图与图层">
-            {layersOn && layerBlock}
-            {catalogOn && catalogPanel}
-            {[...chartsAt('left'), ...chartsAt('right')].map(chartCard)}
-            {chartsAt('dock').map(chartCard)}
+          <aside className="mgis-share-side is-right" aria-label="图与图表">
+            {hasLeftCol && leftCharts.map(chartCard)}
+            {hasRightCol && rightCharts.map(chartCard)}
           </aside>
         ) : (
           <>
-            <aside className="mgis-share-side is-left" aria-label="左列">
-              {chartsAt('left').map(chartCard)}
-              {layersOn && layersSide === 'left' && layerBlock}
-              {catalogOn && catalogSide === 'left' && catalogPanel}
-            </aside>
-            <aside className="mgis-share-side is-right" aria-label="右列">
-              {chartsAt('right').map(chartCard)}
-              {layersOn && layersSide === 'right' && layerBlock}
-              {catalogOn && catalogSide === 'right' && catalogPanel}
-              {/* 落点选了 dock 的图：这一页本来就是浮层，跟着右列排到底就行，
-                  不另开一层，免得右下角三样东西抢同一块地 */}
-              {chartsAt('dock').map(chartCard)}
-            </aside>
+            {hasLeftCol && (
+              <aside className="mgis-share-side is-left" aria-label="左列">
+                {leftCharts.map(chartCard)}
+              </aside>
+            )}
+            {hasRightCol && (
+              <aside className="mgis-share-side is-right" aria-label="右列">
+                {rightCharts.map(chartCard)}
+              </aside>
+            )}
           </>
         ))}
 
-        {/* 控件按分享页签摆的位置走：缩放、图例各归各角 */}
-        {zoomOn && (
-          <div className={`mgis-share-tray ${zoomAt}`}>
-            <ZoomPad onZoom={(delta) => {
-              if (delta > 0) zoomApi.current?.in()
-              else zoomApi.current?.out()
-            }} />
+        {/* 四角托盘：分享页上一切皆控件——缩放、图层管理器、目录、图例区、图表区、底图署名
+            各按 share 布局贴角（同角的按清单顺序从上往下摞）。
+            没东西的角不画托盘的壳 */}
+        {(Object.keys(trays) as string[]).map((corner) => trays[corner].length > 0 && (
+          <div className={`mgis-share-tray ${cornerClass[corner]}`} key={corner}>
+            {trays[corner]}
           </div>
-        )}
-        {legendOn && (
-          <div className={`mgis-share-tray ${legendAt}`}>
-            <div className="mgis-share-legends">
-              {rows.filter((row) => row.visible && row.dto.legend?.visible).map((row) => (
-                <div className="mgis-legend-box" key={`legend-${row.dto.service}`}>
-                  <div className="mgis-legend-head">
-                    {row.dto.legend.title || row.dto.name}
-                    <em>{row.dto.kind === 'vector' ? '矢量'
-                      : row.dto.source === 'external' ? '外部服务' : '服务渲染'}</em>
-                  </div>
-                  {row.dto.legend_spec
-                    ? <Legend legend={row.dto.legend_spec} config={row.dto.legend} />
-                    : <div className="mgis-legend-meta">这一层没有色标</div>}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        ))}
 
-        {/* 不在列里的图层管理器和停靠卡：只有 plugin 的 dock 版走这儿（贴右上托盘）。
-           分享页的图层与目录已经在上面两列里按 share 布局摆好了。 */}
-        {!layerInAside && (
+        {/* plugin 的 dock 版（charts !== 'columns'）：地方小，不走分享页那一套——图层块贴右上托盘，
+            停靠卡跟在它旁边（绝对定位，不占托盘的地；面板收起时它跟着收起） */}
+        {!paneMode && (
           <div className="mgis-share-tray is-right-top">
             {layerBlock}
-            {/* 停靠卡：绝对定位在面板左边，不占托盘的地、也不进 flex 流。
-                放在托盘里而不是页面根上，是为了"面板在哪个角它就跟到哪个角"；
-                托盘的 max-width 也顺带兜住了窄屏。面板收起时它跟着收起。 */}
             {(!layerActions || panelOpen) && layerDock}
           </div>
         )}

@@ -11,57 +11,88 @@ import type {
 } from '../../contract/types'
 import { BASEMAPS } from '../../domain/basemap'
 
-/** 分享页控件的一项：开关 + 贴哪个角 */
+/** 分享页上贴角的控件：开不开 + 贴哪个角（tl/tr/bl/br 两字母） */
 export interface ShareWidget {
   on: boolean
   corner: string
 }
 
-/** 分享页窗格的一项：开关 + 贴哪边（图层/目录） */
-export interface SharePane {
+/** 分享页上占列的控件：只有开关（左区贴左、右区贴右，位置天生定死） */
+export interface ShareColumn {
   on: boolean
-  side: 'left' | 'right'
 }
 
-/** 分享页摆什么（观众那一屏）：控件两件（缩放、图例）+ 窗格两列（图层、目录） */
+/** 分享页摆什么（观众那一屏）：一切皆控件——
+ *  六件贴角的（缩放、图层管理器、目录、图例区、图表区、底图署名）+
+ *  两条展示区（左右各一列，只放图） */
+export type ShareWidgetKey = 'zoom' | 'layers' | 'catalog' | 'legend' | 'chart' | 'attributor'
+export type ShareColumnKey = 'boardLeft' | 'boardRight'
+
+/** 贴角控件的固定清单：顺序就是页签里一排按钮的顺序，也是同一个角里从上往下的堆叠顺序 */
+export const SHARE_WIDGET_KEYS: { key: ShareWidgetKey; label: string }[] = [
+  { key: 'zoom', label: '缩放' },
+  { key: 'layers', label: '图层' },
+  { key: 'catalog', label: '目录' },
+  { key: 'legend', label: '图例' },
+  { key: 'chart', label: '图表' },
+  { key: 'attributor', label: '署名' },
+]
+
+export const SHARE_COLUMN_KEYS: { key: ShareColumnKey; label: string }[] = [
+  { key: 'boardLeft', label: '左区' },
+  { key: 'boardRight', label: '右区' },
+]
+
 export interface ShareView {
   zoom: ShareWidget
+  layers: ShareWidget
+  catalog: ShareWidget
   legend: ShareWidget
-  layers: SharePane
-  catalog: SharePane
+  chart: ShareWidget
+  attributor: ShareWidget
+  boardLeft: ShareColumn
+  boardRight: ShareColumn
 }
 
-/** 缺省摆法：缩放左上、图例左下；图层窗格在左、目录窗格在右，都开着——
- *  和工作区那套默认（图层左、目录右）对得上 */
+/** 缺省摆法：缩放左上；图层管理器、目录叠在右上；图例区左下；图表区、署名叠在右下；
+ *  左右展示区都开着（有图才有列）。老文档缺项就按这一份补 */
 export const DEFAULT_SHARE: ShareView = {
   zoom: { on: true, corner: 'tl' },
+  layers: { on: true, corner: 'tr' },
+  catalog: { on: true, corner: 'tr' },
   legend: { on: true, corner: 'bl' },
-  layers: { on: true, side: 'left' },
-  catalog: { on: true, side: 'right' },
+  chart: { on: true, corner: 'br' },
+  attributor: { on: true, corner: 'br' },
+  boardLeft: { on: true },
+  boardRight: { on: true },
 }
 
-/** 文档里那一小段 → 界面用的形状：缺项按缺省补，别让老文档把控件/窗格全丢了 */
+export function isShareCorner(value?: string | null): boolean {
+  return value === 'tl' || value === 'tr' || value === 'bl' || value === 'br'
+}
+
+/** 文档里那一小段 → 界面用的形状：缺项按缺省补，角位不认识的回缺省，
+ *  别让一个写错的字母把整张分享页摆烂 */
 export function shareOf(raw?: ShareLayoutDto | null): ShareView {
-  const pick = (key: 'zoom' | 'legend'): ShareWidget => {
+  const pick = (key: ShareWidgetKey): ShareWidget => {
     const spec = raw?.[key]
     return {
       on: spec?.on ?? DEFAULT_SHARE[key].on,
-      corner: spec?.corner || DEFAULT_SHARE[key].corner,
+      corner: isShareCorner(spec?.corner) ? (spec?.corner as string) : DEFAULT_SHARE[key].corner,
     }
   }
-  const pane = (key: 'layers' | 'catalog'): SharePane => {
-    const spec = raw?.[key]
-    return {
-      on: spec?.on ?? DEFAULT_SHARE[key].on,
-      side: spec?.side === 'left' || spec?.side === 'right'
-        ? spec.side : DEFAULT_SHARE[key].side,
-    }
-  }
+  const col = (key: ShareColumnKey): ShareColumn => ({
+    on: raw?.[key]?.on ?? DEFAULT_SHARE[key].on,
+  })
   return {
     zoom: pick('zoom'),
+    layers: pick('layers'),
+    catalog: pick('catalog'),
     legend: pick('legend'),
-    layers: pane('layers'),
-    catalog: pane('catalog'),
+    chart: pick('chart'),
+    attributor: pick('attributor'),
+    boardLeft: col('boardLeft'),
+    boardRight: col('boardRight'),
   }
 }
 
@@ -112,9 +143,10 @@ export function fingerprint(draft: Draft): string {
     draft.basemaps,
     draft.charts.map((item) => [item.id, item.service, item.slot, item.spec]),
     [draft.layout.layers, draft.layout.catalog],
-    [draft.layout.share.zoom, draft.layout.share.legend],
-    // 窗格（图层/目录的开与左右）也是分享页布局：改了得算"有改动"，否则点发布不会先存
-    [draft.layout.share.layers, draft.layout.share.catalog],
+    // 分享页的控件（开关 + 角位）与展示区也是布局：改了得算"有改动"，否则点发布不会先存
+    [draft.layout.share.zoom, draft.layout.share.layers, draft.layout.share.catalog,
+      draft.layout.share.legend, draft.layout.share.chart, draft.layout.share.attributor,
+      draft.layout.share.boardLeft, draft.layout.share.boardRight],
   ])
 }
 

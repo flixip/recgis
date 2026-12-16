@@ -15,11 +15,14 @@ import {
   BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, FolderOpenIcon,
   FormulaIcon, GearIcon, GlobeIcon, LocateIcon, MapIcon, MinusIcon, MosaicIcon, MoonIcon, PanelIcon,
   PlusIcon, RefreshIcon, SaveIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
-  ToolIcon, XIcon,
+  TableIcon, ToolIcon, XIcon,
 } from '../view/icons'
 import type { Theme } from './state/theme'
 import { BASEMAPS } from '../domain/basemap'
-import type { ShareView } from './state/mapdoc'
+import {
+  SHARE_COLUMN_KEYS, SHARE_WIDGET_KEYS,
+  type ShareColumnKey, type ShareView, type ShareWidgetKey,
+} from './state/mapdoc'
 import { PaneResizer } from './PaneResizer'
 import { CORNERS, type Corner } from './state/prefs'
 import {
@@ -88,17 +91,15 @@ const DOCK_EDGES: { id: DockEdge; label: string }[] = [
  *  和屏幕上"四角"的直觉一致，不按字母或 tl/tr/bl/br 排 */
 const CORNER_ORDER: Corner[] = ['tl', 'bl', 'tr', 'br']
 
-/** 分享页能摆的控件。工作区的「控件」概念已经搬走了，只剩这两件真浮件 */
-const SHARE_WIDGETS: { key: 'zoom' | 'legend'; label: string }[] = [
-  { key: 'zoom', label: '缩放' },
-  { key: 'legend', label: '图例' },
-]
-
-/** 分享页能开的两列窗格：图层管理器（观众能切显隐）与目录（只读服务清单） */
-const SHARE_PANES: { key: 'layers' | 'catalog'; label: string }[] = [
-  { key: 'layers', label: '图层' },
-  { key: 'catalog', label: '目录' },
-]
+/** 分享页贴角控件的图标：一件一个样，一排里不用读字也分得清 */
+const SHARE_ICONS: Record<ShareWidgetKey, ReactNode> = {
+  zoom: <LocateIcon size={17} />,
+  layers: <StackIcon size={17} />,
+  catalog: <FolderIcon size={17} />,
+  legend: <PanelIcon size={17} />,
+  chart: <TableIcon size={17} />,
+  attributor: <GlobeIcon size={17} />,
+}
 
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'files', label: '数据来源', icon: <FolderIcon size={13} /> },
@@ -207,13 +208,13 @@ export function NavBar(props: {
   /** 现在看的是哪一面：主图（作者视角）/ 分享页（观众视角）。
    *  分享页上不出 开始/数据/分析/视图 四个页签，只留「文件」加一个临时页签「分享」 */
   mode: 'map' | 'share'
-  /** 分享页摆哪几件控件（贴角）、哪几列窗格（贴边） */
+  /** 分享页摆哪些控件：分享页上一切皆控件——六件贴角的（缩放/图层/目录/图例/图表/署名）
+   *  和两条展示区（左区/右区），全部归「分享」页签管 */
   shareView: ShareView
-  onShareWidget: (key: 'zoom' | 'legend', on: boolean) => void
-  onShareCorner: (key: 'zoom' | 'legend', corner: Corner) => void
-  /** 分享页的窗格：图层/目录 开不开、贴左还是右 */
-  onSharePane: (key: 'layers' | 'catalog', on: boolean) => void
-  onShareSide: (key: 'layers' | 'catalog', side: 'left' | 'right') => void
+  onShareWidget: (key: ShareWidgetKey, on: boolean) => void
+  onShareCorner: (key: ShareWidgetKey, corner: Corner) => void
+  /** 分享页左右展示区：只有开关（左区贴左、右区贴右，位置天生定死） */
+  onShareBoard: (key: ShareColumnKey, on: boolean) => void
   /** 共享链接：没发过是 null；发布中 disabled */
   shareToken: string | null
   shareBusy: boolean
@@ -232,6 +233,9 @@ export function NavBar(props: {
 
   /** 「分析」页签：三个算子直接点名打开工具条，不用先在条上再找一遍 */
   onTool: (op: 'cog' | 'mosaic' | 'expression') => void
+  /** 「分析」页签的快捷入口：工具箱窗格（右侧窗格那一列）开没开、点它开/关 */
+  toolsOn: boolean
+  onTools: () => void
 
   /** 「视图」页签的「工具」组：工具条是工作区里唯一的"控件"——只在本工作区出现，不跟共享页出去。
    *  toolOn = 浮条形态开着；工具箱（窗格形态）在 panes 里，和图层/目录排在一起 */
@@ -254,9 +258,7 @@ export function NavBar(props: {
   const { map } = props
   const [tab, setTab] = useState<RibbonTab>('home')
   /** 分享页签里正在摆的那件控件（决定「控件位置」在调谁） */
-  const [sharePick, setSharePick] = useState<'zoom' | 'legend'>('zoom')
-  /** 分享页签里正在摆的那列窗格（决定「窗格位置」在调谁） */
-  const [panePick, setPanePick] = useState<'layers' | 'catalog'>('layers')
+  const [sharePick, setSharePick] = useState<ShareWidgetKey>('zoom')
   const activeTab: RibbonTab = props.mode === 'share' ? 'share' : tab
 
   /** 功能区底下那块小表单：现在只有两处会掉——「添加数据」是接文件夹，「添加服务」是
@@ -506,17 +508,30 @@ export function NavBar(props: {
           )}
 
           {activeTab === 'analysis' && (
-            <RGroup name="算子">
-              <RButton icon={<StackIcon size={17} />} label="转 COG"
-                       title="重排成云优化栅格（平铺 + 压缩 + 内嵌概览）"
-                       onClick={() => props.onTool('cog')} />
-              <RButton icon={<MosaicIcon size={17} />} label="镶嵌"
-                       title="多块 COG 拼一张虚拟栅格，出 .mosjson"
-                       onClick={() => props.onTool('mosaic')} />
-              <RButton icon={<FormulaIcon size={17} />} label="表达式"
-                       title="读瓦片后算一步 band math（如 NDVI）"
-                       onClick={() => props.onTool('expression')} />
-            </RGroup>
+            <>
+              <RGroup name="算子">
+                <RButton icon={<StackIcon size={17} />} label="转 COG"
+                         title="重排成云优化栅格（平铺 + 压缩 + 内嵌概览）"
+                         onClick={() => props.onTool('cog')} />
+                <RButton icon={<MosaicIcon size={17} />} label="镶嵌"
+                         title="多块 COG 拼一张虚拟栅格，出 .mosjson"
+                         onClick={() => props.onTool('mosaic')} />
+                <RButton icon={<FormulaIcon size={17} />} label="表达式"
+                         title="读瓦片后算一步 band math（如 NDVI）"
+                         onClick={() => props.onTool('expression')} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              {/* 快捷入口：和「数据 → 目录」一个路子——一点就把工具箱窗格（右侧那一列）亮出来，
+                  再点收起；开着时按钮亮着 */}
+              <RGroup name="窗格">
+                <RButton icon={<ToolIcon size={17} />} label="工具箱"
+                         on={props.toolsOn}
+                         title={props.toolsOn
+                           ? '工具箱窗格开着，再点一下收起来'
+                           : '打开工具箱窗格（右侧那一列：工具 | 目录）'}
+                         onClick={props.onTools} />
+              </RGroup>
+            </>
           )}
 
           {activeTab === 'view' && (
@@ -580,11 +595,13 @@ export function NavBar(props: {
           {activeTab === 'share' && (
             <>
               <RGroup name="控件">
-                {SHARE_WIDGETS.map((item) => {
+                {/* 分享页上一切皆控件：六件都是"开 + 贴哪个角"，同角的叠成一列。
+                    图层管理器和目录不再是窗格——它们和缩放、图例区、图表区、署名一起摆 */}
+                {SHARE_WIDGET_KEYS.map((item) => {
                   const cur = props.shareView[item.key]
                   return (
                     <RButton key={item.key} on={cur.on} sel={sharePick === item.key}
-                             icon={item.key === 'zoom' ? <LocateIcon size={17} /> : <PanelIcon size={17} />}
+                             icon={SHARE_ICONS[item.key]}
                              label={item.label}
                              title={cur.on
                                ? `${item.label}开着，再点一下收起来；选中后可在「控件位置」里挪`
@@ -598,7 +615,7 @@ export function NavBar(props: {
                 {/* 只有一排：贴哪个角。分享页上的控件都是浮在角上的小件，
                     没有"浮层/停靠/展示区"那一套，所以不再有第二排 */}
                 <div className="mgis-rpos" role="group"
-                     aria-label={`${SHARE_WIDGETS.find((w) => w.key === sharePick)?.label ?? '控件'}位置`}>
+                     aria-label={`${SHARE_WIDGET_KEYS.find((w) => w.key === sharePick)?.label ?? '控件'}位置`}>
                   <div className="mgis-rpos-row">
                     {CORNER_ORDER.map((corner) => {
                       const label = CORNERS.find((item) => item.id === corner)?.label ?? corner
@@ -615,42 +632,22 @@ export function NavBar(props: {
                 </div>
               </RGroup>
               <span className="mgis-rsep" />
-              <RGroup name="窗格">
-                {/* 分享页的窗格：图层管理器、目录（只读服务清单）。和控件一样"先选再摆"：
-                    点按钮开/关并选中，右边「窗格位置」决定它贴哪一边 */}
-                {SHARE_PANES.map((item) => {
+              <RGroup name="展示区">
+                {/* 展示区也是分享页的控件，只是它们天生是"列"：左区贴左、右区贴右，
+                    没有角位可选，所以只有开关放在这一组，不进「控件位置」 */}
+                {SHARE_COLUMN_KEYS.map((item) => {
                   const cur = props.shareView[item.key]
                   return (
-                    <RButton key={item.key} on={cur.on} sel={panePick === item.key}
-                             icon={PANE_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
+                    <RButton key={item.key} on={cur.on}
+                             icon={item.key === 'boardLeft'
+                               ? <BoardLeftIcon size={17} /> : <BoardRightIcon size={17} />}
                              label={item.label}
                              title={cur.on
-                               ? `${item.label}窗格开着，再点一下收起来；选中后可在「窗格位置」里挪`
-                               : `把${item.label}窗格开到分享页上`}
-                             onClick={() => { setPanePick(item.key); props.onSharePane(item.key, !cur.on) }} />
+                               ? `${item.label === '左区' ? '左侧' : '右侧'}展示区开着，再点一下收起来`
+                               : `把图表摆回${item.label === '左区' ? '左侧' : '右侧'}展示区那一列`}
+                             onClick={() => props.onShareBoard(item.key, !cur.on)} />
                   )
                 })}
-              </RGroup>
-              <span className="mgis-rsep" />
-              <RGroup name="窗格位置">
-                {/* 只有一排：贴左边还是右边。窗格是占列的东西，不分角 */}
-                <div className="mgis-rpos" role="group"
-                     aria-label={`${SHARE_PANES.find((w) => w.key === panePick)?.label ?? '窗格'}位置`}>
-                  <div className="mgis-rpos-row">
-                    {(['left', 'right'] as const).map((side) => {
-                      const on = props.shareView[panePick].side === side
-                      return (
-                        <button key={side}
-                                className={`mgis-rpos-btn${on ? ' is-on' : ''}`}
-                                aria-pressed={on}
-                                title={`贴到${side === 'left' ? '左' : '右'}边`}
-                                onClick={() => props.onShareSide(panePick, side)}>
-                          {side === 'left' ? '靠左' : '靠右'}
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
               </RGroup>
               <span className="mgis-rsep" />
               <RGroup name="共享">

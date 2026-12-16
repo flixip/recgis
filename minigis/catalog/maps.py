@@ -119,33 +119,41 @@ class Layout:
     layers: str = DEFAULT_LAYER_FORM
     catalog: str = DEFAULT_CATALOG_FORM
     # 分享页上摆什么（观众那一屏）。**只认这几个键**，值照原样存：
-    # {"zoom": {"on": true, "corner": "tl"}, "legend": {"on": true, "corner": "bl"},
-    #  "layers": {"on": true, "side": "left"}, "catalog": {"on": true, "side": "right"}}
-    # 这里不解释角位/边位含义——那是前端的枚举，后端只负责别弄丢
+    # {"zoom": {"on": true, "corner": "tl"}, "layers": {"on": true, "corner": "tr"},
+    #  "catalog": {"on": true, "corner": "tr"}, "legend": {"on": true, "corner": "bl"},
+    #  "chart": {"on": true, "corner": "br"}, "attributor": {"on": true, "corner": "br"},
+    #  "boardLeft": {"on": true}, "boardRight": {"on": true}}
+    # 这里不解释角位含义——那是前端的枚举，后端只负责别弄丢
     share: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return {"layers": self.layers, "catalog": self.catalog, "share": dict(self.share)}
 
 
-#: 分享页的缺省摆法：缩放左上、图例左下，都开着；图层窗格在左、目录窗格在右，都开着。
-#: 键分两型：zoom/legend 有 corner（贴角），layers/catalog 有 side（贴左/右边）
+#: 分享页的缺省摆法：分享页上一切皆控件——六件贴角的（缩放左上、图层/目录右上、
+#: 图例左下、图表/署名右下），两条展示区（左右各一列，只放图）默认都开着。
+#: 键分两型：贴角控件有 corner（tl/tr/bl/br），展示区只有 on
 DEFAULT_SHARE: Final = {
     "zoom": {"on": True, "corner": "tl"},
+    "layers": {"on": True, "corner": "tr"},
+    "catalog": {"on": True, "corner": "tr"},
     "legend": {"on": True, "corner": "bl"},
-    "layers": {"on": True, "side": "left"},
-    "catalog": {"on": True, "side": "right"},
+    "chart": {"on": True, "corner": "br"},
+    "attributor": {"on": True, "corner": "br"},
+    "boardLeft": {"on": True},
+    "boardRight": {"on": True},
 }
-SHARE_WIDGETS: Final = ("zoom", "legend")
-SHARE_PANES: Final = ("layers", "catalog")
+SHARE_WIDGETS: Final = ("zoom", "layers", "catalog", "legend", "chart", "attributor")
+SHARE_COLUMNS: Final = ("boardLeft", "boardRight")
 SHARE_CORNERS: Final = ("tl", "tr", "bl", "br")
-SHARE_SIDES: Final = ("left", "right")
 
 
 def _share(raw: Any) -> dict[str, Any]:
-    """分享页那一小段：控件（贴角）与窗格（贴边）各认几个键，其余丢掉；缺的补缺省。
+    """分享页那一小段：贴角控件（on + corner）与展示区（on）各认几个键，其余丢掉；缺的补缺省。
 
-    on 缺省跟 DEFAULT_SHARE 走；corner/side 不认识的回缺省——一个字母写错不把整张图读坏。
+    on 缺省跟 DEFAULT_SHARE 走；corner 不认识的回缺省——一个字母写错不把整张图读坏。
+    老文档里 layers/catalog 记的是 side（left/right，窗格贴边）：读的时候折成角位
+    （left → 左上、right → 右上），存回去就是新形状。
     """
     out: dict[str, Any] = {}
     src = raw if isinstance(raw, dict) else {}
@@ -154,19 +162,21 @@ def _share(raw: Any) -> dict[str, Any]:
         spec = spec if isinstance(spec, dict) else {}
         on = spec.get("on")
         corner = str(spec.get("corner") or "").strip().lower()
+        if corner not in SHARE_CORNERS:
+            side = str(spec.get("side") or "").strip().lower()
+            if side == "left":
+                corner = "tl"
+            elif side == "right":
+                corner = "tr"
         out[name] = {
             "on": DEFAULT_SHARE[name]["on"] if on is None else bool(on),
             "corner": corner if corner in SHARE_CORNERS else DEFAULT_SHARE[name]["corner"],
         }
-    for name in SHARE_PANES:
+    for name in SHARE_COLUMNS:
         spec = src.get(name)
         spec = spec if isinstance(spec, dict) else {}
         on = spec.get("on")
-        side = str(spec.get("side") or "").strip().lower()
-        out[name] = {
-            "on": DEFAULT_SHARE[name]["on"] if on is None else bool(on),
-            "side": side if side in SHARE_SIDES else DEFAULT_SHARE[name]["side"],
-        }
+        out[name] = {"on": DEFAULT_SHARE[name]["on"] if on is None else bool(on)}
     return out
 
 

@@ -1414,18 +1414,35 @@ body {
 .mgis-corner--bl { left: calc(10px + var(--mgis-tray-l, 0px)); bottom: 10px; }
 .mgis-corner--br { right: calc(10px + var(--mgis-tray-r, 0px)); bottom: 10px; }
 /* 分享页上的浮件：跟四角控件同一条定位规则（展示区开了照样往里让），
-   但一件一件摆，没有"格子"那一层。层高压在顶栏之下、底栏之上 */
+   但一件一件摆，没有"格子"那一层。层高压在顶栏之下、底栏之上。
+   一个角一列：同角的控件按 SHARE_WIDGET_KEYS 的顺序从上往下摞（DOM 顺序就是上下顺序，
+   不再用 column-reverse 翻转——多件同角时顺序才跟清单一致） */
 .mgis-sharew {
   position: absolute; z-index: 1015;
   display: flex; flex-direction: column; gap: 8px;
   pointer-events: none;
 }
 .mgis-sharew > * { pointer-events: auto; }
-.mgis-sharew.is-stack { max-height: calc(100% - 24px); overflow: auto; }
+.mgis-sharew-item { display: flex; flex-direction: column; min-width: 0; max-width: 100%; }
+.mgis-sharew.is-stack { max-height: calc(100% - 24px); overflow: auto; scrollbar-width: none; }
+.mgis-sharew.is-stack::-webkit-scrollbar { width: 0; height: 0; }
 .mgis-sharew.is-tl { left: calc(10px + var(--mgis-tray-l, 0px)); top: 10px; align-items: flex-start; }
 .mgis-sharew.is-tr { right: calc(10px + var(--mgis-tray-r, 0px)); top: 10px; align-items: flex-end; }
-.mgis-sharew.is-bl { left: calc(10px + var(--mgis-tray-l, 0px)); bottom: 10px; align-items: flex-start; flex-direction: column-reverse; }
-.mgis-sharew.is-br { right: calc(10px + var(--mgis-tray-r, 0px)); bottom: 10px; align-items: flex-end; flex-direction: column-reverse; }
+.mgis-sharew.is-bl { left: calc(10px + var(--mgis-tray-l, 0px)); bottom: 10px; align-items: flex-start; }
+.mgis-sharew.is-br { right: calc(10px + var(--mgis-tray-r, 0px)); bottom: 10px; align-items: flex-end; }
+
+/* 分享页托盘里的控件：位置归托盘，控件自己别再绝对定位一次。
+   图层浮层 / 目录停靠浮层 / dock 图表原本都自带 absolute + 角位偏移（那是工作区角队列的规矩），
+   进了分享页的托盘一律归位成流内元素，宽度与最大高度照旧 */
+.mgis-sharew .mgis-layer-panel { position: static; max-height: min(52vh, 420px); }
+.mgis-sharew .mgis-cat--dock { position: static; max-height: min(52vh, 420px); }
+.mgis-sharew .mgis-side-grip { display: none; }
+.mgis-sharew .mgis-chart-dock { position: static; max-height: min(52vh, 420px); }
+.mgis-sharew .mgis-share-legendstack {
+  display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
+}
+.mgis-sharew.is-tr .mgis-share-legendstack,
+.mgis-sharew.is-br .mgis-share-legendstack { align-items: flex-end; }
 /* 格子只负责站好位置：里面的按钮多大就多大，不跟着行高拉长也不居中 */
 .mgis-corner-cell { display: flex; align-items: flex-start; justify-content: flex-start; min-height: 0; }
 
@@ -1620,9 +1637,10 @@ body {
 .mgis-legend-head em { color: var(--mgis-text-weak); font-style: normal; font-size: var(--mgis-fs-xs); }
 .mgis-legend-meta { margin-top: 6px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
 
-/* 图例区空着时的占位 dock：虚线圆角框代表"图例会摆在这儿"（图例区就是虚线框那个语言），
-   右边一个 + 打开「添加图例」浮层。位置照旧由 .mgis-sharew.is-stack 定角 */
-.mgis-legend-dock {
+/* 图例区 / 图表区空着时的占位 dock：虚线圆角框代表"东西会摆在这儿"（图例区就是虚线框那个语言），
+   右边一个 + 打开「添加图例 / 添加图表」浮层。位置照旧由 .mgis-sharew.is-stack 定角 */
+.mgis-legend-dock,
+.mgis-chart-dock-empty {
   display: flex; align-items: center; gap: 8px;
   min-width: 170px; max-width: 300px;
   padding: 7px 7px 7px 10px;
@@ -1642,6 +1660,18 @@ body {
 .mgis-legend-dock-add:hover {
   color: var(--mgis-accent); border-color: var(--mgis-accent-soft-line); background: var(--mgis-accent-soft);
 }
+
+/* 底图署名：分享页上的「署名」控件。原生 Leaflet 那行只会钉在右下、没法当控件摆，
+   所以分享页把它藏掉（.mgis-stage.is-share），改由这颗小条按 share 布局的角摆；
+   长相照旧——小小一行、半透底、不抢地图 */
+.mgis-stage.is-share .leaflet-control-attribution { display: none; }
+.mgis-attrib {
+  padding: 2px 7px; border-radius: var(--mgis-radius-xs);
+  background: rgba(255, 255, 255, .72);
+  font-size: 11px; line-height: 1.5; color: var(--mgis-text-mid);
+  white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis;
+}
+:root[data-theme="dark"] .mgis-attrib { background: rgba(8, 14, 24, .6); color: var(--mgis-text-faint); }
 
 /* 「添加图例」浮层：一行一个当前图层，点一行就把它的图例加进图例区 */
 .mgis-layerpick {

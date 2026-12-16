@@ -236,13 +236,18 @@ export interface MapLayoutDto {
   share?: ShareLayoutDto
 }
 
-/** 分享页的摆法：控件贴角（缩放/图例），窗格贴边（图层/目录）。
- *  角位是 prefs 那套两字母，边位是 left/right；缺项按默认补 */
+/** 分享页的摆法：分享页上的一切都是控件，贴角的带 corner（两字母 tl/tr/bl/br），
+ *  两条展示区是列，只有开关（左区贴左、右区贴右）。缺项按默认补；
+ *  老文档里 layers/catalog 的 side（left/right）在后端归一成 corner 再送过来 */
 export interface ShareLayoutDto {
   zoom?: { on?: boolean; corner?: string }
+  layers?: { on?: boolean; corner?: string }
+  catalog?: { on?: boolean; corner?: string }
   legend?: { on?: boolean; corner?: string }
-  layers?: { on?: boolean; side?: string }
-  catalog?: { on?: boolean; side?: string }
+  chart?: { on?: boolean; corner?: string }
+  attributor?: { on?: boolean; corner?: string }
+  boardLeft?: { on?: boolean }
+  boardRight?: { on?: boolean }
 }
 
 export interface MapDto {

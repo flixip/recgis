@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { api } from '../contract/api'
 import { BASEMAPS } from '../domain/basemap'
 import { LAYER_COLORS } from '../domain/layers'
@@ -18,6 +19,7 @@ import { catalogCounts, FilesPanel, ServicesPanel, type CatalogProps } from './C
 import { CatalogButton } from './CatalogButton'
 import { Showcase, ShowcaseBlock, ShowcaseEmpty } from '../view/Showcase'
 import { ChartTile, ChartTiles } from './chart/ChartTile'
+import { ChartAddDialog } from './chart/ChartAddDialog'
 import { FolderIcon, MapIcon, PanelIcon, PlusIcon, ShareIcon, ToolIcon, StackIcon } from '../view/icons'
 import { PreferenceDialog } from './PreferenceDialog'
 import { InfoDialog } from './info/InfoDialog'
@@ -27,7 +29,10 @@ import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
 import { useLayers } from './state/useLayers'
 import { useMapDoc } from './state/useMapDoc'
-import { ALL_BASEMAPS, DEFAULT_SHARE, HOME, shareOf, type ShareView } from './state/mapdoc'
+import {
+  ALL_BASEMAPS, DEFAULT_SHARE, HOME, SHARE_WIDGET_KEYS, shareOf,
+  type ShareColumnKey, type ShareView, type ShareWidgetKey,
+} from './state/mapdoc'
 import { cornerAllowed, initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
 import type { Corner, LayerForm, RightTab, SideX } from './state/prefs'
 import type {
@@ -229,6 +234,9 @@ export function App() {
   /** 分享页图例区空着时，dock 上的 + 打开「添加图例」浮层；busyId 是正在提交的那一层 */
   const [legendPickOpen, setLegendPickOpen] = useState(false)
   const [legendBusyId, setLegendBusyId] = useState<string | null>(null)
+  /** 分享页图表区空着时，dock 上的 + 打开「添加图表」浮层：从表服务里挑一张摆进图表区 */
+  const [chartPickOpen, setChartPickOpen] = useState(false)
+  const [chartBusyId, setChartBusyId] = useState<string | null>(null)
   /** 目录区开着没有：默认开，收起后靠角上的目录把手再打开 */
   const [catalogOpen, setCatalogOpen] = useState(true)
   /** 目录看到哪一栏。提到这里是因为两个外壳（侧栏 / 浮层）和功能区的「数据 → 目录」
@@ -490,6 +498,31 @@ export function App() {
     }
   }
 
+  /** 图表区空着时那张 dock 上的 +：从表服务里挑一张，按服务端建议的画法生成图表，
+   *  落点记成 dock——它就摆进图表区（分享页右下那个「图表」控件） */
+  const addChart = async (service: ServiceDto) => {
+    if (!service.path) return
+    setChartBusyId(service.id)
+    try {
+      const suggestion = await api.tableSuggest(service.path)
+      if (!suggestion.by) {
+        notify({ kind: 'error', text: `「${service.name}」没有能当维度的列，去「可视化」里挑` })
+        return
+      }
+      await chartOps.attach(service.id, {
+        by: suggestion.by, measure: suggestion.measure, agg: suggestion.agg,
+        series_by: null, kind: suggestion.kind, limit: suggestion.limit, title: '',
+        aspect: 4 / 3,
+      }, 'dock')
+      setChartPickOpen(false)
+      notify({ kind: 'ok', text: `已把「${service.name}」的图表摆进图表区` })
+    } catch (error) {
+      notify({ kind: 'error', text: error instanceof Error ? error.message : '添加图表失败' })
+    } finally {
+      setChartBusyId(null)
+    }
+  }
+
   /** 图层改名 = 改服务名（图层没有自己的名字，名字只在服务上） */
   const onRename = async (id: string, name: string) => {
     try {
@@ -572,19 +605,14 @@ export function App() {
     && prefs.boardLeft
   /** 目录钉成窗格时它是常驻的一列：角上的目录把手不画（那列本身就是入口），
      和"交给展示区"是同一个道理 */
-  // 分享页上"窗格"是它唯一的组织方式：那两列看 share 布局（分享页签说了算），
-  // 不再分浮层/展示区那几种形态；主图里仍是 prefs 的窗格形态
-  const catalogInPane = mode === 'share'
-    ? shareView.catalog.on
-    : (prefs.catalogVisible && prefs.catalogForm === 'pane')
-  const layersInPane = mode === 'share'
-    ? shareView.layers.on
-    : (prefs.layersVisible && prefs.layersForm === 'pane')
-  const catalogPaneSide = mode === 'share' ? shareView.catalog.side : prefs.catalogPane
-  const layersPaneSide = mode === 'share' ? shareView.layers.side : prefs.layersPane
+  // 窗格只是主图的形态；分享页上一切皆控件——图层管理器与目录都挂在分享布局的角上
+  const catalogInPane = mode === 'map' && prefs.catalogVisible && prefs.catalogForm === 'pane'
+  const layersInPane = mode === 'map' && prefs.layersVisible && prefs.layersForm === 'pane'
+  const catalogPaneSide = prefs.catalogPane
+  const layersPaneSide = prefs.layersPane
   /** 主图里钉右边的目录归「右侧窗格」那一列管（和工具箱合住一列，底部页签切）；
-     钉左边时还是自己单独一列（Sidebar form="pane"），分享页也走老路 */
-  const catalogRight = mode === 'map' && catalogInPane && catalogPaneSide === 'right'
+     钉左边时还是自己单独一列（Sidebar form="pane"） */
+  const catalogRight = catalogInPane && catalogPaneSide === 'right'
   const catalogPaneAlone = catalogInPane && !catalogRight
   /** 工具箱的右侧窗格形态；整列开不开 = 两页里任一页要露面 */
   const toolsRight = mode === 'map' && prefs.dockVisible && prefs.dockForm === 'right'
@@ -601,6 +629,19 @@ export function App() {
   const legendShown = layers.filter((layer) => layer.visible && layer.service.legend?.visible)
   const layersOnBoard = prefs.layersVisible && prefs.layersForm === 'showcase'
     && prefs.boardRight
+  /** 分享页左右展示区：开不开看 share 布局；没图就不成列（空栏是工作区的提示，观众不看） */
+  const shareLeftCol = shareView.boardLeft.on && leftCharts.length > 0
+  const shareRightCol = shareView.boardRight.on && rightCharts.length > 0
+  /** 舞台两边的"让位"距离：主图看展示区开合，分享页看左右区在不在 */
+  const stageBoardLeft = mode === 'share' ? shareLeftCol : (prefs.boardLeft && leftOpen)
+  const stageBoardRight = mode === 'share' ? shareRightCol : (prefs.boardRight && rightOpen)
+  /** 分享页底图署名：底图自带的那句 + 外部服务的名字。
+   *  分享页上不画 Leaflet 原生那行（它只会钉在右下、没法当控件摆），改由「署名」控件按角摆 */
+  const attribText = [
+    base?.attribution ?? '',
+    ...layers.filter((layer) => layer.service.source === 'external')
+      .map((layer) => layer.service.name),
+  ].filter(Boolean).join(' · ').replace(/&copy;/g, '©')
 
   /** 目录这一整份内容：侧栏两种形态和展示区的两块收的是同一份 */
   const catalog: CatalogProps = {
@@ -732,18 +773,15 @@ export function App() {
       }))
   }, [notify, shareToken])
 
-  const setShareWidget = useCallback((key: 'zoom' | 'legend', on: boolean) => {
+  const setShareWidget = useCallback((key: ShareWidgetKey, on: boolean) => {
     setShareView((current) => ({ ...current, [key]: { ...current[key], on } }))
   }, [])
-  const setShareCorner = useCallback((key: 'zoom' | 'legend', corner: string) => {
+  const setShareCorner = useCallback((key: ShareWidgetKey, corner: string) => {
     setShareView((current) => ({ ...current, [key]: { ...current[key], corner } }))
   }, [])
-  /** 分享页的窗格：开/关哪一列、贴左边还是右边（归分享页签管，和工作区 prefs 无关） */
-  const setSharePane = useCallback((key: 'layers' | 'catalog', on: boolean) => {
-    setShareView((current) => ({ ...current, [key]: { ...current[key], on } }))
-  }, [])
-  const setShareSide = useCallback((key: 'layers' | 'catalog', side: 'left' | 'right') => {
-    setShareView((current) => ({ ...current, [key]: { ...current[key], side } }))
+  /** 分享页左右展示区：只有开关，左区贴左、右区贴右，没有角位可选 */
+  const setShareBoard = useCallback((key: ShareColumnKey, on: boolean) => {
+    setShareView((current) => ({ ...current, [key]: { on } }))
   }, [])
 
   /** 功能区的「分析」点名开算子：先保证工具条在（整条显示 + 没被收起），再点它那一项 */
@@ -770,6 +808,99 @@ export function App() {
     })
   }, [])
 
+  /** 分享页四角托盘：同角的控件叠成一列，顺序照 SHARE_WIDGET_KEYS 清单（从上往下）。
+   *  分享页上一切皆控件——缩放、图层管理器、目录、图例区、图表区、底图署名都从这儿摆 */
+  const shareTray = (corner: string): ReactNode[] => {
+    const items: ReactNode[] = []
+    for (const item of SHARE_WIDGET_KEYS) {
+      const widget = shareView[item.key]
+      if (!widget.on || widget.corner !== corner) continue
+      let body: ReactNode = null
+      if (item.key === 'zoom') {
+        body = (
+          <ZoomPad onZoom={(delta) => {
+            if (delta > 0) zoomApi.current?.in()
+            else zoomApi.current?.out()
+          }} />
+        )
+      } else if (item.key === 'layers') {
+        body = (
+          <LayerPanel corner={corner as Corner}
+                      layers={layers}
+                      activeId={activeId}
+                      baseId={baseId}
+                      bases={basemapIds}
+                      onBase={chooseBase}
+                      onRemoveBase={removeBase}
+                      onActive={setActiveId}
+                      onToggle={toggle}
+                      onOpacity={setOpacity}
+                      onMove={move}
+                      onReorder={reorder}
+                      onRename={onRename}
+                      onLocate={onLocate}
+                      onOpen={setServiceOpen}
+                      onRemove={removeLayer}
+                      onClear={clearLayers} />
+        )
+      } else if (item.key === 'catalog') {
+        body = (
+          <Sidebar form="dock" corner={corner as Corner}
+                   tab={catalogTab} onTab={setCatalogTab} {...catalog} />
+        )
+      } else if (item.key === 'legend') {
+        body = legendShown.length > 0 ? (
+          <div className="mgis-share-legendstack">
+            {legendShown.map((layer) => <LegendBox key={layer.id} layer={layer} />)}
+          </div>
+        ) : (
+          /* 图例区空着：留一张虚线 dock 占住这个角，代表"图例会摆在这儿"；
+             角上的 + 打开「添加图例」浮层，从当前图层里挑一个服务加图例 */
+          <div className="mgis-legend-dock" role="group" aria-label="图例区">
+            <span className="mgis-legend-dock-title">
+              <PanelIcon size={13} /><b>图例区</b>
+            </span>
+            <span className="mgis-legend-dock-note">还没有图例</span>
+            <button className="mgis-legend-dock-add" title="从当前图层里选一个加图例"
+                    aria-label="添加图例" onClick={() => setLegendPickOpen(true)}>
+              <PlusIcon size={13} />
+            </button>
+          </div>
+        )
+      } else if (item.key === 'chart') {
+        body = dockCharts.length > 0 ? (
+          <div className="mgis-chart-dock is-share">
+            <ChartTiles charts={dockCharts} services={services}
+                        onRemove={(id) => { chartOps.detach(id) }}
+                        onMove={(id, slot) => { chartOps.move(id, slot) }} />
+          </div>
+        ) : (
+          /* 图表区空着：和图例区同一种虚线 dock，+ 打开「添加图表」浮层，从表服务里挑一张 */
+          <div className="mgis-chart-dock-empty" role="group" aria-label="图表区">
+            <span className="mgis-legend-dock-title">
+              <PanelIcon size={13} /><b>图表区</b>
+            </span>
+            <span className="mgis-legend-dock-note">还没有图表</span>
+            <button className="mgis-legend-dock-add" title="从表服务里挑一张摆进图表区"
+                    aria-label="添加图表" onClick={() => setChartPickOpen(true)}>
+              <PlusIcon size={13} />
+            </button>
+          </div>
+        )
+      } else if (item.key === 'attributor') {
+        if (attribText) {
+          body = <div className="mgis-attrib" title="底图与服务署名">{attribText}</div>
+        }
+      }
+      if (body) {
+        items.push(
+          <div className="mgis-sharew-item" key={item.key} data-share-widget={item.key}>{body}</div>,
+        )
+      }
+    }
+    return items
+  }
+
   return (
     <div className={`mgis-app${backstage ? ' is-backstage' : ''}`}>
       <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)}
@@ -792,8 +923,7 @@ export function App() {
               shareView={shareView}
               onShareWidget={setShareWidget}
               onShareCorner={setShareCorner}
-              onSharePane={setSharePane}
-              onShareSide={setShareSide}
+              onShareBoard={setShareBoard}
               shareToken={shareToken}
               shareBusy={shareBusy === 'publish'}
               onPublishShare={publishShare}
@@ -810,6 +940,11 @@ export function App() {
               basemapIds={basemapIds}
               onBasemapPick={chooseBase}
               onTool={openTool}
+              toolsOn={prefs.dockVisible && prefs.dockForm === 'right' && rightTab === 'tools'}
+              onTools={() => updatePrefs(
+                prefs.dockVisible && prefs.dockForm === 'right' && rightTab === 'tools'
+                  ? { dockVisible: false }
+                  : { dockVisible: true, dockForm: 'right', rightTab: 'tools', dockClosed: false })}
               toolOn={prefs.dockVisible && prefs.dockForm === 'float' && !prefs.dockClosed}
               onToolBar={() => updatePrefs(prefs.dockVisible && prefs.dockForm === 'float' && !prefs.dockClosed
                 ? { dockVisible: false }
@@ -869,15 +1004,13 @@ export function App() {
           />
         )}
 
-        {/* 目录窗格：主图里钉在 prefs 说的那一边（钉右边时归下面的右侧窗格统一管）；
-            分享页里贴 share 布局给的边 */}
+        {/* 目录窗格：主图里钉在 prefs 说的那一边（钉右边时归下面的右侧窗格统一管）。
+            分享页的目录不是窗格——它是分享页签里的一件控件，按角摆（见下面的 shareTray） */}
         {catalogPaneAlone && (
           <Sidebar
             form="pane"
             side={catalogPaneSide}
-            onClose={() => (mode === 'share'
-              ? setSharePane('catalog', false)
-              : updatePrefs({ catalogVisible: false }))}
+            onClose={() => updatePrefs({ catalogVisible: false })}
             tab={catalogTab}
             onTab={setCatalogTab}
             {...paneSize('catalog')}
@@ -907,9 +1040,7 @@ export function App() {
             onRemove={removeLayer}
             onClear={clearLayers}
             {...paneSize('layers')}
-            onClose={() => (mode === 'share'
-              ? setSharePane('layers', false)
-              : updatePrefs({ layersVisible: false }))}
+            onClose={() => updatePrefs({ layersVisible: false })}
           />
         )}
 
@@ -955,7 +1086,9 @@ export function App() {
         {/* 地图列：画布舞台 + 贴着它下沿的「工具箱」窗格。两样竖着排，
             工具箱一开，舞台变矮、地图让位——和左右两侧的窗格一个语言 */}
         <div className="mgis-mapcol">
-        <div className="mgis-stage"
+        {/* 分享页那一身衣服多带一个 is-share：Leaflet 原生那行底图署名在分享页藏掉，
+            改由「署名」控件按角摆（原生那行只会钉在右下，没法当控件） */}
+        <div className={`mgis-stage${mode === 'share' ? ' is-share' : ''}`}
              style={{
                // 展示区的宽度和"被推开的距离"是同一个数，写在变量里免得两处对不上。
                // 栏一开，四角的东西往里让——这就是"侧栏把控件推出来"的那一步
@@ -963,9 +1096,9 @@ export function App() {
               // 只留一个下限给很窄的窗口兜底——26vw 在那时候窄到放不下类目名。
               ['--mgis-showcase-w' as string]: 'max(210px, 26vw)',
                ['--mgis-tray-l' as string]:
-                 prefs.boardLeft && leftOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
+                 stageBoardLeft ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
                ['--mgis-tray-r' as string]:
-                 prefs.boardRight && rightOpen ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
+                 stageBoardRight ? 'calc(var(--mgis-showcase-w) + 10px)' : '0px',
              }}>
         {notice && (
           <div className={`mgis-toast mgis-toast--${notice.kind}`}>{notice.text}</div>
@@ -980,31 +1113,33 @@ export function App() {
                    }} />
 
         {/* 两条展示区：放的是"作品"，不是资源。表服务发布完默认落左边。
-            开关只在顶栏和界面偏好里，栏自己不画任何按钮。
+            主图：开关只在顶栏和界面偏好里，栏自己不画任何按钮；
             偏好里关掉的那一侧整条不渲染——收起（is-closed）还留着 0 宽的壳子是为了过渡，
             关掉是"这里就没有这个东西"，壳子也不该在 DOM 里。
-            里面排什么（块、图、空态）由这里决定：展示区只做取景框 */}
-        {prefs.boardLeft && (
-          <Showcase side="left" open={leftOpen} count={leftCharts.length}>
-            {catalogBlocks}
-            {leftCharts.length === 0 && !catalogBlocks && <ShowcaseEmpty />}
+            分享页：左右区是分享布局里的两件控件（shareView.boardLeft/boardRight），
+            只排图、有图才成列；目录与图层管理器各归各的角控件，不再混进展示区 */}
+        {(mode === 'share' ? shareLeftCol : prefs.boardLeft) && (
+          <Showcase side="left" open={mode === 'share' ? true : leftOpen} count={leftCharts.length}>
+            {mode === 'map' && catalogBlocks}
+            {mode === 'map' && leftCharts.length === 0 && !catalogBlocks && <ShowcaseEmpty />}
             <ChartTiles charts={leftCharts} services={services}
                         onRemove={(id) => { chartOps.detach(id) }}
                         onMove={(id, slot) => { chartOps.move(id, slot) }} />
           </Showcase>
         )}
-        {prefs.boardRight && (
-          <Showcase side="right" open={rightOpen} count={rightCharts.length}>
-            {layerBlock}
-            {rightCharts.length === 0 && !layerBlock && <ShowcaseEmpty />}
+        {(mode === 'share' ? shareRightCol : prefs.boardRight) && (
+          <Showcase side="right" open={mode === 'share' ? true : rightOpen} count={rightCharts.length}>
+            {mode === 'map' && layerBlock}
+            {mode === 'map' && rightCharts.length === 0 && !layerBlock && <ShowcaseEmpty />}
             <ChartTiles charts={rightCharts} services={services}
                         onRemove={(id) => { chartOps.detach(id) }}
                         onMove={(id, slot) => { chartOps.move(id, slot) }} />
           </Showcase>
         )}
 
-        {/* dock 落点：不占展示区，像图例一样贴在地图角上，换个更轻的样式 */}
-        {dockCharts.length > 0 && (
+        {/* dock 落点：不占展示区，像图例一样贴在地图角上，换个更轻的样式。
+            分享页里 dock 图归「图表区」控件，按 share 布局的角摆（见下面四角托盘） */}
+        {mode === 'map' && dockCharts.length > 0 && (
           <div className="mgis-chart-dock">
             <ChartTiles charts={dockCharts} services={services}
                         onRemove={(id) => { chartOps.detach(id) }}
@@ -1051,40 +1186,18 @@ export function App() {
             notify={notify}
           />
         )}
-        {/* 分享页：不是"另一个页面"，就是同一张图的另一身衣服——中间那张画布还是它，
-            只是控件（缩放、图例）按分享布局摆，编辑工具条收起来 */}
-        {mode === 'share' && (
-          <>
-            {shareView.zoom.on && (
-              <div className={`mgis-sharew is-${shareView.zoom.corner}`}>
-                <ZoomPad onZoom={(delta) => {
-                  if (delta > 0) zoomApi.current?.in()
-                  else zoomApi.current?.out()
-                }} />
-              </div>
-            )}
-            {shareView.legend.on && (
-              <div className={`mgis-sharew is-stack is-${shareView.legend.corner}`}>
-                {legendShown.length > 0 ? (
-                  legendShown.map((layer) => <LegendBox key={layer.id} layer={layer} />)
-                ) : (
-                  /* 图例区空着：留一张虚线 dock 占住这个角，代表"图例会摆在这儿"；
-                     角上的 + 打开「添加图例」浮层，从当前图层里挑一个服务加图例 */
-                  <div className="mgis-legend-dock" role="group" aria-label="图例区">
-                    <span className="mgis-legend-dock-title">
-                      <PanelIcon size={13} /><b>图例区</b>
-                    </span>
-                    <span className="mgis-legend-dock-note">还没有图例</span>
-                    <button className="mgis-legend-dock-add" title="从当前图层里选一个加图例"
-                            aria-label="添加图例" onClick={() => setLegendPickOpen(true)}>
-                      <PlusIcon size={13} />
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </>
-        )}
+        {/* 分享页：不是"另一个页面"，就是同一张图的另一身衣服——中间那张画布还是它。
+            分享页上一切皆控件：四角托盘每个角一列，同角的按 SHARE_WIDGET_KEYS 的顺序摞起来
+            （缩放/图层/目录/图例区/图表区/底图署名，开没开、贴哪个角全归分享页签管） */}
+        {mode === 'share' && (['tl', 'tr', 'bl', 'br'] as Corner[]).map((corner) => {
+          const items = shareTray(corner)
+          if (items.length === 0) return null
+          return (
+            <div className={`mgis-sharew is-stack is-${corner}`} key={corner}>
+              {items}
+            </div>
+          )
+        })}
         </div>
 
         {/* 「工具箱」窗格：工具条的窗格形态。贴地图列下沿、和舞台之间隔一道深灰缝，
@@ -1214,6 +1327,16 @@ export function App() {
           busyId={legendBusyId}
           onPick={(layer) => { void addLegend(layer) }}
           onClose={() => setLegendPickOpen(false)}
+        />
+      )}
+
+      {chartPickOpen && (
+        <ChartAddDialog
+          services={services}
+          board={board}
+          busyId={chartBusyId}
+          onPick={(service) => { void addChart(service) }}
+          onClose={() => setChartPickOpen(false)}
         />
       )}
 

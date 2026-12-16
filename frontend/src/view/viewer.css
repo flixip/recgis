@@ -39,12 +39,16 @@
   /* 两侧列宽与 工作台展示区 同一个数：26vw，比例固定不夹上限，只留一个下限
      给很窄的窗口兜底；暗带宽度也从这里来，两处永远对得上 */
   --mgis-share-w: max(210px, 26vw);
-  /* 列把角落件往里推的距离。工作台那边是 --mgis-tray-l/r = 栏宽 + 10，
+  /* 列把角落件往里推的距离：只有那一侧真摆上展示区列（.is-col-left / .is-col-right）才往里让，
+     否则托盘就贴屏幕角 8px 起。工作台那边是 --mgis-tray-l/r = 栏宽 + 10，
      这儿多给 6px：分享页的列贴边 8px 起，卡片右缘在 8 + 栏宽，控件再贴上去会留
      一条缝一样的间隙；16 让"被推出来"这件事看得出来。 */
-  --mgis-tray-l: calc(var(--mgis-share-w) + 16px);
-  --mgis-tray-r: calc(var(--mgis-share-w) + 16px);
+  --mgis-tray-l: 8px;
+  --mgis-tray-r: 8px;
 }
+/* 哪一侧有列，哪一侧把托盘推开、画出暗带——没列的那侧什么都不多 */
+.mgis-share.is-col-left .mgis-share-stage { --mgis-tray-l: calc(var(--mgis-share-w) + 16px); }
+.mgis-share.is-col-right .mgis-share-stage { --mgis-tray-r: calc(var(--mgis-share-w) + 16px); }
 
 /* 左右两条带：从屏幕边缘压暗，向中间渐隐到全透明。
    参数（色阶、模糊、mask）全走 styles.css 里那套 --mgis-shade-*，
@@ -58,6 +62,7 @@
 .mgis-share-stage::before,
 .mgis-share-stage::after {
   content: ''; position: absolute; top: 0; bottom: 0;
+  display: none;                     /* 默认不画：哪侧有展示区列，哪侧的带才显形 */
   /* 带比列宽多 8：工作台那边栏宽含 8px padding，带铺满整栏，卡片右缘也在
      栏宽减 8 的位置——同一个倍数关系，两页的带和卡片是同一种对齐 */
   width: calc(var(--mgis-share-w) + 8px);
@@ -67,6 +72,8 @@
   mask-image: linear-gradient(90deg, var(--mgis-shade-stops));
   -webkit-mask-image: linear-gradient(90deg, var(--mgis-shade-stops));
 }
+.mgis-share.is-col-left .mgis-share-stage::before { display: block; }
+.mgis-share.is-col-right .mgis-share-stage::after { display: block; }
 .mgis-share-stage::before {
   left: 0;
   background: linear-gradient(90deg,
@@ -86,6 +93,16 @@
 }
 /* 版权条被压在带底下会看不清，抬到带上面 */
 .mgis-share-stage .leaflet-bottom { z-index: 1030; }
+/* 底图署名在分享页是「署名」控件：原生 Leaflet 那行只会钉在右下、没法当控件摆，藏掉；
+   改由下面 .mgis-attrib 按 share 布局的角摆（观众看到的还是同一句） */
+.mgis-share .leaflet-control-attribution { display: none; }
+.mgis-attrib {
+  padding: 2px 7px; border-radius: var(--mgis-radius-xs, 4px);
+  background: rgba(255, 255, 255, .72);
+  font-size: 11px; line-height: 1.5; color: var(--mgis-text-mid, #526);
+  white-space: nowrap; max-width: 320px; overflow: hidden; text-overflow: ellipsis;
+}
+:root[data-theme="dark"] .mgis-attrib { background: rgba(8, 14, 24, .6); color: var(--mgis-text-faint, #9ab); }
 
 /* 左右两列：只排图。图、块各归各列，控件不在这儿——
    控件是被列推出来的角落件（下面 .mgis-share-tray），和 工作台 同一套关系。
@@ -105,16 +122,17 @@
 /* 中间的弹性空隙：把下半截的东西顶到列底 */
 .mgis-share-gap { flex: 1 1 auto; min-height: 0; pointer-events: none !important; }
 
-/* 角落件：缩放贴左上、图例垫左下、图层管理器贴右上——正好是工作台里
-   zoom / legends / layers 三个控件的默认角。列一摆上去，它们从屏幕角往里让
-   --mgis-tray-l/r，这就是"被侧栏推出来"。以前它们挂在列里顺排，缩放贴着
-   屏幕最左压在暗带上，图层面板长在暗带正中间，和工作台是两种语言。 */
+/* 角落件：分享页上一切皆控件——缩放、图层管理器、目录、图例区、图表区、底图署名
+   各按 share 布局贴角，同角的叠成一列（DOM 顺序 = 从上往下）。列一摆上去，它们从屏幕角往里让
+   --mgis-tray-l/r，这就是"被侧栏推出来"。 */
 .mgis-share-tray {
   position: absolute; z-index: 1024;
   display: flex; flex-direction: column; gap: 8px;
   pointer-events: none;
+  max-height: calc(100% - 16px);
 }
-.mgis-share-tray > * { pointer-events: auto; }
+.mgis-share-tray > * { pointer-events: auto; flex: none; }
+.mgis-share-tray-item { display: flex; flex-direction: column; min-width: 0; max-width: 100%; }
 .mgis-share-tray.is-left-top {
   top: 8px; left: var(--mgis-tray-l); align-items: flex-start;
 }
@@ -131,8 +149,7 @@
    宽度夹在 320：再宽就是第二个 showcase——插件右栏里那一套没有位置，
    这里只回答"这张表长什么样"，不做多张、不做切换。 */
 .mgis-share-tray.is-right-bottom {
-  /* 22 而不是 8：右下角被 Leaflet 的版权条占着，压上去就点不到了 */
-  bottom: 22px; right: var(--mgis-tray-r); align-items: flex-end;
+  bottom: 8px; right: var(--mgis-tray-r); align-items: flex-end;
   max-width: calc(100% - var(--mgis-tray-r) - 24px);
 }
 .mgis-share-tray.is-right-bottom .mgis-share-chart {
@@ -145,6 +162,15 @@
 /* dock 里那张卡不再带自己的标题条：面板那道框和面板头已经是"这一块"的边界，
    再叠一条深蓝标题条就是同一句话写两遍（截图上明摆着：两行一模一样的标题） */
 .mgis-share-chart .mgis-chart-card-head { display: none; }
+
+/* 图表区（分享页上的角控件）：slot='dock' 的图画成一叠浮件，最多占小半屏、多了自己滚 */
+.mgis-share-dockcharts {
+  display: flex; flex-direction: column; gap: 8px;
+  width: min(300px, calc(100vw - 24px)); max-height: 46vh;
+  overflow-y: auto; scrollbar-width: none;
+}
+.mgis-share-dockcharts::-webkit-scrollbar { width: 0; height: 0; }
+.mgis-share-dockcharts .mgis-chart-card { width: 100%; flex: none; }
 
 /* 图层：皮肤直接吃工作台那一套 .mgis-layer-panel——背景、描边、圆角、阴影都在那边，
    这里只说"在哪、多大"。以前这儿自己刷了一层半透明底，等于给分享页开了个特例：
