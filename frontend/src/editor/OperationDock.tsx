@@ -1,8 +1,9 @@
 /** 工具条：工作区里唯一留下的那件"控件"（不进共享页），点哪个算子就展开它的表单。
  *
- * 两种形态（prefs.dockForm）：
+ * 三种形态（prefs.dockForm）：
  *   float = 浮在地图边上的条（prefs：横贴上下边中间、竖贴左右边中间、收起成角落小方块）；
- *   pane  = 「工具箱」窗格：贴地图列下沿占一整条，不浮不压图，表单在块里往上长、地图让位。
+ *   pane  = 「工具箱」底部窗格：贴地图列下沿占一整条，不浮不压图，表单在块里往上长、地图让位；
+ *   right = 「工具箱」右侧窗格：和目录共用右边那一列，底部页签在「工具 | 目录」之间切（抬头归 RightPane）。
  * 整条显不显示由 App 决定（prefs.dockVisible），这里只管"展开还是收着"。
  *
  * 收起/展开有个真的位移：一个空壳（ghost）从旧矩形的尺寸和位置，缩/长到新矩形，
@@ -91,7 +92,8 @@ const folderOf = (path: string) => {
 const stemOf = (name: string) => name.replace(/\.[^.\\/]+$/, '')
 
 interface Props {
-  /** float = 浮在地图边上的工具条；pane = 「工具箱」窗格（贴地图列下沿占一整条，地图让位） */
+  /** float = 浮在地图边上的工具条；pane = 「工具箱」底部窗格（贴地图列下沿占一整条，地图让位）；
+   *  right = 「工具箱」右侧窗格（和目录共用右边那一列，底部页签切） */
   form: DockForm
   axis: DockAxis
   x: SideX
@@ -117,6 +119,10 @@ export function OperationDock(props: Props) {
   const [open, setOpen] = useState<string | null>(null)
   const layer = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
+  /** 浮条这一层（铺满地图舞台）实打实多高。面板限高就按它来：
+   *  以前写死 `calc(100vh - 180px)`，舞台顶上还有功能区/页签，矮屏下一展开表单就被上沿裁掉；
+   *  改成量出来的可用高度减去"边距 + 条 + 缝"，条多高、舞台多矮都不会顶出舞台。 */
+  const [avail, setAvail] = useState(0)
   /** 换形态之前那一帧的矩形，换完拿它当动画起点 */
   const flight = useRef<DOMRect | null>(null)
 
@@ -161,14 +167,32 @@ export function OperationDock(props: Props) {
     run.finished.then(drop, drop)
   }, [closed])
 
+  // 浮条这一层铺满舞台：舞台变高变矮（窗口缩放、展示区开合）都跟着重新量
+  useLayoutEffect(() => {
+    const host = layer.current
+    if (form !== 'float' || !host) { setAvail(0); return }
+    const measure = () => setAvail(host.clientHeight)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(host)
+    return () => ro.disconnect()
+  }, [form])
+
   // 横条贴上/下边，竖条贴左/右边；面板永远朝地图内侧长
   const place = axis === 'h'
     ? `mgis-dock--h-${y === 'top' ? 'top' : 'bottom'}`
     : `mgis-dock--v-${x}`
 
+  /** 浮条面板能占的最大高度：可用高度 −（横排：上下边距 10 + 条 54 + 缝 8；竖排：上下边距 20）。
+   *  再留几像素余量，底边圆角和阴影不被切；太矮了也给 140，别把面板压成一条缝。 */
+  const panelMaxH = avail > 0
+    ? Math.max(140, avail - (axis === 'h' ? 82 : 20))
+    : undefined
+
   /** 选中某个算子时那块窗口：浮条里挂在条上方，窗格里排在工具条那一行下面——同一份 */
   const panel = active && (
-    <div className="mgis-dock-panel" role="dialog" aria-label={active.name}>
+    <div className="mgis-dock-panel" role="dialog" aria-label={active.name}
+         style={form === 'float' && panelMaxH ? { maxHeight: `${panelMaxH}px` } : undefined}>
       <div className="mgis-dock-head">
         <span className="mgis-dock-title">{active.name}</span>
         <span className="mgis-dock-sign" title={active.brief}>
@@ -189,26 +213,40 @@ export function OperationDock(props: Props) {
     </div>
   )
 
-  // 「工具箱」窗格：贴地图列下沿占一整条，不浮不压图。条上那三个算子 + 右边收起；
-  // 选了算子就把它的表单排在同一块里往上长，地图跟着让位（和两侧窗格一个语言）
-  if (form === 'pane') {
+  // 窗格的两种摆法共用这一套内容（抬头归外层：底部窗格自己画一行标题，右侧窗格由 RightPane 抬头）：
+  //   pane  —— 贴地图列下沿占一整条，选了算子表单排在同一块里往上长，地图让位
+  //   right —— 填满右侧窗格的那一页，抬头下先一排算子、表单在下、自己滚
+  if (form === 'pane' || form === 'right') {
+    const right = form === 'right'
+    const bar = OPERATIONS.map((item) => (
+      <button key={item.id}
+              className={`mgis-dockpane-btn${open === item.id ? ' is-on' : ''}`}
+              title={item.name} aria-pressed={open === item.id}
+              onClick={() => setOpen(open === item.id ? null : item.id)}>
+        <item.Icon size={15} />
+        <span>{item.label}</span>
+      </button>
+    ))
+    if (right) {
+      return (
+        <section className="mgis-dockpane mgis-dockpane--right" aria-label="工具箱">
+          <div className="mgis-dockpane-bar" role="toolbar" aria-label="工具条">{bar}</div>
+          {panel ?? (
+            <div className="mgis-dockpane-empty">
+              <ToolIcon size={22} />
+              <span>点上面一个算子，表单在这里展开</span>
+            </div>
+          )}
+        </section>
+      )
+    }
     return (
       <section className="mgis-dockpane" aria-label="工具箱">
         <div className="mgis-dockpane-row">
           <span className="mgis-dockpane-title">
             <ToolIcon size={15} /><b>工具箱</b>
           </span>
-          <div className="mgis-dockpane-bar" role="toolbar" aria-label="工具条">
-            {OPERATIONS.map((item) => (
-              <button key={item.id}
-                      className={`mgis-dockpane-btn${open === item.id ? ' is-on' : ''}`}
-                      title={item.name} aria-pressed={open === item.id}
-                      onClick={() => setOpen(open === item.id ? null : item.id)}>
-                <item.Icon size={15} />
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </div>
+          <div className="mgis-dockpane-bar" role="toolbar" aria-label="工具条">{bar}</div>
           <span className="mgis-spacer" />
           <button className="mgis-icon-btn" title="收起工具箱" aria-label="收起工具箱"
                   onClick={props.onHide}>

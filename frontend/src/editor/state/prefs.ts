@@ -7,8 +7,12 @@ export type Corner = 'tl' | 'tr' | 'bl' | 'br'
 
 /** 工具条（工作区内控件，不进共享页）的摆法：
  *  float = 浮在地图边上的一条（贴哪边由 dockAxis/dockX/dockY 定，可收成方块）；
- *  pane = 「工具箱」窗格：贴地图列下沿占一整条，不浮、不压图，展开算子时往上长、地图让位。 */
-export type DockForm = 'float' | 'pane'
+ *  pane  = 「工具箱」底部窗格：贴地图列下沿占一整条，不浮、不压图；
+ *  right = 「工具箱」右侧窗格：和目录共用右边那一列，底部页签在「工具 | 目录」之间切。 */
+export type DockForm = 'float' | 'pane' | 'right'
+
+/** 右侧窗格底部页签：工具 / 目录（切换这一列显示哪一页） */
+export type RightTab = 'tools' | 'catalog'
 
 /** 工具条展开时的方向：横条贴上下边，竖条贴左右边 */
 export type DockAxis = 'h' | 'v'
@@ -43,8 +47,10 @@ export interface Prefs {
    *  不是"收成 0 宽"。想让它回来，只有界面偏好这一条路——顶栏按钮跟它同生共死。 */
   boardLeft: boolean
   boardRight: boolean
-  /** 工具条是浮条还是「工具箱」窗格 */
+  /** 工具条是浮条、底部窗格还是右侧窗格 */
   dockForm: DockForm
+  /** 右侧窗格当前停在哪个底部页签（工具 / 目录） */
+  rightTab: RightTab
   dockAxis: DockAxis
   dockX: SideX
   dockY: SideY
@@ -87,7 +93,9 @@ export interface Prefs {
 export const DEFAULT_PREFS: Prefs = {
   boardLeft: true,
   boardRight: true,
-  dockForm: 'float',
+  // 默认：右侧窗格（工具 | 目录 共用右边那一列，底部页签切）
+  dockForm: 'right',
+  rightTab: 'catalog',
   dockAxis: 'h',
   dockX: 'left',
   dockY: 'bottom',
@@ -147,8 +155,9 @@ export function resolveCorner(
 
 /** 换了 key 是为了让"目录默认钉右边 + 卡片留白"这一版的新默认真的落地：
  *  旧偏好里存的是 catalogForm: 'sidebar'，只改 DEFAULT_PREFS 的话，老浏览器里
- *  永远还是侧栏，用户会以为没改。代价是角位/形态那一套要重摆一次，一次而已。 */
-const KEY = 'minigis-prefs-v2'
+ *  永远还是侧栏，用户会以为没改。代价是角位/形态那一套要重摆一次，一次而已。
+ *  v3：工具条默认从浮条改成「右侧窗格」（工具 | 目录 共用右边一列，底部页签切换）。 */
+const KEY = 'minigis-prefs-v3'
 const AXES: DockAxis[] = ['h', 'v']
 
 /** 列宽只收一个数：越界（或老偏好里没有）就回默认，别让一列撑满整屏 */
@@ -165,7 +174,9 @@ function clean(raw: Partial<Prefs>): Prefs {
   const base: Prefs = {
     boardLeft: raw.boardLeft !== false,
     boardRight: raw.boardRight !== false,
-    dockForm: raw.dockForm === 'pane' ? 'pane' : 'float',
+    dockForm: raw.dockForm === 'pane' ? 'pane'
+      : raw.dockForm === 'float' ? 'float' : DEFAULT_PREFS.dockForm,
+    rightTab: raw.rightTab === 'tools' ? 'tools' : 'catalog',
     dockAxis: AXES.includes(raw.dockAxis as DockAxis) ? (raw.dockAxis as DockAxis) : DEFAULT_PREFS.dockAxis,
     dockX: raw.dockX === 'right' ? 'right' : 'left',
     dockY: raw.dockY === 'top' ? 'top' : 'bottom',

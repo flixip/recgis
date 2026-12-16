@@ -683,6 +683,63 @@ export function NavBar(props: {
  *  dock 形态是浮在按钮旁边的一块，能抓标题条中间那条短横拖走，
  *  pane 形态是像图层窗格那样贴一边占一整列（默认右边），地图让位。
  *  三种形态共用一份内容，只有外壳和标题条上的按钮不一样。 */
+/** 目录内容体：顶部「数据来源 / 服务」两个页签 + 当前面板 + 页脚统计。
+ *  侧栏、窗格、右侧窗格（底部「工具 | 目录」的"目录"页）共用这一份，不各写一遍。
+ *  tab 给 null = 两个页签都收起，只剩页签条和页脚（侧栏老行为）。 */
+export function CatalogBody(props: CatalogProps & {
+  tab: Tab | null
+  onTab: (next: Tab) => void
+}) {
+  const { view } = props
+  const [showSkipped, setShowSkipped] = useState(false)
+  const counts = catalogCounts(props.roots, view)
+  const tabCount: Record<Tab, number> = {
+    files: counts.mounts,
+    services: props.services.length,
+  }
+  return (
+    <>
+      <nav className="mgis-side-tabs" role="tablist" aria-label="侧栏分区">
+        {TABS.map((item) => (
+          <button key={item.id} role="tab" aria-selected={props.tab === item.id}
+                  className={`mgis-side-tab${props.tab === item.id ? ' is-on' : ''}`}
+                  onClick={() => props.onTab(item.id)}>
+            <span className="mgis-side-tab-icon">{item.icon}</span>
+            <span>{item.label}</span>
+            <em>{tabCount[item.id]}</em>
+          </button>
+        ))}
+      </nav>
+
+      {props.tab === 'files' && <FilesPanel {...props} />}
+      {props.tab === 'services' && <ServicesPanel {...props} />}
+
+      <footer className="mgis-side-foot">
+        <div className="mgis-counts">
+          <span>栅格 {counts.raster}</span>
+          <span>矢量 {counts.vector}</span>
+          {counts.table > 0 && <span>表 {counts.table}</span>}
+          <span>挡掉 {view?.counts.skipped ?? 0}</span>
+          {(view?.skipped.length ?? 0) > 0 && props.tab === 'files' && (
+            <button className="mgis-link" onClick={() => setShowSkipped((value) => !value)}>
+              {showSkipped ? '收起' : '看看'}
+            </button>
+          )}
+        </div>
+        {showSkipped && props.tab === 'files' && view && (
+          <ul className="mgis-skipped">
+            {view.skipped.slice(0, 40).map((item) => (
+              <li key={item.path} title={item.path}>
+                {item.name} <em>{REASON_TEXT[item.reason] ?? item.reason}</em>
+              </li>
+            ))}
+          </ul>
+        )}
+      </footer>
+    </>
+  )
+}
+
 export function Sidebar(props: CatalogProps & {
   form: 'sidebar' | 'dock' | 'pane'
   side?: 'left' | 'right'
@@ -698,7 +755,6 @@ export function Sidebar(props: CatalogProps & {
   tab?: Tab | null
   onTab?: (tab: Tab | null) => void
 }) {
-  const { view, services } = props
   const dock = props.form === 'dock'
   const pane = props.form === 'pane'
   const [shift, setShift] = useState({ x: 0, y: 0 })
@@ -713,15 +769,8 @@ export function Sidebar(props: CatalogProps & {
   const [ownTab, setOwnTab] = useState<Tab | null>('files')
   const tab = props.tab !== undefined ? props.tab : ownTab
   const setTab = (next: Tab | null) => (props.onTab ? props.onTab(next) : setOwnTab(next))
-  const [showSkipped, setShowSkipped] = useState(false)
 
   const pick = (next: Tab) => setTab(tab === next ? null : next)
-
-  const counts = catalogCounts(props.roots, view)
-  const tabCount: Record<Tab, number> = {
-    files: counts.mounts,
-    services: services.length,
-  }
 
   const startDrag = (event: React.PointerEvent<HTMLSpanElement>) => {
     if (!dock) return
@@ -756,43 +805,7 @@ export function Sidebar(props: CatalogProps & {
         )}
       </header>
 
-      <nav className="mgis-side-tabs" role="tablist" aria-label="侧栏分区">
-        {TABS.map((item) => (
-          <button key={item.id} role="tab" aria-selected={tab === item.id}
-                  className={`mgis-side-tab${tab === item.id ? ' is-on' : ''}`}
-                  onClick={() => pick(item.id)}>
-            <span className="mgis-side-tab-icon">{item.icon}</span>
-            <span>{item.label}</span>
-            <em>{tabCount[item.id]}</em>
-          </button>
-        ))}
-      </nav>
-
-      {tab === 'files' && <FilesPanel {...props} />}
-      {tab === 'services' && <ServicesPanel {...props} />}
-
-      <footer className="mgis-side-foot">
-        <div className="mgis-counts">
-          <span>栅格 {counts.raster}</span>
-          <span>矢量 {counts.vector}</span>
-          {counts.table > 0 && <span>表 {counts.table}</span>}
-          <span>挡掉 {view?.counts.skipped ?? 0}</span>
-          {(view?.skipped.length ?? 0) > 0 && tab === 'files' && (
-            <button className="mgis-link" onClick={() => setShowSkipped((value) => !value)}>
-              {showSkipped ? '收起' : '看看'}
-            </button>
-          )}
-        </div>
-        {showSkipped && tab === 'files' && view && (
-          <ul className="mgis-skipped">
-            {view.skipped.slice(0, 40).map((item) => (
-              <li key={item.path} title={item.path}>
-                {item.name} <em>{REASON_TEXT[item.reason] ?? item.reason}</em>
-              </li>
-            ))}
-          </ul>
-        )}
-      </footer>
+      <CatalogBody {...props} tab={tab} onTab={pick} />
     </aside>
   )
 

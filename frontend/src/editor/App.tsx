@@ -10,13 +10,14 @@ import { FolderPicker } from './FolderPicker'
 import { LayerPane, LayerPanel } from './LayerPanel'
 import { LegendBox } from './legend/LegendBox'
 import { OperationDock } from './OperationDock'
-import { Sidebar, NavBar, type CatalogTab, type DockEdge } from './Sidebar'
+import { RightPane, type RightTabSpec } from './RightPane'
+import { CatalogBody, Sidebar, NavBar, type CatalogTab, type DockEdge } from './Sidebar'
 import { Backstage } from './Backstage'
 import { catalogCounts, FilesPanel, ServicesPanel, type CatalogProps } from './CatalogPanels'
 import { CatalogButton } from './CatalogButton'
 import { Showcase, ShowcaseBlock, ShowcaseEmpty } from '../view/Showcase'
 import { ChartTile, ChartTiles } from './chart/ChartTile'
-import { MapIcon, ShareIcon, ToolIcon, StackIcon } from '../view/icons'
+import { FolderIcon, MapIcon, ShareIcon, ToolIcon, StackIcon } from '../view/icons'
 import { PreferenceDialog } from './PreferenceDialog'
 import { InfoDialog } from './info/InfoDialog'
 import { ServiceDialog } from './info/ServiceDialog'
@@ -27,7 +28,7 @@ import { useLayers } from './state/useLayers'
 import { useMapDoc } from './state/useMapDoc'
 import { ALL_BASEMAPS, DEFAULT_SHARE, HOME, shareOf, type ShareView } from './state/mapdoc'
 import { cornerAllowed, initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
-import type { Corner, LayerForm, SideX } from './state/prefs'
+import type { Corner, LayerForm, RightTab, SideX } from './state/prefs'
 import type {
   ChartSlotDto, ChartSpecDto, CogStateDto, Layer, MapDto, MapViewDto, RasterInfoDto, ResourceDto,
   ServiceDto, TableDto,
@@ -558,6 +559,21 @@ export function App() {
     : (prefs.layersVisible && prefs.layersForm === 'pane')
   const catalogPaneSide = mode === 'share' ? shareView.catalog.side : prefs.catalogPane
   const layersPaneSide = mode === 'share' ? shareView.layers.side : prefs.layersPane
+  /** 主图里钉右边的目录归「右侧窗格」那一列管（和工具箱合住一列，底部页签切）；
+     钉左边时还是自己单独一列（Sidebar form="pane"），分享页也走老路 */
+  const catalogRight = mode === 'map' && catalogInPane && catalogPaneSide === 'right'
+  const catalogPaneAlone = catalogInPane && !catalogRight
+  /** 工具箱的右侧窗格形态；整列开不开 = 两页里任一页要露面 */
+  const toolsRight = mode === 'map' && prefs.dockVisible && prefs.dockForm === 'right'
+  /** 右侧窗格的页签：开着的那几页才画，顺序固定「工具、目录」；
+     当前页记在 prefs.rightTab，记的那页被关掉了就退到第一页 */
+  const rightTabs: RightTabSpec[] = [
+    ...(toolsRight ? [{ key: 'tools' as const, label: '工具', icon: <ToolIcon size={13} /> }] : []),
+    ...(catalogRight ? [{ key: 'catalog' as const, label: '目录', icon: <FolderIcon size={13} /> }] : []),
+  ]
+  const rightTab: RightTab = rightTabs.some((item) => item.key === prefs.rightTab)
+    ? prefs.rightTab
+    : (rightTabs[0]?.key ?? 'catalog')
   const layersOnBoard = prefs.layersVisible && prefs.layersForm === 'showcase'
     && prefs.boardRight
 
@@ -708,7 +724,8 @@ export function App() {
   /** 功能区的「分析」点名开算子：先保证工具条在（整条显示 + 没被收起），再点它那一项 */
   const openTool = useCallback((op: 'cog' | 'mosaic' | 'expression') => {
     setWantOp({ op, key: Date.now() })
-    updatePrefs({ dockVisible: true, dockClosed: false })
+    // 右侧窗格形态下还要把页签拨到「工具」，不然算子开在背后那一页上
+    updatePrefs({ dockVisible: true, dockClosed: false, rightTab: 'tools' })
   }, [])
 
   /** 「数据 → 连接文件夹」：先亮出目录（接完就在眼前），再挑目录 */
@@ -793,15 +810,15 @@ export function App() {
                   on: prefs.catalogVisible && prefs.catalogForm === 'pane',
                   toggle: () => updatePrefs(prefs.catalogVisible && prefs.catalogForm === 'pane'
                     ? { catalogVisible: false }
-                    : { catalogVisible: true, catalogForm: 'pane' }),
+                    : { catalogVisible: true, catalogForm: 'pane', rightTab: 'catalog' }),
                 },
                 {
-                  // 工具箱：工具条的窗格形态（贴地图列下沿占一整条，不浮不压图）
+                  // 工具箱：窗格形态占一列（底部窗格贴地图列下沿 / 右侧窗格和目录共用右边那一列、底部页签切）
                   key: 'tools', label: '工具箱',
-                  on: prefs.dockVisible && prefs.dockForm === 'pane',
-                  toggle: () => updatePrefs(prefs.dockVisible && prefs.dockForm === 'pane'
+                  on: prefs.dockVisible && (prefs.dockForm === 'pane' || prefs.dockForm === 'right'),
+                  toggle: () => updatePrefs(prefs.dockVisible && (prefs.dockForm === 'pane' || prefs.dockForm === 'right')
                     ? { dockVisible: false }
-                    : { dockVisible: true, dockForm: 'pane', dockClosed: false }),
+                    : { dockVisible: true, dockForm: 'right', rightTab: 'tools', dockClosed: false }),
                 },
               ]}
               map={{
@@ -827,8 +844,9 @@ export function App() {
           />
         )}
 
-        {/* 目录窗格：主图里钉在 prefs 说的那一边；分享页里贴 share 布局给的边 */}
-        {catalogInPane && (
+        {/* 目录窗格：主图里钉在 prefs 说的那一边（钉右边时归下面的右侧窗格统一管）；
+            分享页里贴 share 布局给的边 */}
+        {catalogPaneAlone && (
           <Sidebar
             form="pane"
             side={catalogPaneSide}
@@ -867,6 +885,42 @@ export function App() {
             onClose={() => (mode === 'share'
               ? setSharePane('layers', false)
               : updatePrefs({ layersVisible: false }))}
+          />
+        )}
+
+        {/* 右侧窗格（只在主图）：同一列两页——「工具」是工作区自有的算子工具箱，
+            「目录」是数据来源/服务；底部页签在这两页间切。工具不进共享页，所以分享页永远不画它 */}
+        {(toolsRight || catalogRight) && (
+          <RightPane
+            tabs={rightTabs}
+            tab={rightTab}
+            onTab={(tab) => updatePrefs({ rightTab: tab })}
+            tools={toolsRight ? (
+              <OperationDock
+                form="right"
+                axis={prefs.dockAxis}
+                x={prefs.dockX}
+                y={prefs.dockY}
+                closed={prefs.dockClosed}
+                onClosed={(dockClosed) => updatePrefs({ dockClosed })}
+                onHide={() => updatePrefs({ dockVisible: false })}
+                cubeRef={dockCube}
+                want={wantOp}
+                roots={roots}
+                onAddService={onAddService}
+                onRefresh={refresh}
+                notify={notify}
+              />
+            ) : null}
+            catalog={catalogRight ? (
+              <CatalogBody
+                {...catalog}
+                tab={catalogTab ?? 'files'}
+                onTab={(next) => setCatalogTab(next)}
+              />
+            ) : null}
+            {...paneSize('catalog')}
+            onClose={() => updatePrefs({ catalogVisible: false, dockVisible: false })}
           />
         )}
 

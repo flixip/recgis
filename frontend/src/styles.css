@@ -799,6 +799,24 @@ body {
   border-radius: 0; box-shadow: none;
 }
 .mgis-dockpane .mgis-dock-body { width: 100%; max-width: 920px; }
+
+/* 右侧窗格里的工具箱：填满那一页（抬头和底部页签归 RightPane），
+   抬头下一排算子占满宽度，表单在下面撑满剩余高度自己滚——高度不做死，窗格多高它多高 */
+.mgis-dockpane--right { flex: 1; min-height: 0; max-height: none; background: none; }
+.mgis-dockpane--right .mgis-dockpane-bar {
+  flex: none; margin: 0; padding: 6px 8px; gap: 4px;
+  border-left: 0; border-bottom: 1px solid var(--mgis-line);
+}
+.mgis-dockpane--right .mgis-dockpane-btn {
+  flex: 1; justify-content: center; min-width: 0; padding: 0 4px; white-space: nowrap;
+}
+.mgis-dockpane--right .mgis-dock-panel { border-top: 0; }
+.mgis-dockpane--right .mgis-dock-body { max-width: none; }
+.mgis-dockpane-empty {
+  flex: 1; min-height: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 8px;
+  color: var(--mgis-text-faint); font-size: var(--mgis-fs-sm);
+}
 .mgis-dock-brief {
   margin: 0 0 9px; font-size: var(--mgis-fs-sm); line-height: 1.55; color: var(--mgis-text-mid);
 }
@@ -2451,6 +2469,27 @@ body {
 /* 目录那一列比图层宽：它是树 + 页签 + 脚注，窄了名字就全断行 */
 .mgis-pane--cat { width: 316px; }
 .mgis-pane--cat .mgis-side { width: 100%; height: 100%; }
+/* 右侧窗格的内容页：抬头和底部页签之间那一块，撑满、内容自己滚 */
+.mgis-panepage { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+/* 右侧窗格底部的页签条：工具 | 目录 等分一整条。放底部是因为抬头已经写了当前页的名字 */
+.mgis-panetabs {
+  flex: none; display: flex; align-items: stretch;
+  background: var(--mgis-side-head-bg);
+  border-top: 1px solid var(--mgis-line);
+}
+.mgis-panetab {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px;
+  height: 34px; padding: 0 8px; margin-top: -1px;
+  border: 0; border-top: 2px solid transparent;
+  background: none; color: var(--mgis-text-mid); font-size: var(--mgis-fs-sm); cursor: pointer;
+}
+.mgis-panetab:hover { color: var(--mgis-text-strong); }
+.mgis-panetab.is-on {
+  color: var(--mgis-text-strong); border-top-color: var(--mgis-accent);
+  background: var(--mgis-side-bg);
+}
+.mgis-panetab-icon { display: inline-flex; color: inherit; }
+.mgis-panetab.is-on .mgis-panetab-icon { color: var(--mgis-accent); }
 .mgis-pane--left { order: 0; }
 .mgis-pane--right { order: 4; }
 .mgis-pane-head {
@@ -2462,6 +2501,8 @@ body {
   font-size: var(--mgis-fs); font-weight: 600; letter-spacing: .04em;
   color: var(--mgis-text-mid);
 }
+.mgis-pane-icon { display: inline-flex; color: var(--mgis-text-mid); }
+.mgis-pane-head .mgis-icon-btn { margin-left: auto; }
 /* 窗格里的图层列表：把浮层那套外壳全脱掉，只留列表，身子占满整列 */
 .mgis-layer-panel--pane {
   position: static; width: auto; max-height: none; flex: 1; min-height: 0;

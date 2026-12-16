@@ -80,10 +80,10 @@ export function PreferenceDialog({
             <span className="mgis-pref-label">工具条</span>
             <div className="mgis-seg" role="group" aria-label="工具条状态">
               <button className={`mgis-seg-btn${prefs.dockClosed ? '' : ' is-on'}`}
-                      aria-pressed={!prefs.dockClosed} disabled={!prefs.dockVisible}
+                      aria-pressed={!prefs.dockClosed} disabled={!prefs.dockVisible || prefs.dockForm === 'right'}
                       onClick={() => onChange({ dockClosed: false })}>展开</button>
               <button className={`mgis-seg-btn${prefs.dockClosed ? ' is-on' : ''}`}
-                      aria-pressed={prefs.dockClosed} disabled={!prefs.dockVisible}
+                      aria-pressed={prefs.dockClosed} disabled={!prefs.dockVisible || prefs.dockForm === 'right'}
                       onClick={() => onChange({ dockClosed: true })}>收起</button>
             </div>
           </div>
@@ -96,10 +96,15 @@ export function PreferenceDialog({
                       onClick={() => onChange({ dockForm: 'float' })}>浮条</button>
               <button className={`mgis-seg-btn${prefs.dockForm === 'pane' ? ' is-on' : ''}`}
                       aria-pressed={prefs.dockForm === 'pane'} disabled={!prefs.dockVisible}
-                      onClick={() => onChange({ dockForm: 'pane' })}>工具箱窗格</button>
+                      onClick={() => onChange({ dockForm: 'pane' })}>底部窗格</button>
+              <button className={`mgis-seg-btn${prefs.dockForm === 'right' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.dockForm === 'right'} disabled={!prefs.dockVisible}
+                      onClick={() => onChange({ dockForm: 'right', rightTab: 'tools' })}>右侧窗格</button>
             </div>
             <span className="mgis-pref-note mgis-pref-note--inline">
-              {prefs.dockForm === 'pane' ? '贴地图列下沿占一整条，地图让位' : '浮在地图边上'}
+              {prefs.dockForm === 'pane' ? '贴地图列下沿占一整条，地图让位'
+                : prefs.dockForm === 'right' ? '右边那一列：底部页签切 工具 | 目录'
+                  : '浮在地图边上'}
             </span>
           </div>
 
@@ -142,7 +147,8 @@ export function PreferenceDialog({
           )}
           <p className="mgis-pref-note">
             工具条是工作区内控件：只在主图出现，不进共享页。开关是整条显不显示；右边这对是展开还是收成角落方块。
-            浮条能贴四条边；工具箱窗格贴地图列下沿占一整条，选了算子表单在块里往上长、地图让位。
+            浮条能贴四条边；底部窗格贴地图列下沿占一整条，选了算子表单在块里往上长、地图让位；
+            右侧窗格和目录共用右边那一列，底部页签在「工具 | 目录」之间切。
             收起时的方块也进角队列，跟别的控件一起排队。
           </p>
         </div>
