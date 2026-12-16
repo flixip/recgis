@@ -12,7 +12,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, FolderOpenIcon,
+  BackIcon, BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, FolderOpenIcon,
   FormulaIcon, GearIcon, GlobeIcon, LocateIcon, MapIcon, MinusIcon, MosaicIcon, MoonIcon, PanelIcon,
   PlusIcon, RefreshIcon, SaveIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
   TableIcon, ToolIcon, XIcon,
@@ -596,13 +596,6 @@ export function NavBar(props: {
 
           {activeTab === 'share' && (
             <>
-              <RGroup name="工作区">
-                {/* 回主图的快捷口：分享页是"另一身衣服"，改数据、摆控件都得回工作区 */}
-                <RButton icon={<MapIcon size={17} />} label="返回工作区"
-                         title="回到主图（工作区）：编辑数据、摆控件"
-                         onClick={props.onWorkspace} />
-              </RGroup>
-              <span className="mgis-rsep" />
               <RGroup name="控件">
                 {/* 分享页上一切皆控件：六件都是"贴哪个角"，同角的叠成一列。
                     这里只负责**选中**（选谁，「控件位置」就在调谁）；开没开归旁边「显隐」那一组——
@@ -699,6 +692,10 @@ export function NavBar(props: {
                          disabled={!props.shareToken}
                          title={props.shareToken ? '撤销这条链接，别人就打不开了' : '还没发布'}
                          onClick={props.onRevokeShare} />
+                {/* 回主图的快捷口摆在共享区最后：分享页是"另一身衣服"，改数据、摆控件都得回工作区 */}
+                <RButton icon={<BackIcon size={17} />} label="返回工作区"
+                         title="回到主图（工作区）：编辑数据、摆控件"
+                         onClick={props.onWorkspace} />
               </RGroup>
             </>
           )}

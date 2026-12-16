@@ -1425,6 +1425,8 @@ body {
   position: absolute; z-index: 1015;
   display: flex; flex-direction: column; gap: 8px;
   pointer-events: none;
+  /* 左右展示区展开/收起时，四角控件跟着往里/往外滑，和展区宽度动画同一条缓动 */
+  transition: left .26s cubic-bezier(.4, 0, .2, 1), right .26s cubic-bezier(.4, 0, .2, 1);
 }
 .mgis-sharew > * { pointer-events: auto; }
 /* 一件控件 = 托盘里的一格：常驻方块按钮和它展开的面板（图层/目录）上下摞，隔 8px。

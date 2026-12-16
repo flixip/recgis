@@ -1151,10 +1151,10 @@ export function App() {
             主图：开关只在顶栏和界面偏好里，栏自己不画任何按钮；
             偏好里关掉的那一侧整条不渲染——收起（is-closed）还留着 0 宽的壳子是为了过渡，
             关掉是"这里就没有这个东西"，壳子也不该在 DOM 里。
-            分享页：左右区是分享布局里的两件控件（shareView.boardLeft/boardRight），
-            只排图、有图才成列；目录与图层管理器各归各的角控件，不再混进展示区 */}
-        {(mode === 'share' ? shareLeftCol : prefs.boardLeft) && (
-          <Showcase side="left" open={mode === 'share' ? true : leftOpen} count={leftCharts.length}>
+            分享页的左右区常驻渲染、靠 open 收放宽度——这样点左区/右区才有 0.26s 的展开/收起动画；
+            里面只排图，空栏给一句提示。目录与图层管理器各归各的角控件，不再混进展示区 */}
+        {(mode === 'share' || prefs.boardLeft) && (
+          <Showcase side="left" open={mode === 'share' ? shareLeftCol : leftOpen} count={leftCharts.length}>
             {mode === 'map' && catalogBlocks}
             {mode === 'map' && leftCharts.length === 0 && !catalogBlocks && <ShowcaseEmpty />}
             {mode === 'share' && leftCharts.length === 0
@@ -1164,8 +1164,8 @@ export function App() {
                         onMove={(id, slot) => { chartOps.move(id, slot) }} />
           </Showcase>
         )}
-        {(mode === 'share' ? shareRightCol : prefs.boardRight) && (
-          <Showcase side="right" open={mode === 'share' ? true : rightOpen} count={rightCharts.length}>
+        {(mode === 'share' || prefs.boardRight) && (
+          <Showcase side="right" open={mode === 'share' ? shareRightCol : rightOpen} count={rightCharts.length}>
             {mode === 'map' && layerBlock}
             {mode === 'map' && rightCharts.length === 0 && !layerBlock && <ShowcaseEmpty />}
             {mode === 'share' && rightCharts.length === 0

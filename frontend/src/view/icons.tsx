@@ -224,6 +224,13 @@ export const ArrowDownIcon = ({ size = 13, className }: IconProps) => (
   </svg>
 )
 
+/** 返回：一枚左向箭头（回工作区这种"退回去"的动作，和上下移箭头同一副画法） */
+export const BackIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M19 12H5M11 6l-6 6 6 6" />
+  </svg>
+)
+
 export const XIcon = ({ size = 12, className }: IconProps) => (
   <svg {...base(size)} className={className}>
     <path d="M6 6l12 12M18 6 6 18" />
