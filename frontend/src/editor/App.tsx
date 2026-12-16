@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '../contract/api'
@@ -24,6 +25,7 @@ import { ChartTile, ChartTiles } from './chart/ChartTile'
 import { ChartAddDialog } from './chart/ChartAddDialog'
 import { FolderIcon, MapIcon, PanelIcon, PlusIcon, ShareIcon, ToolIcon, StackIcon } from '../view/icons'
 import { PreferenceDialog } from './PreferenceDialog'
+import { isDesktopShell } from '../view/WindowControls'
 import { InfoDialog } from './info/InfoDialog'
 import { ServiceDialog, type ServiceTab } from './info/ServiceDialog'
 import { applyTheme, initialTheme, type Theme } from '../theme'
@@ -728,6 +730,20 @@ export function App() {
       }))
   }, [notify, shareToken])
 
+  /** 打开只读分享页：浏览器里开新标签页；桌面壳里 window.open 不生效，交给 Rust 壳用系统默认浏览器打开 */
+  const openShare = useCallback(() => {
+    if (!shareToken) return
+    const url = new URL(api.shareUrl(shareToken), window.location.href).href
+    if (!isDesktopShell()) {
+      window.open(url, '_blank', 'noopener')
+      return
+    }
+    void invoke('open_external', { url }).catch((error) => {
+      const detail = error instanceof Error ? error.message : String(error ?? '')
+      notify({ kind: 'error', text: detail ? `浏览器没能打开：${detail}` : '浏览器没能打开' })
+    })
+  }, [notify, shareToken])
+
   const setShareWidget = useCallback((key: ShareWidgetKey, on: boolean) => {
     setShareView((current) => ({ ...current, [key]: { ...current[key], on } }))
     // 重新打开控件时面板给展开态：之前点合了是上一下的事，不该带到下一次开
@@ -919,7 +935,7 @@ export function App() {
               shareToken={shareToken}
               shareBusy={shareBusy === 'publish'}
               onPublishShare={publishShare}
-              onOpenShare={() => { if (shareToken) window.open(api.shareUrl(shareToken), '_blank', 'noopener') }}
+              onOpenShare={openShare}
               onRevokeShare={revokeShare}
               onRefresh={() => { void refresh() }}
               catalogOpen={prefs.catalogForm === 'pane' ? prefs.catalogVisible : catalogOpen}

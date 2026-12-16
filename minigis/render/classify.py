@@ -26,7 +26,7 @@ METHOD_LABEL: dict[str, str] = {
 
 MIN_CLASSES = 2
 MAX_CLASSES = 12          # 再多颜色也分不清；render 那边上限 32，这里只收窄 UI 侧
-JENKS_SAMPLE = 20_000
+JENKS_SAMPLE = 2000       # 抽样上限；纯 numpy DP 在这个量级几十毫秒能算完
 
 
 class ClassifyError(ValueError):
@@ -45,6 +45,43 @@ def _dedupe(breaks: list[float]) -> list[float]:
         if not out or value > out[-1]:
             out.append(value)
     return out
+
+
+def _jenks_bins(values: np.ndarray, k: int) -> list[float]:
+    """Fisher-Jenks：最小化每段类内平方和，返回 k 个上界（最后一个是最大值）。
+
+    用前缀和 + 向量化 DP，不依赖 mapclassify/numba——桌面安装包不该为了
+    一个分级算法拖进 scipy/sklearn/matplotlib 一大串重依赖。
+    """
+    x = np.sort(np.asarray(values, dtype='float64'))
+    n = x.size
+    if n <= k:
+        return [float(value) for value in x]
+    prefix = np.concatenate(([0.0], np.cumsum(x)))
+    prefix2 = np.concatenate(([0.0], np.cumsum(x * x)))
+    inf = np.inf
+    dp = np.full((k + 1, n + 1), inf, dtype='float64')
+    back = np.zeros((k + 1, n + 1), dtype=int)
+    dp[0, 0] = 0.0
+    for cls in range(1, k + 1):
+        for end in range(cls, n + 1):
+            starts = np.arange(cls - 1, end)
+            total = prefix[end] - prefix[starts]
+            total2 = prefix2[end] - prefix2[starts]
+            count = end - starts
+            cost = total2 - total * total / count
+            values_ = dp[cls - 1, starts] + cost
+            best = int(np.argmin(values_))
+            dp[cls, end] = values_[best]
+            back[cls, end] = int(starts[best])
+    cuts: list[int] = []
+    end = n
+    for cls in range(k, 0, -1):
+        start = int(back[cls, end])
+        cuts.append(start)
+        end = start
+    cuts.reverse()
+    return [float(x[start - 1]) for start in cuts[1:]] + [float(x[-1])]
 
 
 def breaks(values: Iterable[Any], *, method: str = 'jenks',
@@ -73,11 +110,9 @@ def breaks(values: Iterable[Any], *, method: str = 'jenks',
         raw = np.quantile(arr, np.linspace(0.0, 1.0, k + 1))
     else:
         stride = max(1, arr.size // JENKS_SAMPLE)
-        from mapclassify import NaturalBreaks          # 只在真用 jenks 时才 import
-
         sample = arr[::stride]
-        table = NaturalBreaks(sample, k=k)
-        raw = np.concatenate([[sample.min()], np.asarray(table.bins, dtype='float64')])
+        bins = _jenks_bins(sample, k)
+        raw = np.concatenate([[sample.min()], np.asarray(bins, dtype='float64')])
 
     out = _dedupe([float(value) for value in raw])
     if len(out) < 2:

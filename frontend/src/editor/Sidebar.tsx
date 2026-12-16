@@ -26,6 +26,9 @@ import {
   type ShareColumnKey, type ShareView, type ShareWidgetKey,
 } from './state/mapdoc'
 import { PaneResizer } from './PaneResizer'
+import {
+  onTitlebarDoubleClick, onTitlebarMouseDown, WindowControls,
+} from '../view/WindowControls'
 import { CORNERS, type Corner } from './state/prefs'
 import {
   catalogCounts, FilesPanel, ServicesPanel, type CatalogProps,
@@ -316,9 +319,12 @@ export function NavBar(props: {
 
   return (
     <header className="mgis-nav">
-      <div className="mgis-titlebar">
+      <div className="mgis-titlebar" onMouseDown={onTitlebarMouseDown} onDoubleClick={onTitlebarDoubleClick}>
         <div className="mgis-brand-block">
-          <b className="mgis-brand">minigis</b>
+          <div className="mgis-brand-row">
+            <img className="mgis-brand-icon" src="/icon.png" alt="" />
+            <b className="mgis-brand">minigis</b>
+          </div>
           <span className="mgis-sub">目录 · 渲染 · 瓦片</span>
         </div>
 
@@ -346,6 +352,7 @@ export function NavBar(props: {
             <ShareIcon size={13} />
             <span>共享</span>
           </button>
+          <WindowControls />
         </div>
       </div>
 

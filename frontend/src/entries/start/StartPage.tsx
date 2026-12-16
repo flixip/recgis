@@ -19,6 +19,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../contract/api'
+import {
+  isDesktopShell, onTitlebarDoubleClick, onTitlebarMouseDown, WindowControls,
+} from '../../view/WindowControls'
 import { applyTheme, initialTheme, type Theme } from '../../theme'
 import {
   ArrowUpIcon, BackIcon, ChevronDownIcon, ChevronRightIcon, FileIcon, FolderIcon, FolderOpenIcon,
@@ -868,10 +871,20 @@ export function StartPage() {
       : pane === 'open' ? openPane
         : pane === 'services' ? servicesPane : optionsPane
 
+  const desktop = isDesktopShell()
   return (
-    <div className="bs">
+    <div className={`bs${desktop ? ' is-desktop' : ''}`}>
+      {desktop && (
+        <div className="bs-window-bar" onMouseDown={onTitlebarMouseDown}
+             onDoubleClick={onTitlebarDoubleClick}>
+          <WindowControls />
+        </div>
+      )}
       <aside className="bs-rail">
-        <div className="bs-brand">minigis</div>
+        <div className="bs-brand">
+          <img className="bs-brand-icon" src="/icon.png" alt="" />
+          <span>minigis</span>
+        </div>
         <nav className="bs-nav">
           {navItems.map((item) => {
             const Icon = item.icon

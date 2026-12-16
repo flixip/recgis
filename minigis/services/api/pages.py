@@ -35,6 +35,15 @@ def map_page(mid: str | None = None) -> FileResponse:
     return _page("index.html", "工作台")
 
 
+@router.get("/icon.png")
+def icon() -> FileResponse:
+    """网页 favicon 与开始页/工作台品牌图标。"""
+    target = DIST / "icon.png"
+    if not target.is_file():
+        raise HTTPException(404, "unknown asset")
+    return FileResponse(target, media_type="image/png")
+
+
 @router.get("/assets/{name}")
 def asset(name: str) -> FileResponse:
     """Vite 产物的静态托管。名字里不许有路径分隔符，杜绝 ../ 穿越。"""

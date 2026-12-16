@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import urllib.error
 import urllib.parse
@@ -26,10 +27,15 @@ from minigis.core import primitives, rasterslv
 from minigis.core.rasterslv import detect
 from . import state
 
-ROOT = Path(__file__).resolve().parents[3]          # E:\github\minigis
-# 前端产物：frontend/ 用 pnpm build 生成。只认这一份，不再留旧单页兜底——
-# 两份前端会让人分不清"看到的是哪个版本"。
-DIST = Path(__file__).resolve().parents[2] / "webui" / "dist"
+if getattr(sys, "frozen", False):
+    ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[3]))
+    # 冻结包把前端产物放在 _MEIPASS/webui/dist；源码树里才是 minigis/webui/dist
+    DIST = ROOT / "webui" / "dist"
+else:
+    ROOT = Path(__file__).resolve().parents[3]          # E:\github\minigis
+    # 前端产物：frontend/ 用 pnpm build 生成。只认这一份，不再留旧单页兜底——
+    # 两份前端会让人分不清"看到的是哪个版本"。
+    DIST = Path(__file__).resolve().parents[2] / "webui" / "dist"
 DEMO = Path(os.environ.get("MINIGIS_DEMO") or ROOT / "test_data" / "2019_autumn.cog.tif")
 # 表的演示档：catalog 挂上 test_data 时它是第一张能被认出来的表（没有就 404，正常）
 DEMO_TABLE = Path(os.environ.get("MINIGIS_DEMO_TABLE") or ROOT / "test_data" / "cities.csv")

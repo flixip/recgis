@@ -13,6 +13,7 @@
     "preview:dsh": "vite preview --outDir dist-dsh"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
     "chart.js": "^4.6.3",
     "leaflet": "^1.9.4",
     "react": "^19.1.0",
