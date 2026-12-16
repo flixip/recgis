@@ -2469,8 +2469,8 @@ body {
    贴上栏头右端，和标题、计数同一行。左区右区都靠它从图上数据里的表挑图 */
 .mgis-showcase-body > * { flex: none; }
 .mgis-showcase-add {
-  margin-left: auto;
-  width: 20px; height: 20px; padding: 0;
+  flex: none;
+  width: 18px; height: 18px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid rgba(150, 190, 235, .28); border-radius: var(--mgis-radius-xs);
   background: rgba(120, 176, 240, .14); color: rgba(236, 245, 255, .9);

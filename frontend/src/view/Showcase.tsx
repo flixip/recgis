@@ -67,13 +67,13 @@ export function Showcase({ side, open, count, onAdd, addTitle, children }: Props
       <div className="mgis-showcase-inner">
         <header className="mgis-showcase-head">
           <b>{side === 'left' ? '左侧展示区' : '右侧展示区'}</b>
-          {typeof count === 'number' && <span className="mgis-showcase-count">{count}</span>}
           {onAdd && (
             <button className="mgis-showcase-add" title={addTitle ?? '添加图表'}
                     aria-label={addTitle ?? '添加图表'} onClick={onAdd}>
               <PlusIcon size={13} />
             </button>
           )}
+          {typeof count === 'number' && <span className="mgis-showcase-count">{count}</span>}
           {/* 关掉这块的入口在分享页签（「展示区」组）：栏头再放个叉，就变成
               "收起来之后找不着地方再展开"，而且它贴着图层面板，容易被当成本层的东西 */}
         </header>

@@ -48,16 +48,20 @@ export function RightPane(props: {
       <div className="mgis-panepage">
         {active.key === 'tools' ? props.tools : props.catalog}
       </div>
-      <nav className="mgis-panetabs" role="tablist" aria-label="右侧窗格页签">
-        {props.tabs.map((item) => (
-          <button key={item.key} role="tab" aria-selected={active.key === item.key}
-                  className={`mgis-panetab${active.key === item.key ? ' is-on' : ''}`}
-                  onClick={() => props.onTab(item.key)}>
-            <span className="mgis-panetab-icon">{item.icon}</span>
-            <span>{item.label}</span>
-          </button>
-        ))}
-      </nav>
+      {/* 只有一页时不画底部页签：单个页签切不了谁，白占一行还和抬头重复。
+          多窗格（工具 + 目录）才开始有页签切换 */}
+      {props.tabs.length > 1 && (
+        <nav className="mgis-panetabs" role="tablist" aria-label="右侧窗格页签">
+          {props.tabs.map((item) => (
+            <button key={item.key} role="tab" aria-selected={active.key === item.key}
+                    className={`mgis-panetab${active.key === item.key ? ' is-on' : ''}`}
+                    onClick={() => props.onTab(item.key)}>
+              <span className="mgis-panetab-icon">{item.icon}</span>
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
+      )}
     </aside>
   )
 }
