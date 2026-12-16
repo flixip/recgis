@@ -10,7 +10,7 @@ import { FolderPicker } from './FolderPicker'
 import { LayerPane, LayerPanel } from './LayerPanel'
 import { LegendBox } from './legend/LegendBox'
 import { OperationDock } from './OperationDock'
-import { Sidebar, NavBar, type CatalogTab } from './Sidebar'
+import { Sidebar, NavBar, type CatalogTab, type DockEdge } from './Sidebar'
 import { Backstage } from './Backstage'
 import { catalogCounts, FilesPanel, ServicesPanel, type CatalogProps } from './CatalogPanels'
 import { CatalogButton } from './CatalogButton'
@@ -768,10 +768,18 @@ export function App() {
               basemapIds={basemapIds}
               onBasemapPick={chooseBase}
               onTool={openTool}
-              dockOpen={prefs.dockVisible && !prefs.dockClosed}
-              onDock={() => updatePrefs(prefs.dockVisible && !prefs.dockClosed
-                ? { dockClosed: true }
-                : { dockVisible: true, dockClosed: false })}
+              toolOn={prefs.dockVisible && prefs.dockForm === 'float' && !prefs.dockClosed}
+              onToolBar={() => updatePrefs(prefs.dockVisible && prefs.dockForm === 'float' && !prefs.dockClosed
+                ? { dockVisible: false }
+                : { dockVisible: true, dockForm: 'float', dockClosed: false })}
+              dockAt={prefs.dockAxis === 'h'
+                ? (prefs.dockY === 'top' ? 'top' : 'bottom')
+                : (prefs.dockX === 'left' ? 'left' : 'right')}
+              onDockAt={(at: DockEdge) => updatePrefs(
+                at === 'top' || at === 'bottom'
+                  ? { dockAxis: 'h', dockY: at === 'top' ? 'top' : 'bottom' }
+                  : { dockAxis: 'v', dockX: at },
+              )}
               panes={[
                 {
                   key: 'layers', label: '图层',
@@ -786,6 +794,14 @@ export function App() {
                   toggle: () => updatePrefs(prefs.catalogVisible && prefs.catalogForm === 'pane'
                     ? { catalogVisible: false }
                     : { catalogVisible: true, catalogForm: 'pane' }),
+                },
+                {
+                  // 工具箱：工具条的窗格形态（贴地图列下沿占一整条，不浮不压图）
+                  key: 'tools', label: '工具箱',
+                  on: prefs.dockVisible && prefs.dockForm === 'pane',
+                  toggle: () => updatePrefs(prefs.dockVisible && prefs.dockForm === 'pane'
+                    ? { dockVisible: false }
+                    : { dockVisible: true, dockForm: 'pane', dockClosed: false }),
                 },
               ]}
               map={{
@@ -857,6 +873,9 @@ export function App() {
         {/* 地图侧栏已去掉：这一列原本装"新建/保存/最近工程/打开工程"，
             和标题栏的胶囊 + 功能区「开始」+ 文件后台页三处重复，白占 260px */}
 
+        {/* 地图列：画布舞台 + 贴着它下沿的「工具箱」窗格。两样竖着排，
+            工具箱一开，舞台变矮、地图让位——和左右两侧的窗格一个语言 */}
+        <div className="mgis-mapcol">
         <div className="mgis-stage"
              style={{
                // 展示区的宽度和"被推开的距离"是同一个数，写在变量里免得两处对不上。
@@ -936,13 +955,15 @@ export function App() {
           />
         )}
 
-        {prefs.dockVisible && mode === 'map' && (
+        {prefs.dockVisible && mode === 'map' && prefs.dockForm === 'float' && (
           <OperationDock
+            form="float"
             axis={prefs.dockAxis}
             x={prefs.dockX}
             y={prefs.dockY}
             closed={prefs.dockClosed}
             onClosed={(dockClosed) => updatePrefs({ dockClosed })}
+            onHide={() => updatePrefs({ dockVisible: false })}
             cubeRef={dockCube}
             want={wantOp}
             roots={roots}
@@ -970,6 +991,27 @@ export function App() {
               </div>
             )}
           </>
+        )}
+        </div>
+
+        {/* 「工具箱」窗格：工具条的窗格形态。贴地图列下沿、和舞台之间隔一道深灰缝，
+            展开算子时往上长、舞台变矮——观众那边永远看不到它（只在主图渲染） */}
+        {prefs.dockVisible && mode === 'map' && prefs.dockForm === 'pane' && (
+          <OperationDock
+            form="pane"
+            axis={prefs.dockAxis}
+            x={prefs.dockX}
+            y={prefs.dockY}
+            closed={prefs.dockClosed}
+            onClosed={(dockClosed) => updatePrefs({ dockClosed })}
+            onHide={() => updatePrefs({ dockVisible: false })}
+            cubeRef={dockCube}
+            want={wantOp}
+            roots={roots}
+            onAddService={onAddService}
+            onRefresh={refresh}
+            notify={notify}
+          />
         )}
         </div>
 

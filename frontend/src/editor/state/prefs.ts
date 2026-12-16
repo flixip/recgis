@@ -5,6 +5,11 @@
  */
 export type Corner = 'tl' | 'tr' | 'bl' | 'br'
 
+/** 工具条（工作区内控件，不进共享页）的摆法：
+ *  float = 浮在地图边上的一条（贴哪边由 dockAxis/dockX/dockY 定，可收成方块）；
+ *  pane = 「工具箱」窗格：贴地图列下沿占一整条，不浮、不压图，展开算子时往上长、地图让位。 */
+export type DockForm = 'float' | 'pane'
+
 /** 工具条展开时的方向：横条贴上下边，竖条贴左右边 */
 export type DockAxis = 'h' | 'v'
 /** 横条时它决定收起角的左右；竖条时它决定展开贴哪边 */
@@ -38,6 +43,8 @@ export interface Prefs {
    *  不是"收成 0 宽"。想让它回来，只有界面偏好这一条路——顶栏按钮跟它同生共死。 */
   boardLeft: boolean
   boardRight: boolean
+  /** 工具条是浮条还是「工具箱」窗格 */
+  dockForm: DockForm
   dockAxis: DockAxis
   dockX: SideX
   dockY: SideY
@@ -80,6 +87,7 @@ export interface Prefs {
 export const DEFAULT_PREFS: Prefs = {
   boardLeft: true,
   boardRight: true,
+  dockForm: 'float',
   dockAxis: 'h',
   dockX: 'left',
   dockY: 'bottom',
@@ -157,6 +165,7 @@ function clean(raw: Partial<Prefs>): Prefs {
   const base: Prefs = {
     boardLeft: raw.boardLeft !== false,
     boardRight: raw.boardRight !== false,
+    dockForm: raw.dockForm === 'pane' ? 'pane' : 'float',
     dockAxis: AXES.includes(raw.dockAxis as DockAxis) ? (raw.dockAxis as DockAxis) : DEFAULT_PREFS.dockAxis,
     dockX: raw.dockX === 'right' ? 'right' : 'left',
     dockY: raw.dockY === 'top' ? 'top' : 'bottom',

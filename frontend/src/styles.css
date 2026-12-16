@@ -670,13 +670,13 @@ body {
 .mgis-dock-layer > * { pointer-events: auto; }
 .mgis-dock { position: absolute; display: flex; gap: 8px; }
 .mgis-dock--h-bottom {
-  /* 56 = 角队列那一行（10 边距 + 32 按钮 + 14）之上：底边的横条不跟四角控件抢同一条带，
-     地图被侧栏压窄时（目录 + 地图侧栏同时开）也不会把目录把手盖住 */
-  bottom: 56px; left: 50%; transform: translateX(-50%);
+  /* 工作区里四角队列已经不再画控件（控件归分享页签管），横条直接贴底边，
+     留的 10px 和别的地图浮件一个边距——不再为了"躲角"悬空一条带子 */
+  bottom: 10px; left: 50%; transform: translateX(-50%);
   flex-direction: column; align-items: center;
 }
 .mgis-dock--h-top {
-  top: 14px; left: 50%; transform: translateX(-50%);
+  top: 10px; left: 50%; transform: translateX(-50%);
   flex-direction: column-reverse; align-items: center;
 }
 /* 竖着贴边的时候跟着展示区让位：栏一开，工具条往地图内侧挪，
@@ -767,6 +767,38 @@ body {
 }
 .mgis-dock-body { flex: 1; min-height: 0; overflow: auto; padding: 9px 10px 10px; }
 .mgis-dock-title { font-size: var(--mgis-fs); font-weight: 600; color: var(--mgis-text-strong); }
+
+/* 「工具箱」窗格：工具条的窗格形态。贴着地图列下沿占一整条——不是浮件，
+   所以没有圆角、没有阴影、不盖地图；和两侧窗格同一套底色，只隔一道深灰缝。
+   抬头一行（标题 + 三个算子 + 收起），选了算子就把它的表单排在同一块里往上长 */
+.mgis-dockpane {
+  flex: none; display: flex; flex-direction: column; min-height: 0; max-height: 62vh;
+  background: var(--mgis-side-bg);
+}
+.mgis-dockpane-row {
+  flex: none; display: flex; align-items: center; gap: 8px;
+  height: 46px; padding: 0 8px 0 12px;
+}
+.mgis-dockpane-title { display: flex; align-items: center; gap: 6px; color: var(--mgis-text-mid); }
+.mgis-dockpane-title b { font-size: var(--mgis-fs); font-weight: 600; letter-spacing: .04em; }
+.mgis-dockpane-bar {
+  display: flex; align-items: center; gap: 2px; margin-left: 4px; padding-left: 10px;
+  border-left: 1px solid var(--mgis-line);
+}
+.mgis-dockpane-btn {
+  display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
+  border: 0; border-radius: var(--mgis-radius-sm); background: none;
+  color: var(--mgis-text-mid); font-size: var(--mgis-fs); cursor: pointer;
+}
+.mgis-dockpane-btn:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-dockpane-btn.is-on { background: var(--mgis-accent-soft); color: var(--mgis-accent); }
+/* 面板在窗格里：脱掉浮窗那层皮（白边/圆角/阴影/定宽），只留一道上分隔线占满整条 */
+.mgis-dockpane .mgis-dock-panel {
+  width: auto; max-height: none; flex: 1; min-height: 0;
+  background: none; border: 0; border-top: 1px solid var(--mgis-line);
+  border-radius: 0; box-shadow: none;
+}
+.mgis-dockpane .mgis-dock-body { width: 100%; max-width: 920px; }
 .mgis-dock-brief {
   margin: 0 0 9px; font-size: var(--mgis-fs-sm); line-height: 1.55; color: var(--mgis-text-mid);
 }
@@ -1302,7 +1334,15 @@ body {
 }
 .mgis-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 
-.mgis-stage { flex: 1; position: relative; min-width: 0; order: 2; }
+/* 地图列：画布舞台 + 贴着下沿的「工具箱」窗格竖着排。工具箱一开，舞台变矮、
+   地图让位；两侧的图层/目录窗格照旧在 .mgis-body 这一层左右排着 */
+.mgis-mapcol {
+  flex: 1; min-width: 0; min-height: 0; order: 2;
+  display: flex; flex-direction: column; gap: var(--mgis-gutter-w);
+}
+/* order 归 .mgis-mapcol（这一列在地图区里排第 2）；舞台自己不再定序，
+   不然同一列里没写 order 的工具箱会按 0 排到舞台上面去 */
+.mgis-stage { flex: 1; position: relative; min-width: 0; min-height: 0; }
 .mgis-map { position: absolute; inset: 0; }
 /* leaflet 自带 .leaflet-container 的底是 #ddd。没设底图、或者瓦片还没到的时候，
    那层浅灰就是整块"地图"——展示区那条压暗带一叠，立刻变成一根灰柱立在白板上，
@@ -1692,6 +1732,7 @@ body {
 .mgis-pref-note {
   margin: 0; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); line-height: 1.45;
 }
+.mgis-pref-note--inline { flex: 1; min-width: 0; margin-left: 4px; }
 .mgis-choice {
   flex: none; display: inline-flex; gap: 2px; padding: 2px;
   background: var(--mgis-surface-2); border: 1px solid var(--mgis-line);

@@ -69,10 +69,20 @@ const RIBBON_TABS: { id: RibbonTab; label: string; hint: string }[] = [
 const PANE_ICONS: Record<string, ReactNode> = {
   catalog: <FolderIcon size={17} />,
   layers: <StackIcon size={17} />,
+  tools: <ToolIcon size={17} />,
   legends: <PanelIcon size={17} />,
   dock: <ToolIcon size={17} />,
   zoom: <MinusIcon size={17} />,
 }
+
+/** 工具条浮着时能贴的四条边（「工具位置」那一排小按钮） */
+export type DockEdge = 'top' | 'bottom' | 'left' | 'right'
+const DOCK_EDGES: { id: DockEdge; label: string }[] = [
+  { id: 'top', label: '贴顶' },
+  { id: 'bottom', label: '贴底' },
+  { id: 'left', label: '贴左' },
+  { id: 'right', label: '贴右' },
+]
 
 /** 控件位置第一排的次序：左上 / 左下 / 右上 / 右下——先竖后横，
  *  和屏幕上"四角"的直觉一致，不按字母或 tl/tr/bl/br 排 */
@@ -222,9 +232,14 @@ export function NavBar(props: {
 
   /** 「分析」页签：三个算子直接点名打开工具条，不用先在条上再找一遍 */
   onTool: (op: 'cog' | 'mosaic' | 'expression') => void
-  /** 工具条展开 / 收起（整条显不显示是「视图 → 窗格 → 工具条」那件事） */
-  dockOpen: boolean
-  onDock: () => void
+
+  /** 「视图」页签的「工具」组：工具条是工作区里唯一的"控件"——只在本工作区出现，不跟共享页出去。
+   *  toolOn = 浮条形态开着；工具箱（窗格形态）在 panes 里，和图层/目录排在一起 */
+  toolOn: boolean
+  onToolBar: () => void
+  /** 工具条浮着时贴哪条边 */
+  dockAt: DockEdge
+  onDockAt: (at: DockEdge) => void
 
   /** 「视图」页签分成两拨，界线是"它在哪儿"：
  *  窗格 = 占工作区一列（图层、目录），开出来和工作区一起排，地图让位；
@@ -491,36 +506,28 @@ export function NavBar(props: {
           )}
 
           {activeTab === 'analysis' && (
-            <>
-              <RGroup name="算子">
-                <RButton icon={<StackIcon size={17} />} label="转 COG"
-                         title="重排成云优化栅格（平铺 + 压缩 + 内嵌概览）"
-                         onClick={() => props.onTool('cog')} />
-                <RButton icon={<MosaicIcon size={17} />} label="镶嵌"
-                         title="多块 COG 拼一张虚拟栅格，出 .mosjson"
-                         onClick={() => props.onTool('mosaic')} />
-                <RButton icon={<FormulaIcon size={17} />} label="表达式"
-                         title="读瓦片后算一步 band math（如 NDVI）"
-                         onClick={() => props.onTool('expression')} />
-              </RGroup>
-              <span className="mgis-rsep" />
-              <RGroup name="工具条">
-                <RButton icon={<ToolIcon size={17} />} label={props.dockOpen ? '收起' : '展开'}
-                         on={props.dockOpen}
-                         title={props.dockOpen ? '把工具条收成角上一个小方块' : '展开工具条'}
-                         onClick={props.onDock} />
-              </RGroup>
-            </>
+            <RGroup name="算子">
+              <RButton icon={<StackIcon size={17} />} label="转 COG"
+                       title="重排成云优化栅格（平铺 + 压缩 + 内嵌概览）"
+                       onClick={() => props.onTool('cog')} />
+              <RButton icon={<MosaicIcon size={17} />} label="镶嵌"
+                       title="多块 COG 拼一张虚拟栅格，出 .mosjson"
+                       onClick={() => props.onTool('mosaic')} />
+              <RButton icon={<FormulaIcon size={17} />} label="表达式"
+                       title="读瓦片后算一步 band math（如 NDVI）"
+                       onClick={() => props.onTool('expression')} />
+            </RGroup>
           )}
 
           {activeTab === 'view' && (
             <>
+              {/* 窗格里现在有三样：图层、目录、工具箱（工具条的窗格形态，贴地图列下沿占一整条） */}
               <RGroup name="窗格">
                 {props.panes.map((item) => (
                   <RButton key={item.key} on={item.on}
                            icon={PANE_ICONS[item.key] ?? <span className="mgis-rbtn-dot" aria-hidden />}
                            label={item.label}
-                           title={item.on ? `收起${item.label}窗格` : `把${item.label}开成窗格（占一列）`}
+                           title={item.on ? `收起${item.label}窗格` : `把${item.label}开成窗格（占一条）`}
                            onClick={item.toggle} />
                 ))}
               </RGroup>
@@ -538,6 +545,34 @@ export function NavBar(props: {
                            title={props.rightOpen ? '收起右侧展示区' : '展开右侧展示区'}
                            onClick={props.onRight} />
                 )}
+              </RGroup>
+              <span className="mgis-rsep" />
+              {/* 工作区内控件：工具条只在本工作区出现、不跟共享页出去；开了就浮在地图边上 */}
+              <RGroup name="工具">
+                <RButton icon={<ToolIcon size={17} />} label="工具条"
+                         on={props.toolOn}
+                         title={props.toolOn
+                           ? '工具条开着，再点一下收起来'
+                           : '把工具条摆到工作区里（只有本工作区看得见，不进共享页）'}
+                         onClick={props.onToolBar} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="工具位置">
+                <div className="mgis-rpos" role="group" aria-label="工具条位置">
+                  <div className="mgis-rpos-row">
+                    {DOCK_EDGES.map((edge) => {
+                      const on = props.dockAt === edge.id
+                      return (
+                        <button key={edge.id}
+                                className={`mgis-rpos-btn${on ? ' is-on' : ''}`}
+                                aria-pressed={on}
+                                disabled={!props.toolOn}
+                                title={`把工具条贴到${edge.label.slice(1)}边`}
+                                onClick={() => props.onDockAt(edge.id)}>{edge.label}</button>
+                      )
+                    })}
+                  </div>
+                </div>
               </RGroup>
             </>
           )}

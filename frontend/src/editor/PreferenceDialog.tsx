@@ -89,6 +89,23 @@ export function PreferenceDialog({
           </div>
 
           <div className="mgis-pref-line">
+            <span className="mgis-pref-tag">摆法</span>
+            <div className="mgis-seg" role="group" aria-label="工具条摆法">
+              <button className={`mgis-seg-btn${prefs.dockForm === 'float' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.dockForm === 'float'} disabled={!prefs.dockVisible}
+                      onClick={() => onChange({ dockForm: 'float' })}>浮条</button>
+              <button className={`mgis-seg-btn${prefs.dockForm === 'pane' ? ' is-on' : ''}`}
+                      aria-pressed={prefs.dockForm === 'pane'} disabled={!prefs.dockVisible}
+                      onClick={() => onChange({ dockForm: 'pane' })}>工具箱窗格</button>
+            </div>
+            <span className="mgis-pref-note mgis-pref-note--inline">
+              {prefs.dockForm === 'pane' ? '贴地图列下沿占一整条，地图让位' : '浮在地图边上'}
+            </span>
+          </div>
+
+          {prefs.dockForm === 'float' && (
+            <>
+          <div className="mgis-pref-line">
             <span className="mgis-pref-tag">形态</span>
             <div className="mgis-choice">
               <Choice label="横" disabled={!prefs.dockVisible} on={prefs.dockAxis === 'h'}
@@ -121,8 +138,12 @@ export function PreferenceDialog({
                        allowed={(item) => cornerAllowed(item, prefs.dockAxis, prefs.dockX, prefs.dockY)}
                        onPick={(corner) => onChange({ dockCorner: corner })} />
           </div>
+            </>
+          )}
           <p className="mgis-pref-note">
-            开关是整条显不显示；右边这对是展开还是收成角落方块。收起的方块也进角队列，跟别的控件一起排队。
+            工具条是工作区内控件：只在主图出现，不进共享页。开关是整条显不显示；右边这对是展开还是收成角落方块。
+            浮条能贴四条边；工具箱窗格贴地图列下沿占一整条，选了算子表单在块里往上长、地图让位。
+            收起时的方块也进角队列，跟别的控件一起排队。
           </p>
         </div>
 

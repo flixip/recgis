@@ -1,6 +1,8 @@
-/** 工具条：浮在地图上的工具条，点哪个算子就展开它的表单。
+/** 工具条：工作区里唯一留下的那件"控件"（不进共享页），点哪个算子就展开它的表单。
  *
- * 三种样子（prefs）：横条贴上/下边中间、竖条贴左/右边中间、收起成角落一个小方块。
+ * 两种形态（prefs.dockForm）：
+ *   float = 浮在地图边上的条（prefs：横贴上下边中间、竖贴左右边中间、收起成角落小方块）；
+ *   pane  = 「工具箱」窗格：贴地图列下沿占一整条，不浮不压图，表单在块里往上长、地图让位。
  * 整条显不显示由 App 决定（prefs.dockVisible），这里只管"展开还是收着"。
  *
  * 收起/展开有个真的位移：一个空壳（ghost）从旧矩形的尺寸和位置，缩/长到新矩形，
@@ -23,9 +25,9 @@ import { api } from '../contract/api'
 import type {
   ServiceDto, ToolCheckDto, ToolIssueDto, ToolJobDto,
 } from '../contract/types'
-import { ChevronIcon, FormulaIcon, MosaicIcon, StackIcon, XIcon } from '../view/icons'
+import { ChevronIcon, FormulaIcon, MosaicIcon, StackIcon, ToolIcon, XIcon } from '../view/icons'
 import { PathPicker } from './PathPicker'
-import type { DockAxis, SideX, SideY } from './state/prefs'
+import type { DockAxis, DockForm, SideX, SideY } from './state/prefs'
 
 /** 一个算子的签名：几样入参、一样出参。类型是有限几种，界面只照签名画。 */
 interface OpArg {
@@ -89,11 +91,15 @@ const folderOf = (path: string) => {
 const stemOf = (name: string) => name.replace(/\.[^.\\/]+$/, '')
 
 interface Props {
+  /** float = 浮在地图边上的工具条；pane = 「工具箱」窗格（贴地图列下沿占一整条，地图让位） */
+  form: DockForm
   axis: DockAxis
   x: SideX
   y: SideY
   closed: boolean
   onClosed: (closed: boolean) => void
+  /** 窗格形态里点抬头那个叉：把工具箱收起来（「视图 → 窗格 → 工具箱」再叫回来） */
+  onHide: () => void
   /** 收起后那个方块画在角队列里（App 那边），这里只借它的矩形演展开/收起那一段位移 */
   cubeRef: RefObject<HTMLButtonElement | null>
   /** 已连接的文件夹：路径选择器里的第二个根（源路径不要求在 catalog 里） */
@@ -107,7 +113,7 @@ interface Props {
 }
 
 export function OperationDock(props: Props) {
-  const { axis, x, y, closed, onClosed, cubeRef } = props
+  const { axis, x, y, closed, onClosed, cubeRef, form } = props
   const [open, setOpen] = useState<string | null>(null)
   const layer = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
@@ -160,32 +166,66 @@ export function OperationDock(props: Props) {
     ? `mgis-dock--h-${y === 'top' ? 'top' : 'bottom'}`
     : `mgis-dock--v-${x}`
 
+  /** 选中某个算子时那块窗口：浮条里挂在条上方，窗格里排在工具条那一行下面——同一份 */
+  const panel = active && (
+    <div className="mgis-dock-panel" role="dialog" aria-label={active.name}>
+      <div className="mgis-dock-head">
+        <span className="mgis-dock-title">{active.name}</span>
+        <span className="mgis-dock-sign" title={active.brief}>
+          {active.args.map((arg) => arg.type).join(' + ')} → {active.out.type}
+        </span>
+        <span className="mgis-spacer" />
+        <button className="mgis-icon-btn" title="收起面板" aria-label="收起面板"
+                onClick={() => setOpen(null)}>
+          <XIcon />
+        </button>
+      </div>
+      <div className="mgis-dock-body">
+        <p className="mgis-dock-brief">{active.brief}</p>
+        {active.id === 'cog' && <CogForm {...props} />}
+        {active.id === 'mosaic' && <MosaicForm {...props} />}
+        {active.id === 'expression' && <ExpressionForm {...props} />}
+      </div>
+    </div>
+  )
+
+  // 「工具箱」窗格：贴地图列下沿占一整条，不浮不压图。条上那三个算子 + 右边收起；
+  // 选了算子就把它的表单排在同一块里往上长，地图跟着让位（和两侧窗格一个语言）
+  if (form === 'pane') {
+    return (
+      <section className="mgis-dockpane" aria-label="工具箱">
+        <div className="mgis-dockpane-row">
+          <span className="mgis-dockpane-title">
+            <ToolIcon size={15} /><b>工具箱</b>
+          </span>
+          <div className="mgis-dockpane-bar" role="toolbar" aria-label="工具条">
+            {OPERATIONS.map((item) => (
+              <button key={item.id}
+                      className={`mgis-dockpane-btn${open === item.id ? ' is-on' : ''}`}
+                      title={item.name} aria-pressed={open === item.id}
+                      onClick={() => setOpen(open === item.id ? null : item.id)}>
+                <item.Icon size={15} />
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+          <span className="mgis-spacer" />
+          <button className="mgis-icon-btn" title="收起工具箱" aria-label="收起工具箱"
+                  onClick={props.onHide}>
+            <XIcon />
+          </button>
+        </div>
+        {panel}
+      </section>
+    )
+  }
+
   return (
     <div className="mgis-dock-layer" ref={layer}>
       {/* 收起时这里空着：方块在角队列里，和缩放、目录、图层一起排队 */}
       {!closed && (
         <div className={`mgis-dock ${place} is-${axis}`}>
-          {active && (
-            <div className="mgis-dock-panel" role="dialog" aria-label={active.name}>
-              <div className="mgis-dock-head">
-                <span className="mgis-dock-title">{active.name}</span>
-                <span className="mgis-dock-sign" title={active.brief}>
-                  {active.args.map((arg) => arg.type).join(' + ')} → {active.out.type}
-                </span>
-                <span className="mgis-spacer" />
-                <button className="mgis-icon-btn" title="收起面板" aria-label="收起面板"
-                        onClick={() => setOpen(null)}>
-                  <XIcon />
-                </button>
-              </div>
-              <div className="mgis-dock-body">
-                <p className="mgis-dock-brief">{active.brief}</p>
-                {active.id === 'cog' && <CogForm {...props} />}
-                {active.id === 'mosaic' && <MosaicForm {...props} />}
-                {active.id === 'expression' && <ExpressionForm {...props} />}
-              </div>
-            </div>
-          )}
+          {panel}
 
           <div className="mgis-dock-bar" role="toolbar" aria-label="工具条" ref={barRef}>
             {OPERATIONS.map((item) => (
