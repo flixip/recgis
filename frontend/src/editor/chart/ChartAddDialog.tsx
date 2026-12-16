@@ -7,6 +7,7 @@
  * 同一栏里已经有这张表的图就置灰——不让人点了没反应或者重复加。
  */
 import type { ChartDto, ChartSlotDto, ServiceDto } from '../../contract/types'
+import { TableIcon } from '../../view/icons'
 import { Modal } from '../Modal'
 
 /** 三个落点在界面上的叫法（和分享页控件、图上数据窗格同一套） */
@@ -54,7 +55,7 @@ export function ChartAddDialog(props: {
                     disabled={here || busy || !!props.busyId}
                     title={why}
                     onClick={() => props.onPick(service)}>
-              <i className="mgis-layerpick-swatch" />
+              <span className="mgis-layerpick-glyph"><TableIcon size={14} /></span>
               <span className="mgis-layerpick-main">
                 <b>{service.name}</b>
                 <em>图上数据的表</em>

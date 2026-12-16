@@ -6,6 +6,7 @@
  * （隐藏图层的图例不会显示）都置灰，不让人点了没反应。
  */
 import type { Layer } from '../../contract/types'
+import { RasterIcon, VectorIcon } from '../../view/icons'
 import { Modal } from '../Modal'
 
 function kindLabel(layer: Layer): string {
@@ -41,7 +42,9 @@ export function LegendAddDialog(props: {
                     disabled={inArea || hidden || props.busyId === layer.id}
                     title={why}
                     onClick={() => props.onPick(layer)}>
-              <i className="mgis-layerpick-swatch" style={{ background: layer.color }} />
+              <span className="mgis-layerpick-glyph" style={{ color: layer.color }}>
+                {layer.kind === 'vector' ? <VectorIcon size={14} /> : <RasterIcon size={14} />}
+              </span>
               <span className="mgis-layerpick-main">
                 <b>{layer.service.name}</b>
                 <em>{kindLabel(layer)}</em>

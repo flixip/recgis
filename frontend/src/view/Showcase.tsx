@@ -11,7 +11,6 @@
  * 都不用回这里改一行。
  */
 import type { ReactNode } from 'react'
-import { PlusIcon } from './icons'
 
 /** 展示区是个"取景框"，不是等比缩放台。
  *
@@ -70,7 +69,7 @@ export function Showcase({ side, open, count, onAdd, addTitle, children }: Props
           {onAdd && (
             <button className="mgis-showcase-add" title={addTitle ?? '添加图表'}
                     aria-label={addTitle ?? '添加图表'} onClick={onAdd}>
-              <PlusIcon size={13} />
+              +
             </button>
           )}
           {typeof count === 'number' && <span className="mgis-showcase-count">{count}</span>}

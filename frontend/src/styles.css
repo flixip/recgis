@@ -1695,7 +1695,11 @@ body {
 }
 .mgis-layerpick-row:hover:not(:disabled) { background: var(--mgis-surface-hover); border-color: var(--mgis-line); }
 .mgis-layerpick-row:disabled { opacity: .5; cursor: default; }
-.mgis-layerpick-swatch { flex: none; width: 12px; height: 12px; border-radius: 3px; }
+.mgis-layerpick-glyph {
+  flex: none; width: 20px; height: 20px; border-radius: var(--mgis-radius-xs);
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--mgis-accent); background: var(--mgis-surface-chip);
+}
 .mgis-layerpick-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .mgis-layerpick-main b {
   font-weight: 500; font-size: var(--mgis-fs-sm);
@@ -2470,16 +2474,13 @@ body {
 .mgis-showcase-body > * { flex: none; }
 .mgis-showcase-add {
   flex: none;
-  width: 18px; height: 18px; padding: 0;
-  display: inline-flex; align-items: center; justify-content: center;
-  border: 1px solid rgba(150, 190, 235, .28); border-radius: var(--mgis-radius-xs);
-  background: rgba(120, 176, 240, .14); color: rgba(236, 245, 255, .9);
-  cursor: pointer; line-height: 1; font-family: inherit;
-  transition: background .12s, border-color .12s, color .12s;
+  padding: 0 2px; border: 0; background: none;
+  color: rgba(236, 245, 255, .72);
+  font: inherit; font-size: 15px; font-weight: 600; line-height: 1;
+  cursor: pointer;
+  transition: color .12s;
 }
-.mgis-showcase-add:hover {
-  background: rgba(120, 176, 240, .32); border-color: rgba(160, 200, 245, .55); color: #fff;
-}
+.mgis-showcase-add:hover { color: #fff; }
 
 /* 图上数据里的「表」行：整行是个按钮，不是可拖的图层——没有叠放顺序，
    点开只走"查看属性"。图表行同样是静态行（cursor 归位），行尾只留一个 × */
