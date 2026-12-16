@@ -7,7 +7,7 @@
  * 纯函数，不碰 React、不碰网络：hook 只负责什么时候读写。
  */
 import type {
-  ChartDto, Layer, MapDto, MapLayerDto, MapViewDto, ShareLayoutDto,
+  ChartDto, Layer, MapLayerDto, MapViewDto, ShareLayoutDto,
 } from '../../contract/types'
 import { BASEMAPS } from '../../domain/basemap'
 
@@ -120,22 +120,27 @@ export interface Draft {
   /** 挂在这张图上的底图（一组引用）。撤掉只是从这一组里去掉，服务本身还在 */
   basemaps: string[]
   charts: ChartDto[]
-  /** 工作区自己的摆法 + 分享页的控件摆法（后者观众看得见）。
-   *  工作区不再有展示区：展示区是分享页专属的（左区/右区），所以这里只剩浮层/窗格、侧栏/停靠 */
+  /** 这张图的排版里归文档的那一份：分享页的控件摆法（观众看得见）。
+   *  工作区的窗格/侧栏形态是界面偏好（prefs），不进文档，也不参与"有没有改动" */
   layout: {
-    layers: 'float'
-    catalog: 'sidebar' | 'dock'
     share: ShareView
   }
 }
 
-/** 工作台上的图层 → 文档里的层（只留引用，渲染参数归服务） */
+/** 工作台上的图层 → 文档里的层（只留引用，渲染参数归服务；图例显隐是这张图的选择） */
 export function refsOf(layers: Layer[]): MapLayerDto[] {
   return layers.map((layer) => ({
     service: layer.id,
     visible: layer.visible,
     opacity: layer.opacity,
+    ...(typeof layer.legendVisible === 'boolean' ? { legend_visible: layer.legendVisible } : {}),
   }))
+}
+
+/** 「图上数据 → 表」有哪些：挂上来的表（doc.tables）∪ 图表在用的表。
+ *  老文档只记了 charts 没记 tables 的也认；重复的 id 只留一个 */
+export function mapDataTableIds(tables: string[], charts: ChartDto[]): string[] {
+  return [...new Set([...tables, ...charts.map((chart) => chart.service)])]
 }
 
 /** 一份草稿的"指纹"：只用来判断有没有改动，不用于存储。
@@ -143,14 +148,16 @@ export function refsOf(layers: Layer[]): MapLayerDto[] {
 export function fingerprint(draft: Draft): string {
   return JSON.stringify([
     draft.name,
-    draft.layers.map((item) => [item.service, item.visible, Math.round(item.opacity * 1000)]),
+    draft.layers.map((item) => [
+      item.service, item.visible, Math.round(item.opacity * 1000),
+      item.legend_visible ?? null,
+    ]),
     draft.tables,
     [Number(draft.view.center[0].toFixed(5)), Number(draft.view.center[1].toFixed(5)),
       Number(draft.view.zoom.toFixed(3))],
     draft.basemap,
     draft.basemaps,
     draft.charts.map((item) => [item.id, item.service, item.slot, item.spec]),
-    [draft.layout.layers, draft.layout.catalog],
     // 分享页的控件（开关 + 角位）与展示区也是布局：改了得算"有改动"，否则点发布不会先存
     [draft.layout.share.zoom, draft.layout.share.layers, draft.layout.share.catalog,
       draft.layout.share.legend, draft.layout.share.chart, draft.layout.share.attributor,
@@ -171,31 +178,4 @@ export function emptyDraft(basemap: string | null, layout: Draft['layout']): Dra
     charts: [],
     layout,
   }
-}
-
-/** 已存的文档 → 草稿。相机深拷一份：下面会就地改它，别改到列表里那一份 */
-export function draftOf(doc: MapDto, layout: Draft['layout']): Draft {
-  return {
-    name: doc.name,
-    layers: doc.layers.map((item) => ({
-      service: item.service, visible: item.visible, opacity: item.opacity,
-    })),
-    tables: [...(doc.tables ?? [])],
-    view: { center: [doc.view.center[0], doc.view.center[1]], zoom: doc.view.zoom },
-    basemap: doc.basemap,
-    basemaps: doc.basemaps ?? [...ALL_BASEMAPS],
-    charts: (doc.charts ?? []).map((chart) => ({ ...chart })),
-    // 老文档可能没有 layout、也没有 share：按传进来那份补齐，share 走缺省；
-    // 老文档里的 showcase（展示区形态）已经不存在，折回缺省：图层浮层、目录侧栏
-    layout: {
-      layers: 'float',
-      catalog: doc.layout?.catalog === 'dock' ? 'dock' : 'sidebar',
-      share: shareOf(doc.layout?.share ?? layout.share),
-    },
-  }
-}
-
-/** 图上的层 → 草稿的层：顺序、显隐、透明度都跟着当前屏幕走 */
-export function withLiveLayers(draft: Draft, layers: Layer[]): Draft {
-  return { ...draft, layers: refsOf(layers) }
 }

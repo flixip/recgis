@@ -7,13 +7,9 @@
  * 同一栏里已经有这张表的图就置灰——不让人点了没反应或者重复加。
  */
 import type { ChartDto, ChartSlotDto, ServiceDto } from '../../contract/types'
+import { CHART_SLOT_LABEL } from '../../domain/chart'
 import { TableIcon } from '../../view/icons'
 import { Modal } from '../Modal'
-
-/** 三个落点在界面上的叫法（和分享页控件、图上数据窗格同一套） */
-export const CHART_SLOT_LABEL: Record<ChartSlotDto, string> = {
-  left: '左侧展示区', right: '右侧展示区', dock: '图表区',
-}
 
 /** 已经在那一栏里时，行尾那个灰标签怎么写 */
 const IN_SLOT: Record<ChartSlotDto, string> = {

@@ -158,8 +158,9 @@ export interface ClassifyDto {
 
 /** 图例配置：服务自己的展示参数，和渲染参数分家（改它不升 rev、不重画瓦片）。
  *
- * 字段照 VRMS 的白名单：地图级的 visible/title/position + 条目级的
- * direction/columns/numbers。位置收在服务上，同角多份由前端竖着摞。
+ * 字段照 VRMS 的白名单：title/direction/columns/numbers 是图例长什么样；
+ * visible 只剩"默认值"含义——图上的层没单独设 legendVisible 时才继承它，
+ * 每张图上哪层出图例归图层引用（MapLayerDto.legend_visible）。
  */
 export interface LegendConfigDto {
   visible: boolean
@@ -201,6 +202,9 @@ export interface Layer {
   kind: ResourceKind           // 外部服务一律 raster（瓦片）
   visible: boolean
   opacity: number              // 0–1
+  /** 这一层的图例在这张图上出不出。缺省 = 继承服务默认（service.legend.visible）；
+   *  true/false = 在这张图上单独开/关过，只归这张图，不动服务配置 */
+  legendVisible?: boolean
   color: string                // 列表小方块 / 矢量描边色
   spec: SpecDto | null         // 栅格：渲染三元组
   feature: FeatureCollection | null  // 矢量：WGS84 GeoJSON
@@ -219,6 +223,8 @@ export interface MapLayerDto {
   service: string
   visible: boolean
   opacity: number
+  /** 图例显隐（按层）：缺省 = 继承服务 legend.visible，老文档没有这个字段就是这个意思 */
+  legend_visible?: boolean
 }
 
 export interface MapViewDto {

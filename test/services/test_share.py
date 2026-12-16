@@ -84,17 +84,21 @@ def test_layout_is_stored_and_forgiving(tmp_path):
 
     store = MapStore(tmp_path / "maps.json")
     made = store.create(layout={"layers": "showcase", "catalog": "dock"})
-    assert made.layout.to_dict() == {"layers": "showcase", "catalog": "dock"}
+    stored = made.layout.to_dict()
+    assert stored["layers"] == "showcase" and stored["catalog"] == "dock"
+    assert stored["share"]["zoom"]["corner"] == "tl"          # 分享排版缺省补齐
 
     again = MapStore(tmp_path / "maps.json").get(made.id)
     assert again is not None and again.layout.layers == "showcase"
 
     old = _old_doc(tmp_path)
     assert old is not None
-    assert old.layout.to_dict() == {"layers": "float", "catalog": "sidebar"}
+    old_layout = old.layout.to_dict()
+    assert old_layout["layers"] == "float" and old_layout["catalog"] == "sidebar"
 
     odd = store.create(layout={"layers": "悬浮", "catalog": 3})
-    assert odd.layout.to_dict() == {"layers": "float", "catalog": "sidebar"}
+    odd_layout = odd.layout.to_dict()
+    assert odd_layout["layers"] == "float" and odd_layout["catalog"] == "sidebar"
 
 
 def test_view_and_opacity_are_checked(tmp_path):
@@ -153,12 +157,14 @@ def test_share_carries_publisher_layout(root, registry):
     token = client.post(f"/api/maps/{mid}/share").json()["token"]
 
     view = client.get(f"/api/share/{token}").json()
-    assert view["map"]["layout"] == {"layers": "showcase", "catalog": "showcase"}
+    assert view["map"]["layout"]["layers"] == "showcase"
+    assert view["map"]["layout"]["catalog"] == "showcase"
 
     plain = client.post("/api/maps", json={"name": "没设排版"}).json()
     plain_token = client.post(f"/api/maps/{plain['id']}/share").json()["token"]
     plain_view = client.get(f"/api/share/{plain_token}").json()
-    assert plain_view["map"]["layout"] == {"layers": "float", "catalog": "sidebar"}
+    assert plain_view["map"]["layout"]["layers"] == "float"
+    assert plain_view["map"]["layout"]["catalog"] == "sidebar"
 
 
 def test_map_refuses_unknown_service(root, registry):
@@ -363,3 +369,66 @@ def test_deleting_map_drops_its_share(root, registry):
     gone = client.delete(f"/api/maps/{mid}").json()
     assert gone["deleted"] is True and gone["shares"] == [token]
     assert client.get(f"/api/share/{token}").status_code == 404
+
+
+def test_layer_legend_visible_overrides_service_default(root, registry):
+    """图例显隐按层存：层上单独开/关过听层的，没写过继承服务默认；投影仍只有 legend.visible 一个口径。"""
+    from minigis.catalog import MapError, MapStore
+
+    a = publish(root / "cat" / "a.tif")
+    b = publish(root / "cat" / "b.tif")
+    assert a["legend"]["visible"] is False          # 新服务默认不出图例
+
+    made = client.post("/api/maps", json={"layers": [
+        {"service": a["id"], "legend_visible": True},
+        {"service": b["id"], "legend_visible": False},
+    ]}).json()
+    assert made["layers"][0]["legend_visible"] is True
+    assert made["layers"][1]["legend_visible"] is False
+
+    token = client.post(f"/api/maps/{made['id']}/share").json()["token"]
+    view = client.get(f"/api/share/{token}").json()
+    assert view["layers"][0]["legend"]["visible"] is True
+    assert view["layers"][1]["legend"]["visible"] is False
+
+    # 没写 legend_visible 的层：照旧继承服务配置（a 服务默认 false）
+    inherited = client.post("/api/maps", json={"layers": [a["id"]]}).json()
+    assert "legend_visible" not in inherited["layers"][0]
+    again = client.post(f"/api/maps/{inherited['id']}/share").json()["token"]
+    assert client.get(f"/api/share/{again}").json()["layers"][0]["legend"]["visible"] is False
+
+    # 不认的值直接 422，不悄悄当真
+    bad = client.post("/api/maps", json={"layers": [{"service": a["id"], "legend_visible": "yes"}]})
+    assert bad.status_code == 422
+    store = MapStore(root / "state" / "maps2.json")
+    with pytest.raises(MapError):
+        store.create(layers=[{"service": "s1", "legend_visible": 1}])
+
+
+def test_patch_tolerates_old_chart_when_its_table_was_deleted(root, registry):
+    """和 _check_tables 同口径：文档里已有的图画不出来也照存；新加的图仍必须能画。"""
+    sheet = root / "cat" / "cities.csv"
+    sheet.write_text("城市,人口\n郑州,100\n洛阳,80\n", encoding="utf-8")
+    table = publish(sheet)
+
+    mid = client.post("/api/maps", json={"charts": [{
+        "id": "c1", "service": table["id"], "slot": "left",
+        "spec": {"by": "城市", "measure": "人口", "agg": "sum", "kind": "bar"},
+    }]}).json()["id"]
+    assert client.delete(f"/api/services/{table['id']}").status_code == 200
+
+    kept = client.patch(f"/api/maps/{mid}", json={
+        "name": "改个名", "charts": [{
+            "id": "c1", "service": table["id"], "slot": "left",
+            "spec": {"by": "城市", "measure": "人口", "agg": "sum", "kind": "bar"},
+        }],
+    })
+    assert kept.status_code == 200, kept.text
+    assert kept.json()["name"] == "改个名"
+    assert [chart["id"] for chart in kept.json()["charts"]] == ["c1"]
+
+    fresh = client.patch(f"/api/maps/{mid}", json={"charts": [{
+        "id": "c2", "service": table["id"], "slot": "right",
+        "spec": {"by": "城市", "measure": "人口", "agg": "sum", "kind": "bar"},
+    }]})
+    assert fresh.status_code == 422

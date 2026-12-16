@@ -68,7 +68,7 @@ interface Input {
   basemap: string | null
   /** 挂在这张图上的底图（一组引用；`basemap` 是其中正在显示的那一张） */
   basemaps: string[]
-  /** 排版跟着界面偏好走，随保存一起写进去（分享页照这一份排） */
+  /** 这张图自己的分享排版（控件开关与角位）。工作区窗格/侧栏是界面偏好，不在这里 */
   layout: Draft['layout']
   /** 把一份文档铺到工作台上；返回的 Promise 完成前不算"有改动" */
   onOpen: (doc: MapDto) => Promise<void> | void
@@ -103,11 +103,17 @@ export interface MapDoc {
 
 export function useMapDoc(input: Input): MapDoc {
   const { layers, view, basemap, basemaps, layout } = input
+  const share = layout.share
   const [maps, setMaps] = useState<MapDto[]>([])
   const [id, setId] = useState<string | null>(null)
   const [name, setName] = useState(NEW_NAME)
   const [charts, setChartsState] = useState<ChartDto[]>([])
   const [tablesState, setTablesState] = useState<string[]>([])
+  /** 文档 layout 里除分享排版以外的旧字段（layers/catalog）：打开时照着文档记，
+   *  保存时原样带回。它们不是工作区偏好，不该被 prefs 覆盖 */
+  const [restLayout, setRestLayout] = useState<{ layers: 'float'; catalog: 'sidebar' | 'dock' }>({
+    layers: 'float', catalog: 'sidebar',
+  })
   const [base, setBase] = useState<string | null>(null)
   const [switching, setSwitching] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -120,8 +126,9 @@ export function useMapDoc(input: Input): MapDoc {
   newRef.current = input.onNew
 
   const draft = useMemo<Draft>(() => ({
-    name, layers: refsOf(layers), tables: tablesState, view, basemap, basemaps, charts, layout,
-  }), [name, layers, tablesState, view, basemap, basemaps, charts, layout])
+    name, layers: refsOf(layers), tables: tablesState, view, basemap, basemaps, charts,
+    layout: { share },
+  }), [name, layers, tablesState, view, basemap, basemaps, charts, share])
 
   /** 有改动：还没存过的草稿只要"有内容"就算；存过的跟上次保存那一下比 */
   const live = fingerprint(draft)
@@ -151,8 +158,12 @@ export function useMapDoc(input: Input): MapDoc {
     setName(doc.name)
     setChartsState(doc.charts ?? [])
     setTablesState(doc.tables ?? [])
+    // 老文档里的 showcase 形态（展示区）已经不存在——折回 float / sidebar 收着，保存时原样带回
+    setRestLayout({
+      layers: 'float',
+      catalog: doc.layout?.catalog === 'dock' ? 'dock' : 'sidebar',
+    })
     // 指纹按文档自己算：铺到工作台上的结果应当与它逐字相同。
-    // 老文档里的 showcase 形态（展示区）已经不存在——和 live 的 draft 一样折回 float / sidebar
     setBase(fingerprint({
       name: doc.name,
       layers: doc.layers,
@@ -161,13 +172,7 @@ export function useMapDoc(input: Input): MapDoc {
       basemap: doc.basemap,
       basemaps: doc.basemaps ?? ALL_BASEMAPS,
       charts: doc.charts ?? [],
-      layout: doc.layout
-        ? {
-            layers: 'float',
-            catalog: doc.layout.catalog === 'dock' ? 'dock' : 'sidebar',
-            share: shareOf(doc.layout.share),
-          }
-        : layout,
+      layout: { share: shareOf(doc.layout?.share) },
     }))
     remember(doc.id)
     toUrl(doc.id)
@@ -176,9 +181,7 @@ export function useMapDoc(input: Input): MapDoc {
     } finally {
       setSwitching(false)
     }
-    // layout 故意不进依赖：换偏好不该把"有没有改动"翻一遍
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    }, [])
 
   /** 打开一张：先认列表里的文档，再把它铺到工作台（层是异步取的，等它铺完再算干净） */
   const open = useCallback(async (target: string) => {
@@ -210,6 +213,7 @@ export function useMapDoc(input: Input): MapDoc {
     setName(NEW_NAME)
     setChartsState([])
     setTablesState([])
+    setRestLayout({ layers: 'float', catalog: 'sidebar' })
     setBase(null)
     remember(null)
     toUrl(null)
@@ -236,6 +240,7 @@ export function useMapDoc(input: Input): MapDoc {
     setSaving(true)
     setError(null)
     try {
+      const layoutBody = { ...restLayout, share }
       const body = {
         name: name2,
         layers: refsOf(layers),
@@ -244,7 +249,7 @@ export function useMapDoc(input: Input): MapDoc {
         basemap,
         basemaps,
         charts,
-        layout,
+        layout: layoutBody,
       }
       const doc = id ? await api.mapUpdate(id, body) : await api.mapCreate(body)
       setId(doc.id)
@@ -252,7 +257,9 @@ export function useMapDoc(input: Input): MapDoc {
       remember(doc.id)
       toUrl(doc.id)                 // 草稿存下来就有地址了：刷新不会退回一张空的
       // 存下来那一刻的样子：用发出去的那一份算，不用回包——回包可能补了默认值
-      setBase(fingerprint({ ...body, name: doc.name, charts: doc.charts ?? charts }))
+      setBase(fingerprint({
+        ...body, layout: { share }, name: doc.name, charts: doc.charts ?? charts,
+      }))
       setMaps((current) => {
         const rest = current.filter((item) => item.id !== doc.id)
         return [doc, ...rest]
@@ -264,7 +271,7 @@ export function useMapDoc(input: Input): MapDoc {
     } finally {
       setSaving(false)
     }
-  }, [basemap, basemaps, charts, id, layout, layers, name, tablesState, view])
+  }, [basemap, basemaps, charts, id, layers, name, restLayout, share, tablesState, view])
 
   const remove = useCallback(async (target: string) => {
     await api.mapDelete(target)

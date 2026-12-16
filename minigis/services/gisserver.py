@@ -778,9 +778,16 @@ def _chart_data(chart) -> tuple[dict[str, Any], dict[str, Any] | None]:
     return spec, made.to_dict()
 
 
-def _check_charts(charts) -> None:
-    """保存前先算一遍：列不存在的图不该被存进文档（存了也只是每次打开都报错）。"""
+def _check_charts(charts, doc=None) -> None:
+    """保存前先算一遍：列不存在的图不该被存进文档（存了也只是每次打开都报错）。
+
+    和 `_check_tables` 一个口径：已经在文档里的图（doc.charts 里的 id）不再重查——
+    表服务被删了也不该让旧图存不回去。新加的图必须真的能画出来。
+    """
+    known = {chart.id for chart in doc.charts} if doc else set()
     for chart in charts:
+        if chart.id in known:
+            continue
         try:
             CATALOG.table_chart(_chart_table(chart), chart.spec)
         except HTTPException:
@@ -906,7 +913,7 @@ def api_map_update(mid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]
     charts = MAP_UNSET
     if "charts" in body:
         charts = parse_map_charts(body["charts"])
-        _check_charts(charts)
+        _check_charts(charts, doc)
     changed = MAPS.update(
         mid,
         name=body["name"] if "name" in body else MAP_UNSET,
@@ -995,10 +1002,15 @@ def _project_layer(service, item, *, tiles: str | None,
     快照和实时视图共用这一份组装，差别只在两个地址指向谁——快照指向 `?rev=` 冻住的
     那一版，实时指向服务当前这一版。字段名不许在两处分叉。
     """
+    # 图例显隐按"层"算：层上单独开/关过就听层的，没写过（老文档）才继承服务默认。
+    # 投影出去仍用 legend.visible 这一个口径，分享页 / 插件不用知道有两层来源
+    legend = dict(service.legend or {})
+    if item.legend_visible is not None:
+        legend["visible"] = bool(item.legend_visible)
     return {"service": service.id, "name": service.name, "kind": service.kind,
             "source": service.source, "mode": service.mode, "rev": service.rev,
             "visible": item.visible, "opacity": item.opacity,
-            "legend": service.legend, "legend_spec": _share_legend(service),
+            "legend": legend, "legend_spec": _share_legend(service),
             "bounds": _layer_bounds(service),
             "tiles": tiles, "features": features}
 

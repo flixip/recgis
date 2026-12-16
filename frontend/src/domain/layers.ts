@@ -24,8 +24,14 @@ export function upsertLayer(current: Layer[], layer: Layer): Layer[] {
     color: current[index].color,
     visible: current[index].visible,
     opacity: current[index].opacity,
+    legendVisible: current[index].legendVisible,
   }
   return next
+}
+
+/** 这一层在这张图上出不出图例：图层上单独开/关过听图层的，没写过才继承服务默认 */
+export function legendVisibleOf(layer: Layer): boolean {
+  return layer.legendVisible ?? !!layer.service.legend?.visible
 }
 
 /** 拖拽结果是"上层在前"的 id 表，这里翻回叠放顺序（0 在最下）。 */

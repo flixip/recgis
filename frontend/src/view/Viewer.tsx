@@ -19,6 +19,7 @@ import { ZoomPad } from './ZoomPad'
 import { ChartCard } from './chart/ChartCard'
 import { SIDE_MIN_ASPECT } from './Showcase'
 import { Legend } from './legend/Legend'
+import { LegendCard } from './legend/LegendCard'
 import {
   ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EyeIcon, EyeOffIcon, FolderIcon, LocateIcon, MoreIcon,
   RasterIcon, StackIcon, TableIcon, VectorIcon, XIcon,
@@ -479,16 +480,14 @@ export function Viewer({
     pushTray(legendCorner, 'legend', (
       <div className="mgis-share-legends">
         {shownLegends.map((row) => (
-          <div className="mgis-legend-box" key={`legend-${row.dto.service}`}>
-            <div className="mgis-legend-head">
-              {row.dto.legend.title || row.dto.name}
-              <em>{row.dto.kind === 'vector' ? '矢量'
-                : row.dto.source === 'external' ? '外部服务' : '服务渲染'}</em>
-            </div>
+          <LegendCard key={`legend-${row.dto.service}`}
+                      title={row.dto.legend.title || row.dto.name}
+                      tag={row.dto.kind === 'vector' ? '矢量'
+                        : row.dto.source === 'external' ? '外部服务' : '服务渲染'}>
             {row.dto.legend_spec
               ? <Legend legend={row.dto.legend_spec} config={row.dto.legend} />
               : <div className="mgis-legend-meta">这一层没有色标</div>}
-          </div>
+          </LegendCard>
         ))}
       </div>
     ))

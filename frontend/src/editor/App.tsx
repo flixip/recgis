@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '../contract/api'
 import { BASEMAPS } from '../domain/basemap'
-import { LAYER_COLORS } from '../domain/layers'
+import { LAYER_COLORS, legendVisibleOf } from '../domain/layers'
 import { TABLE_LIMIT } from '../domain/table'
 import { MapCanvas } from '../view/MapCanvas'
 import { ZoomPad } from '../view/ZoomPad'
@@ -19,7 +19,7 @@ import type { CatalogProps } from './CatalogPanels'
 import { CatalogButton } from './CatalogButton'
 import { Showcase, ShowcaseEmpty } from '../view/Showcase'
 import { ChartTile, ChartTiles } from './chart/ChartTile'
-import { ChartAddDialog, CHART_SLOT_LABEL } from './chart/ChartAddDialog'
+import { ChartAddDialog } from './chart/ChartAddDialog'
 import { FolderIcon, MapIcon, PanelIcon, PlusIcon, ShareIcon, ToolIcon, StackIcon } from '../view/icons'
 import { PreferenceDialog } from './PreferenceDialog'
 import { InfoDialog } from './info/InfoDialog'
@@ -28,15 +28,17 @@ import { applyTheme, initialTheme, type Theme } from './state/theme'
 import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
 import { useLayers } from './state/useLayers'
+import { useLegends } from './state/useLegends'
+import { useChartOps } from './state/useChartOps'
 import { useMapDoc } from './state/useMapDoc'
 import {
-  ALL_BASEMAPS, DEFAULT_SHARE, HOME, MAP_DATA_TITLE, SHARE_WIDGET_KEYS, shareOf,
-  type ShareColumnKey, type ShareView, type ShareWidgetKey,
+  ALL_BASEMAPS, DEFAULT_SHARE, HOME, MAP_DATA_TITLE, SHARE_WIDGET_KEYS, mapDataTableIds,
+  shareOf, type ShareColumnKey, type ShareView, type ShareWidgetKey,
 } from './state/mapdoc'
 import { cornerAllowed, initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
 import type { Corner, LayerForm, RightTab, SideX } from './state/prefs'
 import type {
-  ChartSlotDto, ChartSpecDto, CogStateDto, Layer, MapDto, MapViewDto, RasterInfoDto, ResourceDto,
+  CogStateDto, Layer, MapDto, MapViewDto, RasterInfoDto, ResourceDto,
   ServiceDto, TableDto,
   TablePageDto, TableStateDto, VectorInfoDto,
 } from '../contract/types'
@@ -161,6 +163,8 @@ export function App() {
           ...layer,
           visible: ref.visible,
           opacity: ref.opacity,
+          ...(typeof ref.legend_visible === 'boolean'
+            ? { legendVisible: ref.legend_visible } : {}),
           color: LAYER_COLORS[built.length % LAYER_COLORS.length],
         })
       } catch {
@@ -189,22 +193,27 @@ export function App() {
     setJump({ center: [...HOME.center] as [number, number], zoom: HOME.zoom, key: Date.now() })
   }, [])
 
-  /** 当前这张图：文档 + 草稿 + 保存。层与相机是工作台自己的状态，传进去算指纹 */
+  /** 当前这张图：文档 + 草稿 + 保存。层与相机是工作台自己的状态，传进去算指纹。
+   *  文档排版只带分享页那一份；工作区窗格/侧栏是界面偏好（prefs），不进文档也不参与 dirty */
   const doc = useMapDoc({
     layers,
     view: camera,
     basemap: baseId,
     basemaps: basemapIds,
-    // 窗格（pane）是编辑器自己的摆法：分享页只看 share；
-    // 工作区那两种形态里，图层只剩 float、目录在 pane 时记作 sidebar（分享页里目录按控件摆）
-    layout: {
-      layers: 'float',
-      catalog: prefs.catalogForm === 'pane' ? 'sidebar' : prefs.catalogForm,
-      share: shareView,
-    },
+    layout: { share: shareView },
     onOpen: hydrate,
     onNew: resetTo,
   })
+  const legendOps = useLegends({ patch: patchLayer, notify })
+  const chartOpsHook = useChartOps({ setCharts: doc.setCharts, notify })
+  const {
+    pickOpen: legendPickOpen, setPickOpen: setLegendPickOpen,
+    add: addLegend, remove: removeLegend,
+  } = legendOps
+  const {
+    pick: chartPick, setPick: setChartPick, busyId: chartBusyId,
+    ops: chartOps, add: addChart,
+  } = chartOpsHook
   /** 分享页左右展示区在不在只归 share 布局管（工作区不再画展示区）；这里只再取一份给舞台算让位 */
 
   const [selected, setSelected] = useState<ResourceDto | null>(null)
@@ -226,13 +235,6 @@ export function App() {
   /** 外面要「添加服务」那块：每按一次换一个数，功能区收到了就切到数据页并展开 */
   const [wantAddService, setWantAddService] = useState(0)
   const [serviceOpen, setServiceOpen] = useState<{ service: ServiceDto; tab?: ServiceTab } | null>(null)
-  /** 分享页图例区空着时，dock 上的 + 打开「添加图例」浮层；busyId 是正在提交的那一层 */
-  const [legendPickOpen, setLegendPickOpen] = useState(false)
-  const [legendBusyId, setLegendBusyId] = useState<string | null>(null)
-  /** 「添加图表」浮层：null = 关着；值是这一张要摆进哪一格（左区/右区/图表区）——
-   *  展示区栏头的 + 与图表区 dock 的 + 共用这一屏，只是落点不同 */
-  const [chartPick, setChartPick] = useState<ChartSlotDto | null>(null)
-  const [chartBusyId, setChartBusyId] = useState<string | null>(null)
   /** 分享页上的「图层」「目录」：角上那颗小方块按钮常驻，点它显/隐面板；面板自己不带叉。
    *  只是看的那一面的事，不写进文档 */
   const [sharePanel, setSharePanel] = useState({ layers: true, catalog: true })
@@ -387,22 +389,6 @@ export function App() {
     notify({ kind: 'ok', text: note })
   })
 
-  /** 图也进草稿：attach / detach / 换落点都只改这一份，保存才写盘——和工作台的层
-   *  同一个节奏。以前发布即写文档，等于"翻一眼就把别人的图改了"。 */
-  const chartOps = {
-    attach: async (service: string, spec: ChartSpecDto, slot: ChartSlotDto) => {
-      const id = Math.random().toString(36).slice(2, 10)
-      doc.setCharts((current) => [...current, { id, service, spec, slot }])
-    },
-    detach: async (id: string) => {
-      doc.setCharts((current) => current.filter((chart) => chart.id !== id))
-    },
-    move: async (id: string, slot: ChartSlotDto) => {
-      doc.setCharts((current) => current.map((chart) => (
-        chart.id === id ? { ...chart, slot } : chart)))
-    },
-  }
-
   /** 发布真源为服务：栅格/矢量发布成功就顺手入图，省一次点击；
    *  表发布完直接放一张建议图到左侧展示区——它进不了地图，但有个默认去处，
    *  "发一个表"这件事到此就有结果，不用再连翻三个面板。 */
@@ -458,87 +444,33 @@ export function App() {
     run('service-delete', async () => {
       await api.deleteService(service.id)
       removeLayer(service.id)
-      // 服务没了：图上的「表」也跟着摘掉，别留一个指向空气的引用
+      // 服务没了：图上的「表」和用它出数的图表也跟着摘掉，别留指向空气的引用
       doc.setTables((current) => current.filter((id) => id !== service.id))
+      doc.setCharts((current) => current.filter((chart) => chart.service !== service.id))
       await refreshServices()
       notify({ kind: 'ok', text: `已删除服务：${service.name}` })
     })
   }
 
+  /** 服务表换成新对象，图上的那一层跟着换（调用方按需加瓦片/spec 补丁） */
+  const applyServiceUpdate = (updated: ServiceDto, change?: (layer: Layer) => Layer) => {
+    setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+    patchLayer(updated.id, change ?? ((layer) => ({ ...layer, service: updated })))
+  }
+
   /** 服务详情里改完渲染：服务表换成新对象，已在图上的那层换瓦片与图例 */
   const onServiceSaved = async (updated: ServiceDto) => {
-    setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)))
     setServiceOpen((current) => ({ service: updated, tab: current?.tab }))
-    if (!layers.some((layer) => layer.id === updated.id)) return
+    const onMap = layers.some((layer) => layer.id === updated.id)
+    applyServiceUpdate(updated)
+    if (!onMap) return
     try {
       const spec = updated.source === 'external' ? null : await api.serviceSpec(updated.id)
       patchLayer(updated.id, (layer) => ({
-        ...layer, service: updated, tiles: tilesOf(updated), spec: spec ?? layer.spec,
+        ...layer, tiles: tilesOf(updated), spec: spec ?? layer.spec,
       }))
     } catch (error) {
       notify({ kind: 'error', text: (error as Error).message })
-    }
-  }
-
-  /** 图例区空着时那张 dock 上的 +：从当前图层里挑一个服务，把它的 legend.visible 打开。
-   *  图例是服务的展示参数，不升 rev：只换服务对象和图例，瓦片与 spec 原样不动 */
-  const addLegend = async (layer: Layer) => {
-    setLegendBusyId(layer.id)
-    try {
-      const updated = await api.updateService(layer.id, {
-        legend: { ...layer.service.legend, visible: true },
-      })
-      setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)))
-      patchLayer(updated.id, (item) => ({ ...item, service: updated }))
-      setLegendPickOpen(false)
-      notify({ kind: 'ok', text: `已把「${updated.name}」的图例加进图例区` })
-    } catch (error) {
-      notify({ kind: 'error', text: (error as Error).message })
-    } finally {
-      setLegendBusyId(null)
-    }
-  }
-
-  /** 图例卡片头上的 ×：把这个服务的 legend.visible 关掉——它就从图例区撤下去了。
-   *  不删服务、不动图层显隐；图例区走空之后会回到那张"还没有图例"的虚线 dock */
-  const removeLegend = async (layer: Layer) => {
-    setLegendBusyId(layer.id)
-    try {
-      const updated = await api.updateService(layer.id, {
-        legend: { ...layer.service.legend, visible: false },
-      })
-      setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)))
-      patchLayer(updated.id, (item) => ({ ...item, service: updated }))
-      notify({ kind: 'ok', text: `已把「${updated.name}」的图例从图例区撤掉` })
-    } catch (error) {
-      notify({ kind: 'error', text: (error as Error).message })
-    } finally {
-      setLegendBusyId(null)
-    }
-  }
-
-  /** 「添加图表」浮层（展示区栏头 + / 图表区 dock +）：只从「图上数据」里的表里挑，
-   *  按服务端建议的画法生成一张图表，落点记成打开这层的那一格（左区 / 右区 / 图表区） */
-  const addChart = async (service: ServiceDto, slot: ChartSlotDto) => {
-    if (!service.path) return
-    setChartBusyId(service.id)
-    try {
-      const suggestion = await api.tableSuggest(service.path)
-      if (!suggestion.by) {
-        notify({ kind: 'error', text: `「${service.name}」没有能当维度的列，去「可视化」里挑` })
-        return
-      }
-      await chartOps.attach(service.id, {
-        by: suggestion.by, measure: suggestion.measure, agg: suggestion.agg,
-        series_by: null, kind: suggestion.kind, limit: suggestion.limit, title: '',
-        aspect: 4 / 3,
-      }, slot)
-      setChartPick(null)
-      notify({ kind: 'ok', text: `已把「${service.name}」的图表摆进${CHART_SLOT_LABEL[slot]}` })
-    } catch (error) {
-      notify({ kind: 'error', text: error instanceof Error ? error.message : '添加图表失败' })
-    } finally {
-      setChartBusyId(null)
     }
   }
 
@@ -546,8 +478,7 @@ export function App() {
   const onRename = async (id: string, name: string) => {
     try {
       const service = await api.updateService(id, { name })
-      setServices((current) => current.map((item) => (item.id === id ? service : item)))
-      patchLayer(id, (layer) => ({ ...layer, service }))
+      applyServiceUpdate(service)
     } catch (error) {
       notify({ kind: 'error', text: (error as Error).message })
     }
@@ -581,6 +512,9 @@ export function App() {
       // 被级联删掉的服务里可能有挂在图上的表：一起摘掉
       doc.setTables((current) => current.filter(
         (id) => next.some((item) => item.id === id && item.kind === 'table')))
+      // 图表依赖表服务：表服务被级联删了，这些图也留不住，一并清掉
+      doc.setCharts((current) => current.filter(
+        (chart) => next.some((item) => item.id === chart.service)))
       setSelected(null)
       setInfoOpen(false)
       setState(null)
@@ -620,7 +554,7 @@ export function App() {
   const rightCharts = board.filter((chart) => chart.slot === 'right')
   /** 「图上数据」里的「表」：挂上来的表（doc.tables）∪ 图表在用的表——
    *  老文档只记了 charts 没记 tables 的也认。共享页「添加图表」只从这一份里挑 */
-  const tableIds = [...new Set([...doc.tables, ...board.map((chart) => chart.service)])]
+  const tableIds = mapDataTableIds(doc.tables, board)
   const tableServices = tableIds
     .map((id) => services.find((service) => service.id === id && service.kind === 'table'))
     .filter((service): service is ServiceDto => !!service)
@@ -645,8 +579,9 @@ export function App() {
   const rightTab: RightTab = rightTabs.some((item) => item.key === prefs.rightTab)
     ? prefs.rightTab
     : (rightTabs[0]?.key ?? 'catalog')
-  /** 分享页图例区里该摆哪几份图例：图层可见 + 服务上 legend.visible 打开 */
-  const legendShown = layers.filter((layer) => layer.visible && layer.service.legend?.visible)
+  /** 分享页图例区里该摆哪几份图例：图层可见 + 这一层在这张图上出图例
+   *  （layer.legendVisible 单独开关过听层的，没写过继承服务 legend.visible） */
+  const legendShown = layers.filter((layer) => layer.visible && legendVisibleOf(layer))
   /** 分享页左右展示区：开没开看 share 布局；分享预览里栏开着就成列（没图时给一句空态提示）。
    *  展示区是**分享页专属**的：主图（工作区）里不再渲染左右展示区 */
   const shareLeftCol = shareView.boardLeft.on
@@ -863,9 +798,8 @@ export function App() {
           <div className="mgis-share-legendstack">
             {legendShown.map((layer) => (
               <LegendBox key={layer.id} layer={layer}
-                         busy={legendBusyId === layer.id}
                          onEdit={() => setServiceOpen({ service: layer.service, tab: 'render' })}
-                         onRemove={() => { void removeLegend(layer) }} />
+                         onRemove={() => removeLegend(layer)} />
             ))}
             {/* 已经有图例了，接着加：同一个「添加图例」浮层，已加过的层置灰 */}
             <button className="mgis-legend-add" title="继续添加图例" aria-label="继续添加图例"
@@ -1351,8 +1285,7 @@ export function App() {
       {legendPickOpen && (
         <LegendAddDialog
           layers={layers}
-          busyId={legendBusyId}
-          onPick={(layer) => { void addLegend(layer) }}
+          onPick={(layer) => addLegend(layer)}
           onClose={() => setLegendPickOpen(false)}
         />
       )}

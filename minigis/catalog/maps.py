@@ -91,9 +91,19 @@ class MapLayer:
     service: str                  # 服务 id
     visible: bool = True
     opacity: float = 1.0
+    # 这一层在这张图上出不出图例。None = 继承服务默认（service.legend.visible），
+    # 老文档没有这个字段就是这个意思；True/False = 作者在这张图上单独开/关过，
+    # 只归这张图，不改服务的图例配置
+    legend_visible: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {"service": self.service, "visible": self.visible, "opacity": self.opacity}
+        out: dict[str, Any] = {
+            "service": self.service, "visible": self.visible, "opacity": self.opacity,
+        }
+        # 缺省不写：老文档 / 没单独开关过的层保持原样，不凭空多一个字段
+        if self.legend_visible is not None:
+            out["legend_visible"] = self.legend_visible
+        return out
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,18 +335,25 @@ def parse_layers(raw: Any) -> tuple[MapLayer, ...]:
             by_service[item.service] = item
             continue
         if isinstance(item, str):
-            sid, visible, opacity = item.strip(), True, 1.0
+            sid, visible, opacity, legend_visible = item.strip(), True, 1.0, None
         elif isinstance(item, dict):
             sid = str(item.get("service") or "").strip()
             visible = bool(item.get("visible", True))
             opacity = _opacity(item.get("opacity", 1.0))
+            raw_legend = item.get("legend_visible")
+            if raw_legend is None:
+                legend_visible = None
+            elif isinstance(raw_legend, bool):
+                legend_visible = raw_legend
+            else:
+                raise MapError("legend_visible 要是 true / false")
         else:
             raise MapError("每一层要么是服务 id，要么是 {service, visible, opacity}")
         if not sid:
             raise MapError("每一层都要有 service（服务 id）")
         if sid not in by_service:
             order.append(sid)
-        by_service[sid] = MapLayer(sid, visible, opacity)
+        by_service[sid] = MapLayer(sid, visible, opacity, legend_visible)
     return tuple(by_service[sid] for sid in order)
 
 
