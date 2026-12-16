@@ -629,19 +629,29 @@ export function NavBar(props: {
               </RGroup>
               <span className="mgis-rsep" />
               <RGroup name="显隐">
-                {/* 显|隐控制区：六件控件各一个开关，亮着 = 分享页上显示着，点一下隐掉 / 再点亮回来。
-                    和「控件」那一排的选中分开：选中只说「控件位置」在调谁，显隐才是开关 */}
-                <div className="mgis-rvis" role="group" aria-label="控件显隐">
-                  {SHARE_WIDGET_KEYS.map((item) => {
-                    const on = props.shareView[item.key].on
-                    return (
-                      <button key={item.key}
-                              className={`mgis-rvis-btn${on ? ' is-on' : ''}`}
-                              aria-pressed={on}
-                              title={on ? `「${item.label}」显示着，点一下隐藏` : `「${item.label}」隐着，点一下显示`}
-                              onClick={() => props.onShareWidget(item.key, !on)}>{item.label}</button>
-                    )
-                  })}
+                {/* 显|隐：和「控件位置」同一副分段键，只对「控件」里选中的那一件生效——
+                    点显就显、点隐就隐；亮着的那一半就是它现在的状态 */}
+                <div className="mgis-rpos mgis-rvis" role="group"
+                     aria-label={`${SHARE_WIDGET_KEYS.find((w) => w.key === sharePick)?.label ?? '控件'}显隐`}>
+                  <div className="mgis-rpos-row">
+                    {(() => {
+                      const picked = SHARE_WIDGET_KEYS.find((w) => w.key === sharePick)
+                      const label = picked?.label ?? '控件'
+                      const on = props.shareView[sharePick].on
+                      return (
+                        <>
+                          <button className={`mgis-rpos-btn${on ? ' is-on' : ''}`}
+                                  aria-pressed={on}
+                                  title={`把「${label}」显示在分享页上`}
+                                  onClick={() => props.onShareWidget(sharePick, true)}>显</button>
+                          <button className={`mgis-rpos-btn${on ? '' : ' is-on'}`}
+                                  aria-pressed={!on}
+                                  title={`把「${label}」从分享页上隐掉`}
+                                  onClick={() => props.onShareWidget(sharePick, false)}>隐</button>
+                        </>
+                      )
+                    })()}
+                  </div>
                 </div>
               </RGroup>
               <span className="mgis-rsep" />
