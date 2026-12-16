@@ -18,10 +18,11 @@ import {
   PlusIcon, RefreshIcon, SaveIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
   TableIcon, ToolIcon, XIcon,
 } from '../view/icons'
-import type { Theme } from './state/theme'
+import type { MapDimension } from '../contract/types'
+import type { Theme } from '../theme'
 import { BASEMAPS } from '../domain/basemap'
 import {
-  SHARE_COLUMN_KEYS, SHARE_WIDGET_KEYS,
+  defaultMapName, SHARE_COLUMN_KEYS, SHARE_WIDGET_KEYS,
   type ShareColumnKey, type ShareView, type ShareWidgetKey,
 } from './state/mapdoc'
 import { PaneResizer } from './PaneResizer'
@@ -171,6 +172,7 @@ export function NavBar(props: {
    *  藏进侧栏就等于只有打开侧栏时才知道自己有未保存的改动 */
   map: {
     name: string
+    dimension: MapDimension
     draft: boolean
     dirty: boolean
     saving: boolean
@@ -322,9 +324,9 @@ export function NavBar(props: {
 
         {/* 当前这张图的名字 + 存没存。纯标签，不是按钮：左边那条「最近工程」栏已经去掉了，
             新建/打开/另存为都在功能区「开始」页和「文件」后台页里 */}
-        <div className="mgis-nav-map" title={map.name || '未命名地图'}>
-          <MapIcon size={14} />
-          <span className="mgis-nav-mapname">{map.name || '未命名地图'}</span>
+        <div className="mgis-nav-map" title={map.name || defaultMapName(map.dimension)}>
+          {map.dimension === '3d' ? <GlobeIcon size={14} /> : <MapIcon size={14} />}
+          <span className="mgis-nav-mapname">{map.name || defaultMapName(map.dimension)}</span>
           {map.draft
             ? <em className="mgis-nav-badge is-draft">草稿</em>
             : map.dirty

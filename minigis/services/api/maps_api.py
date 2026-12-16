@@ -11,8 +11,8 @@ from starlette.requests import Request
 from minigis import render
 from minigis.catalog import (
     MAP_UNSET, MapDoc, MapError, MapLayer, Snapshot,
-    parse_chart_spec, parse_map_charts, parse_map_layers, parse_map_tables,
-    parse_map_view, map_rules,
+    parse_chart_spec, parse_map_charts, parse_map_dimension, parse_map_layers,
+    parse_map_tables, parse_map_view, map_rules,
 )
 from . import state
 from .common import _auto, _fit_view, _mosaic_first, _service_source, _wgs84_bounds
@@ -145,6 +145,7 @@ def api_map_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     doc = state.MAPS.create(name=body.get("name"), layers=layers,
                       view=body.get("view"), basemap=body.get("basemap"),
                       basemaps=body.get("basemaps"),
+                      dimension=body.get("dimension"),
                       tables=tables, charts=charts, layout=body.get("layout"), path=target)
     return {**doc.to_dict(), "shares": []}
 
@@ -158,6 +159,9 @@ def api_map_get(mid: str) -> dict[str, Any]:
 @router.patch("/api/maps/{mid}")
 def api_map_update(mid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     doc = _need_map(mid)
+    # 维度是创建时选定的工程属性：允许原样带回，不允许在项目内改掉
+    if "dimension" in body and parse_map_dimension(body["dimension"], strict=True) != doc.dimension:
+        raise HTTPException(422, "地图维度创建时已确定，不能在项目内修改")
     layers = MAP_UNSET
     if "layers" in body:
         layers = parse_map_layers(body["layers"])
@@ -357,6 +361,7 @@ def _build_snapshot(share) -> Snapshot:
     return Snapshot(
         map={"id": doc.id, "name": doc.name,
              "view": doc.view.to_dict(), "basemap": doc.basemap,
+             "dimension": doc.dimension,
              # 布局跟着图走：观看者看到的是发布者当初排的那一版
              # （图层管理器是浮块还是排进右列），不是分享页自己定的默认
              "layout": doc.layout.to_dict()},
@@ -400,7 +405,8 @@ def api_map_view(mid: str) -> dict[str, Any]:
                                       features_for=_live_features)
     return {"live": True, "token": None,
             "map": {"id": doc.id, "name": doc.name, "view": doc.view.to_dict(),
-                    "basemap": doc.basemap, "layout": doc.layout.to_dict()},
+                    "basemap": doc.basemap, "dimension": doc.dimension,
+                    "layout": doc.layout.to_dict()},
             "layers": layers, "charts": _project_charts(doc), "missing": missing,
             "allow": {"toggle": True, "opacity": True},
             "created_at": doc.created_at, "updated_at": doc.updated_at}
@@ -432,7 +438,8 @@ def api_service_preview(sid: str) -> dict[str, Any]:
                                       features_for=_live_features)
     return {"live": True, "preview": True, "token": None,
             "map": {"id": pseudo.id, "name": pseudo.name, "view": pseudo.view.to_dict(),
-                    "basemap": pseudo.basemap, "layout": pseudo.layout.to_dict()},
+                    "basemap": pseudo.basemap, "dimension": pseudo.dimension,
+                    "layout": pseudo.layout.to_dict()},
             "layers": layers, "charts": [], "missing": missing,
             "allow": {"toggle": True, "opacity": True},
             "created_at": 0.0, "updated_at": 0.0}

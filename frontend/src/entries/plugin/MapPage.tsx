@@ -221,6 +221,7 @@ export function MapPage({ mapId, map, services, roots, onBack, onChanged, onCrea
     try {
       const body = {
         name,
+        dimension: live.dimension,
         layers: live.layers,
         view: live.view,
         basemap: live.basemap,

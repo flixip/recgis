@@ -5,9 +5,11 @@ import { BASEMAPS } from '../domain/basemap'
 import { LAYER_COLORS, legendVisibleOf } from '../domain/layers'
 import { TABLE_LIMIT } from '../domain/table'
 import { MapCanvas } from '../view/MapCanvas'
+import { mapEngineOf } from '../view/map/engine'
 import { ZoomPad } from '../view/ZoomPad'
 import { AddDataDialog } from './AddDataDialog'
 import { FolderPicker } from './FolderPicker'
+import { NewMapDialog } from './NewMapDialog'
 import { LayerPane, LayerPanel } from './LayerPanel'
 import { LegendBox } from './legend/LegendBox'
 import { LegendAddDialog } from './legend/LegendAddDialog'
@@ -24,7 +26,7 @@ import { FolderIcon, MapIcon, PanelIcon, PlusIcon, ShareIcon, ToolIcon, StackIco
 import { PreferenceDialog } from './PreferenceDialog'
 import { InfoDialog } from './info/InfoDialog'
 import { ServiceDialog, type ServiceTab } from './info/ServiceDialog'
-import { applyTheme, initialTheme, type Theme } from './state/theme'
+import { applyTheme, initialTheme, type Theme } from '../theme'
 import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
 import { useLayers } from './state/useLayers'
@@ -32,13 +34,13 @@ import { useLegends } from './state/useLegends'
 import { useChartOps } from './state/useChartOps'
 import { useMapDoc } from './state/useMapDoc'
 import {
-  ALL_BASEMAPS, DEFAULT_SHARE, HOME, MAP_DATA_TITLE, SHARE_WIDGET_KEYS, mapDataTableIds,
+  ALL_BASEMAPS, DEFAULT_SHARE, HOME, HOME_3D, MAP_DATA_TITLE, SHARE_WIDGET_KEYS, mapDataTableIds,
   shareOf, type ShareColumnKey, type ShareView, type ShareWidgetKey,
 } from './state/mapdoc'
 import { cornerAllowed, initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
 import type { Corner, LayerForm, RightTab, SideX } from './state/prefs'
 import type {
-  CogStateDto, Layer, MapDto, MapViewDto, RasterInfoDto, ResourceDto,
+  CogStateDto, Layer, MapDimension, MapDto, MapViewDto, RasterInfoDto, ResourceDto,
   ServiceDto, TableDto,
   TablePageDto, TableStateDto, VectorInfoDto,
 } from '../contract/types'
@@ -131,6 +133,8 @@ export function App() {
   const [pickingMap, setPickingMap] = useState(false)
   /** 文件后台页：盖住整个工作台。地图不卸载（它得留着），只是渐隐在后面 */
   const [backstage, setBackstage] = useState(false)
+  /** 新建地图弹窗：创建时先选二维/三维，选定后维度跟着工程文件走 */
+  const [newMapOpen, setNewMapOpen] = useState(false)
   /** 底图是单选：null = 不要底图；换一张就换一张。它跟着文档走 */
   const [baseId, setBaseId] = useState<string | null>(null)
   /** 这张图上挂着哪几张底图（0..8）。底图是只读服务，所以它跟图层一样是"一组引用"，
@@ -182,19 +186,24 @@ export function App() {
     })
   }, [services])
 
-  /** 新草稿：清空层、回到默认相机 */
-  const resetTo = useCallback(() => {
+  /** 新草稿：清空层、回到默认相机；3D 草稿落点更远，先看到整颗地球 */
+  const resetTo = useCallback((nextDimension: MapDimension = '2d') => {
+    const home = nextDimension === '3d' ? HOME_3D : HOME
     setLayers([])
     setActiveId(null)
     setBaseId(null)
     setBasemapIds([])
     setShareView({ ...DEFAULT_SHARE })
-    setCamera({ center: [...HOME.center] as [number, number], zoom: HOME.zoom })
-    setJump({ center: [...HOME.center] as [number, number], zoom: HOME.zoom, key: Date.now() })
+    setCamera({ center: [...home.center] as [number, number], zoom: home.zoom })
+    setJump({ center: [...home.center] as [number, number], zoom: home.zoom, key: Date.now() })
   }, [])
 
   /** 当前这张图：文档 + 草稿 + 保存。层与相机是工作台自己的状态，传进去算指纹。
    *  文档排版只带分享页那一份；工作区窗格/侧栏是界面偏好（prefs），不进文档也不参与 dirty */
+  /** 开始页「从地图打开」带的 ?add=<服务id>：boot 建完草稿后把这个服务放进新图 */
+  const pendingDraftAdd = useRef<string | null>(
+    new URLSearchParams(window.location.search).get('add'),
+  )
   const doc = useMapDoc({
     layers,
     view: camera,
@@ -248,7 +257,7 @@ export function App() {
   const [theme, setTheme] = useState<Theme>(initialTheme)
   /** 窗格拖着时的临时宽度：拖动中只改渲染，松手才写偏好（每移一像素就落盘会卡） */
   const [dragW, setDragW] = useState<{ key: 'layers' | 'catalog'; width: number } | null>(null)
-  /** 自己画的缩放按钮要摸到地图实例（Leaflet 的 zoomControl 关掉了） */
+  /** 自己画的缩放按钮要摸到中性地图句柄（原生缩放控件关掉了） */
   const zoomApi = useRef<{ in: () => void; out: () => void } | null>(null)
   /** 工具条收起后的方块画在角队列里，展开时借它的矩形做起飞点 */
   const dockCube = useRef<HTMLButtonElement>(null)
@@ -388,6 +397,30 @@ export function App() {
     setFit({ id: service.id, key: Date.now() })
     notify({ kind: 'ok', text: note })
   })
+
+  /* 开始页「从地图打开」：等新草稿就绪后把带过来的服务放进这张 2D 图。
+     boot 会把地址里的查询参数洗掉，所以 id 在第一次渲染时先抓进 ref。 */
+  useEffect(() => {
+    if (!doc.ready || !pendingDraftAdd.current) return
+    const sid = pendingDraftAdd.current
+    pendingDraftAdd.current = null
+    void (async () => {
+      try {
+        const { services: fresh } = await api.services()
+        setServices(fresh)
+        const service = fresh.find((item) => item.id === sid)
+        if (!service) {
+          notify({ kind: 'error', text: '要从地图打开的服务已经不存在了' })
+          return
+        }
+        await onAddService(service)
+      } catch (error) {
+        notify({ kind: 'error', text: `从地图打开服务失败：${(error as Error).message}` })
+      }
+    })()
+    // 只在草稿就绪那一次执行；onAddService 每次渲染都是新函数，靠 ref 防止重复
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.ready])
 
   /** 发布真源为服务：栅格/矢量发布成功就顺手入图，省一次点击；
    *  表发布完直接放一张建议图到左侧展示区——它进不了地图，但有个默认去处，
@@ -635,6 +668,13 @@ export function App() {
     void doc.save(`${doc.name} 副本`)
   }, [doc, notify])
 
+  const createNewMap = useCallback((dimension: MapDimension) => {
+    doc.newDraft(dimension)
+    setMode('map')
+    setBackstage(false)
+    setNewMapOpen(false)
+  }, [doc])
+
   /** 分享页不需要先发布就能看：它和主图共用一块画布、一份数据，只是换了观众视角。
    *  链接是另一件事——「发布」才拍快照、给外面一条地址 */
   const goShare = useCallback(() => { setMode('share') }, [])
@@ -860,7 +900,7 @@ export function App() {
     <div className={`mgis-app${backstage ? ' is-backstage' : ''}`}>
       <NavBar theme={theme} onTheme={flipTheme} onPrefs={() => setPrefsOpen(true)}
               onHome={() => { window.location.href = '/' }}
-              onNew={() => { doc.newDraft(); setMode('map') }}
+              onNew={() => setNewMapOpen(true)}
               onOpenMap={openMapPicker}
               onSaveAs={saveAs}
               onShare={goShare}
@@ -935,6 +975,7 @@ export function App() {
               ]}
               map={{
                 name: doc.name,
+                dimension: doc.dimension,
                 draft: doc.id === null,
                 dirty: doc.dirty,
                 saving: doc.saving,
@@ -971,15 +1012,13 @@ export function App() {
         )}
 
         {/* 图上数据窗格（原图层窗格）：照 ArcGIS Pro 的「内容」窗格，贴一边占一整列，地图跟着让位。
-           底图 / 叠加图层 / 表 / 图表都在这；表只看属性、不进图层。
-           和浮层是同一个 LayerPanel，只是换了个不带自己抬头的壳——表与图表只在窗格里列 */}
+           底图 / 叠加图层 / 表都在这；表只看属性、不进图层。
+           和浮层是同一个 LayerPanel，只是换了个不带自己抬头的壳——表只在窗格里列 */}
         {layersInPane && (
           <LayerPane
             side={layersPaneSide}
             layers={layers}
             tables={tableServices}
-            charts={board}
-            onRemoveChart={(id) => { void chartOps.detach(id) }}
             /** 表行：只可查看属性——直接落在服务详情的「属性表」页 */
             onOpenTable={(service) => setServiceOpen({ service, tab: 'table' })}
             activeId={activeId}
@@ -1062,13 +1101,12 @@ export function App() {
           <div className={`mgis-toast mgis-toast--${notice.kind}`}>{notice.text}</div>
         )}
 
-        <MapCanvas layers={layers} fit={fit} base={base} jump={jump}
-                   onView={setCamera}
-                   onMap={(map) => {
-                     zoomApi.current = map
-                       ? { in: () => map.zoomIn(), out: () => map.zoomOut() }
-                       : null
-                   }} />
+        {doc.ready && (
+          <MapCanvas layers={layers} fit={fit} base={base} jump={jump}
+                     engine={mapEngineOf(doc.dimension)}
+                     onView={setCamera}
+                     onHandle={(handle) => { zoomApi.current = handle }} />
+        )}
 
         {/* 左右展示区：**分享页专属**——工作区（主图）里不渲染展示区，也没有展示区开关。
             分享预览里常驻渲染、靠 open 收放宽度——点分享页签的左区/右区才有 0.26s 的展开/收起动画；
@@ -1236,12 +1274,17 @@ export function App() {
       {/* 文件后台页：盖住整个工作台（地图留在后面渐隐），左栏一条导航、右栏一屏一件事 */}
       {backstage && (
         <Backstage doc={doc} layers={layers.length} services={services.length} camera={camera}
+                   modalOpen={newMapOpen}
                    notify={notify}
                    onClose={() => setBackstage(false)}
-                   onNew={() => { doc.newDraft(); setMode('map'); setBackstage(false) }}
+                   onNew={() => setNewMapOpen(true)}
                    onOpenMap={openMapPicker}
                    onSaveAs={saveAs}
                    onShare={goShare} />
+      )}
+
+      {newMapOpen && (
+        <NewMapDialog onPick={createNewMap} onClose={() => setNewMapOpen(false)} />
       )}
 
       {/* 打开工程：只列 `.mapjson`，挑中就是打开那张图（服务端认文件里的 id） */}

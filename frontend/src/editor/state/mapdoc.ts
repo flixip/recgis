@@ -7,7 +7,7 @@
  * 纯函数，不碰 React、不碰网络：hook 只负责什么时候读写。
  */
 import type {
-  ChartDto, Layer, MapLayerDto, MapViewDto, ShareLayoutDto,
+  ChartDto, Layer, MapDimension, MapLayerDto, MapViewDto, ShareLayoutDto,
 } from '../../contract/types'
 import { BASEMAPS } from '../../domain/basemap'
 
@@ -106,12 +106,22 @@ export const ALL_BASEMAPS: string[] = BASEMAPS.map((item) => item.id)
 
 /** 新图落在哪：与 `minigis/catalog/maps.py` 的默认相机同一份 */
 export const HOME: MapViewDto = { center: [34.8, 113.9], zoom: 6 }
+/** 3D 新图默认看整颗地球：2D 的 zoom 6 太近，无底图时会只剩一整屏球面而不是球 */
+export const HOME_3D: MapViewDto = { center: [34.8, 113.9], zoom: 2 }
 
 export const NEW_NAME = '未命名地图'
+export const NEW_NAME_3D = '未命名3维地图'
+
+/** 不同维度的默认工程名 */
+export function defaultMapName(dimension?: MapDimension | null): string {
+  return dimension === '3d' ? NEW_NAME_3D : NEW_NAME
+}
 
 /** 草稿的完整形状（还没写盘的那一张）：和 MapDto 的差别只是没有 id 与时间戳 */
 export interface Draft {
   name: string
+  /** 创建时选定的地图维度：跟着工程文件走，不在项目内切换 */
+  dimension: MapDimension
   layers: MapLayerDto[]
   /** 挂在图上的表（表服务 id）：图上数据里的「表」，不进图层，只看属性 / 给图表出数 */
   tables: string[]
@@ -148,6 +158,7 @@ export function mapDataTableIds(tables: string[], charts: ChartDto[]): string[] 
 export function fingerprint(draft: Draft): string {
   return JSON.stringify([
     draft.name,
+    draft.dimension,
     draft.layers.map((item) => [
       item.service, item.visible, Math.round(item.opacity * 1000),
       item.legend_visible ?? null,
@@ -166,9 +177,12 @@ export function fingerprint(draft: Draft): string {
 }
 
 /** 一张空草稿：新图从这里开始，没有层、默认相机、没有图 */
-export function emptyDraft(basemap: string | null, layout: Draft['layout']): Draft {
+export function emptyDraft(
+  basemap: string | null, layout: Draft['layout'], dimension: MapDimension = '2d',
+): Draft {
   return {
-    name: NEW_NAME,
+    name: defaultMapName(dimension),
+    dimension,
     layers: [],
     tables: [],
     view: { center: [...HOME.center] as [number, number], zoom: HOME.zoom },

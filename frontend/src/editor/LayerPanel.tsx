@@ -7,29 +7,23 @@
  * 分块，因为几种东西的"有几个"本来就不一样：
  *  - 底图 **单选**（radio）：同一时刻只有一张，换一张就是换一张，不是多叠一张；
  *  - 叠加图层 **多选**（checkbox）：想同时开几个就开几个，行尾 × 只移出地图；
- *  - 表 **只看属性**：表没有范围、画不成一层，**不进图层**；点行 = 打开属性表；
- *  - 图表：图上的图（左区/右区/图表区各几张），行尾 × 只把图从图上撤掉。
+ *  - 表 **只看属性**：表没有范围、画不成一层，**不进图层**；点行 = 打开属性表。
  *
- * 后两块（表 / 图表）**只在窗格形态里列**：图层管理器控件（贴角浮层、分享页那个
- * 常驻方块 + 面板）只管显隐与叠放，不同步「图表」这一区。
+ * 表**只在窗格形态里列**：图层管理器控件（贴角浮层、分享页那个常驻方块 + 面板）
+ * 只管显隐与叠放。
  *
  * 暂不落盘：刷新就没了，纯粹是这一屏的视图状态。
  */
 import { useState } from 'react'
 import { BASEMAPS, baseMapUrl } from '../domain/basemap'
 import {
-  ArrowDownIcon, ArrowUpIcon, ChartIcon, ChevronIcon, EyeIcon, EyeOffIcon, LocateIcon, MoreIcon,
+  ArrowDownIcon, ArrowUpIcon, ChevronIcon, EyeIcon, EyeOffIcon, LocateIcon, MoreIcon,
   RasterIcon, StackIcon, TableIcon, VectorIcon, XIcon,
 } from '../view/icons'
-import type { ChartDto, Layer, ServiceDto } from '../contract/types'
+import type { Layer, ServiceDto } from '../contract/types'
 import { PaneResizer } from './PaneResizer'
 import type { Corner } from './state/prefs'
 import { MAP_DATA_TITLE } from './state/mapdoc'
-
-/** 图上的图表落在哪一格：和分享页/展示区同一套叫法 */
-const SLOT_LABEL: Record<ChartDto['slot'], string> = {
-  left: '左区', right: '右区', dock: '图表区',
-}
 
 interface Props {
   /** 浮在哪个角：面板开着时贴在按钮旁边（差 56px 让开那个方块） */
@@ -40,12 +34,8 @@ interface Props {
   layers: Layer[]                       // 底 → 顶
   /** 图上数据里的「表」（表服务）：只在 pane 里列。表不进图层，点行只看属性 */
   tables?: ServiceDto[]
-  /** 图上的图表：只在 pane 里列；浮层控件不同步这一块 */
-  charts?: ChartDto[]
   /** 点一行表 = 查看属性 */
   onOpenTable?: (service: ServiceDto) => void
-  /** 从图上移出一张图表（只去掉图，表还在） */
-  onRemoveChart?: (id: string) => void
   activeId: string | null
   /** 当前底图的 id，null = 不要底图 */
   baseId: string | null
@@ -75,17 +65,15 @@ const KIND_LABEL: Record<Layer['kind'], string> = {
 
 export function LayerPanel(props: Props) {
   const { layers, activeId } = props
-  /** 表与图表只在窗格（图上数据）里列：浮层那个控件 dock 不同步这两块 */
+  /** 表只在窗格（图上数据）里列：浮层那个控件 dock 不同步这一块 */
   const isPane = props.variant === 'pane'
   const tables = isPane ? (props.tables ?? []) : []
-  const charts = isPane ? (props.charts ?? []) : []
   /** 挂着的底图：叉掉的那张就不在这张图上了（服务还在「目录 → 服务」里，点一下能挂回来） */
   const baseRows = BASEMAPS.filter((base) => !props.bases || props.bases.includes(base.id))
   /** 各块各自能收：图层一多，底图那几行就是纯占地方 */
   const [openBase, setOpenBase] = useState(true)
   const [openLayers, setOpenLayers] = useState(true)
   const [openTables, setOpenTables] = useState(true)
-  const [openCharts, setOpenCharts] = useState(true)
   const [dragId, setDragId] = useState<string | null>(null)
   const [dropId, setDropId] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | null>(null)
@@ -277,7 +265,7 @@ export function LayerPanel(props: Props) {
               <em>{tables.length}</em>
             </button>
             {openTables && tables.length === 0 && (
-              <div className="mgis-layer-empty">还没有表：把表服务「加入图上数据」，或在「可视化」里放一张图</div>
+              <div className="mgis-layer-empty">还没有表：把表服务「加入图上数据」</div>
             )}
             {openTables && tables.map((service) => (
               <div className="mgis-layer-item mgis-layer-item--data" key={service.id} data-table-id={service.id}>
@@ -295,42 +283,7 @@ export function LayerPanel(props: Props) {
           </>
         )}
 
-        {/* 图表：这张图上挂着的图（左区 / 右区 / 图表区），和表一样属于"图上数据" */}
-        {isPane && (
-          <>
-            <button className="mgis-layer-group" aria-expanded={openCharts}
-                    onClick={() => setOpenCharts((value) => !value)}>
-              <ChevronIcon className={`mgis-caret${openCharts ? ' is-open' : ''}`} />
-              <span>图表</span>
-              <em>{charts.length}</em>
-            </button>
-            {openCharts && charts.length === 0 && (
-              <div className="mgis-layer-empty">还没有图表：把表服务的图放上来，或在分享页的展示区点 +</div>
-            )}
-            {openCharts && charts.map((chart) => {
-              const source = tables.find((item) => item.id === chart.service)
-              const title = chart.spec.title?.trim() || source?.name || '图表'
-              return (
-                <div className="mgis-layer-item mgis-layer-item--data" key={chart.id} data-chart-id={chart.id}>
-                  <div className="mgis-layer-row mgis-layer-row--data mgis-layer-row--chart"
-                       title={`${title}（${SLOT_LABEL[chart.slot]}）`}>
-                    <span className="mgis-layer-glyph"><ChartIcon size={13} /></span>
-                    <span className="mgis-layer-name">{title}</span>
-                    <span className="mgis-layer-tag">{SLOT_LABEL[chart.slot]}</span>
-                    {props.onRemoveChart && (
-                      <button className="mgis-icon-btn is-danger" title="从图上移出这张图表"
-                              aria-label="从图上移出这张图表"
-                              onClick={() => props.onRemoveChart?.(chart.id)}>
-                        <XIcon size={11} />
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )
-            })}
-          </>
-        )}
-      </div>
+        </div>
 
       <div className="mgis-layer-foot">
         <div className="mgis-layer-hint">
@@ -342,10 +295,10 @@ export function LayerPanel(props: Props) {
 }
 
 /** 图上数据窗格：照 ArcGIS Pro 的「内容」窗格——一条抬头（图标 + 名字 + 数量 + 清空 + 收起），
- * 底下整列都是列表（底图、叠加图层、表、图表），地图跟着让出一列宽度而不是被盖住。
+ * 底下整列都是列表（底图、叠加图层、表），地图跟着让出一列宽度而不是被盖住。
  *
  * 为什么不复用浮层那块：浮层是"点开看一下就收掉"的东西，带自己的抬头和脚注，只管显隐与叠放；
- * 窗格是"一直在那儿"的东西，抬头得能收起、也得能说清这是哪一列——所以表、图表只在这边列。
+ * 窗格是"一直在那儿"的东西，抬头得能收起、也得能说清这是哪一列——所以表只在这边列。
  * 内容还是同一个 LayerPanel，只是换了个不带自己抬头的版本（variant=pane）。 */
 export function LayerPane(props: Props & {
   side: 'left' | 'right'
@@ -357,7 +310,7 @@ export function LayerPane(props: Props & {
   onClose: () => void
 }) {
   const { layers } = props
-  const total = layers.length + (props.tables?.length ?? 0) + (props.charts?.length ?? 0)
+  const total = layers.length + (props.tables?.length ?? 0)
   return (
     <aside className={`mgis-pane mgis-pane--${props.side}`} aria-label={`${MAP_DATA_TITLE}窗格`}
            style={props.width ? { width: `${props.width}px` } : undefined}>
@@ -381,9 +334,7 @@ export function LayerPane(props: Props & {
       <LayerPanel variant="pane"
                   layers={layers}
                   tables={props.tables}
-                  charts={props.charts}
                   onOpenTable={props.onOpenTable}
-                  onRemoveChart={props.onRemoveChart}
                   activeId={props.activeId}
                   baseId={props.baseId}
                   bases={props.bases}

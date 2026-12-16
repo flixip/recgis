@@ -1,5 +1,62 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { cpSync, createReadStream, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
+import { extname, join, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+/** Cesium 预构建包：不经过 Rollup 编译，dev 由中间件直接读 node_modules，构建时原样拷进产物 /cesium。 */
+const CESIUM_SRC = fileURLToPath(new URL('./node_modules/cesium/Build/Cesium', import.meta.url))
+const CESIUM_ENTRIES = ['Cesium.js', 'Assets', 'ThirdParty', 'Widgets', 'Workers']
+const CESIUM_TYPES: Record<string, string> = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.xml': 'application/xml; charset=utf-8',
+  '.glsl': 'text/plain; charset=utf-8',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+}
+
+function cesiumVendor(): Plugin {
+  let outDir = ''
+  return {
+    name: 'minigis-cesium-vendor',
+    configResolved(config) {
+      outDir = resolve(config.root, config.build.outDir)
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url ?? '').split('?')[0]
+        if (!pathname.startsWith('/cesium/')) return next()
+        const raw = decodeURIComponent(pathname.slice('/cesium/'.length))
+        const file = resolve(CESIUM_SRC, raw)
+        if (file !== CESIUM_SRC && !file.startsWith(CESIUM_SRC + sep)) return next()
+        if (!existsSync(file) || !statSync(file).isFile()) return next()
+        res.setHeader('Content-Type', CESIUM_TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream')
+        res.setHeader('Cache-Control', 'no-cache')
+        createReadStream(file).pipe(res)
+      })
+    },
+    writeBundle() {
+      if (!outDir || !existsSync(CESIUM_SRC)) return
+      const target = join(outDir, 'cesium')
+      rmSync(target, { recursive: true, force: true })
+      mkdirSync(target, { recursive: true })
+      for (const name of CESIUM_ENTRIES) {
+        const source = join(CESIUM_SRC, name)
+        if (!existsSync(source)) continue
+        cpSync(source, join(target, name), { recursive: true, dereference: true })
+      }
+    },
+  }
+}
 
 /**
  * 一份源码、三种装配形态，用**入口**分开，不用运行期的 `if (mode)`：
@@ -25,7 +82,7 @@ export default defineConfig(({ mode }) => {
     : { start: 'start.html', main: 'index.html', share: 'share.html' }
 
   return {
-    plugins: [react()],
+    plugins: [react(), cesiumVendor()],
     base: dsh ? './' : '/',
     build: {
       outDir: dsh ? 'dist-dsh' : '../minigis/webui/dist',

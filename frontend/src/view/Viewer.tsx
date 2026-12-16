@@ -14,7 +14,9 @@ import './viewer.css'
 import { api } from '../contract/api'
 import { BASEMAPS } from '../domain/basemap'
 import { LAYER_COLORS } from '../domain/layers'
-import { MapCanvas, type CanvasLayer } from './MapCanvas'
+import { MapCanvas } from './MapCanvas'
+import { mapEngineOf } from './map/engine'
+import type { CanvasLayer } from './map/types'
 import { ZoomPad } from './ZoomPad'
 import { ChartCard } from './chart/ChartCard'
 import { SIDE_MIN_ASPECT } from './Showcase'
@@ -94,9 +96,9 @@ export function Viewer({
   const [features, setFeatures] = useState<Record<string, FeatureCollection>>({})
   /** 小图 dock 开着没有（只有 `charts='dock'` 用） */
   const [chartOpen, setChartOpen] = useState(false)
-  /** 缩放按钮要摸到地图实例（Leaflet 自带控件关掉了，和工作台同一条路） */
+  /** 缩放按钮要摸到中性地图句柄（原生控件关掉了，和工作台同一条路） */
   const zoomApi = useRef<{ in: () => void; out: () => void } | null>(null)
-  /** 相机回调每渲染都是新的，存 ref 里：挂到 Leaflet 上的监听只挂一次 */
+  /** 相机回调每渲染都是新的，存 ref 里：挂到适配器上的监听只挂一次 */
   const cameraRef = useRef(onCamera)
   cameraRef.current = onCamera
   /** 缩放到某一层：交给 MapCanvas 的 fit（矢量按要素、栅格按 api.bounds，
@@ -130,7 +132,7 @@ export function Viewer({
 
   /** 矢量层要单独取要素（投影里给的是地址，不是几何）：一层读不到不影响别的层。
       端点回的是 FeaturePage（layer/returned/truncated/geojson），不是裸的 FeatureCollection
-      ——直接把整个包丢给 L.geoJSON 会炸 "Invalid GeoJSON object"，整页白掉。 */
+      ——直接把整个包丢给画布会炸 "Invalid GeoJSON object"，整页白掉。 */
   useEffect(() => {
     let alive = true
     for (const dto of view.layers) {
@@ -512,19 +514,11 @@ export function Viewer({
           layers={canvasLayers}
           fit={fit}
           base={base}
+          engine={mapEngineOf(view.map.dimension)}
           view={{ center: view.map.view.center, zoom: view.map.view.zoom }}
-          onMap={(map) => {
-            zoomApi.current = map
-              ? { in: () => map.zoomIn(), out: () => map.zoomOut() }
-              : null
-            // 取景变了就报给壳：编辑态要把相机记进草稿，退出再进来还回到原处
-            map?.on('moveend', () => {
-              const center = map.getCenter()
-              cameraRef.current?.({
-                center: [center.lat, center.lng], zoom: map.getZoom(),
-              })
-            })
-          }}
+          onHandle={(handle) => { zoomApi.current = handle }}
+          // 取景变了就报给壳：编辑态要把相机记进草稿，退出再进来还回到原处
+          onView={(next) => cameraRef.current?.(next)}
         />
 
         {/* 左右两条展示区：只排图（slot 落点 left / right），不装控件——这两条就是工作台的展示区。

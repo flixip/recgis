@@ -12,7 +12,7 @@ from typing import ClassVar
 from minigis.catalog.chart import data as chart_data
 from minigis.catalog.chart import parse_spec as chart_spec
 from minigis.catalog.chart import suggest as chart_suggest
-from minigis.catalog.cog import FACTORS, MODES, RESAMPLING, check, convert
+from minigis.catalog.cog import FACTORS, MODES, RESAMPLING, check, convert, convert_in_place
 from minigis.catalog.info import (
     TABLE_LIMIT, TABLE_MAX, attribute_page, expression_info, raster_info, vector_info,
 )
@@ -175,6 +175,10 @@ class Catalog:
         '''生成概览 / 重写 COG。默认 auto：内部优先、已够用就不动。'''
         return convert(path, mode=mode, factors=factors, resampling=resampling,
                        dest=dest, overwrite=overwrite)
+
+    def convert_in_place(self, path, *, on_progress=None) -> Conversion:
+        '''原地替换成 COG：先写同目录临时文件，复核通过后替换原路径（开始页发布前置）。'''
+        return convert_in_place(path, on_progress=on_progress)
 
     # -------------------------------------------------------------- 删除
 

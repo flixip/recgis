@@ -46,6 +46,24 @@ def asset(name: str) -> FileResponse:
     return FileResponse(target)
 
 
+@router.get("/cesium/{path:path}")
+def cesium_asset(path: str) -> FileResponse:
+    """Cesium 预构建包（构建时由 Vite 插件原样拷进 dist/cesium）。
+
+    Workers / Assets / Widgets 都走这个目录；仍用 resolve().relative_to 挡住 ../。
+    """
+    root = (DIST / "cesium").resolve()
+    target = (root / path).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        raise HTTPException(404, "unknown asset")
+    if not target.is_file():
+        raise HTTPException(404, "unknown asset")
+    media_type = "application/wasm" if target.suffix.lower() == ".wasm" else None
+    return FileResponse(target, media_type=media_type)
+
+
 def _page(name: str, what: str) -> FileResponse:
     built = DIST / name
     if not built.exists():

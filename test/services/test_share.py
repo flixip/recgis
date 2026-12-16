@@ -113,6 +113,15 @@ def test_view_and_opacity_are_checked(tmp_path):
     assert clamped.layers[0].opacity == 1.0                 # 越界夹住，不报错
 
 
+def test_dimension_travels_with_live_view_and_share_snapshot(registry):
+    mid = client.post("/api/maps", json={"name": "立体", "dimension": "3d"}).json()["id"]
+    live = client.get(f"/api/maps/{mid}/view").json()
+    assert live["map"]["dimension"] == "3d"
+    token = client.post(f"/api/maps/{mid}/share").json()["token"]
+    shared = client.get(f"/api/share/{token}").json()
+    assert shared["map"]["dimension"] == "3d"
+
+
 def test_layer_dedup_keeps_first_position(tmp_path):
     from minigis.catalog import MapStore
 

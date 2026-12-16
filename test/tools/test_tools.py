@@ -96,6 +96,41 @@ class TestCogParams:
         assert "重排为 COG" in steps
 
 
+class TestCogInplace:
+    """开始页发布前置：原地替换成 COG，路径不变、失败不动原文件。"""
+
+    def test_already_cog_blocks(self, make_tif):
+        made = _cog(make_tif, "done.tif")
+        check = tools.INPLACE_COG.check({"source": str(made)})
+        assert not check.ok
+        assert "已经是 COG" in _messages(check, "error")
+
+    def test_non_raster_blocks(self, tmp_path):
+        note = tmp_path / "note.txt"
+        note.write_text("hi", encoding="utf-8")
+        check = tools.INPLACE_COG.check({"source": str(note)})
+        assert not check.ok
+        assert "只有栅格" in _messages(check, "error")
+
+    def test_replaces_same_path_and_clears_old_ovr(self, make_tif):
+        source = make_tif("raw.tif")
+        # 先建一份外挂 .ovr：原地转完后旧旁车必须清掉，否则内嵌/外挂并存是脏状态
+        cog_io.convert(source, mode="external")
+        assert source.with_name("raw.tif.ovr").exists()
+        assert cog_io.check(source).is_cog is False
+
+        params = tools.INPLACE_COG.params.from_form({"source": str(source)})
+        result = tools.INPLACE_COG.run(params, lambda step, pct: None)
+        assert result["in_place"] is True and result["created"] is True
+        assert result["path"] == source.as_posix()
+        assert source.exists() and not source.with_name("raw.tif.ovr").exists()
+        state = cog_io.check(source)
+        assert state.is_cog is True and state.source == "internal"
+        # 再来一次是 no-op：不重写、不报错
+        again = cog_io.convert_in_place(source)
+        assert again.created is False
+
+
 class TestMosaicParams:
     def test_two_sources_minimum(self, make_tif):
         one = _cog(make_tif, "one.tif")

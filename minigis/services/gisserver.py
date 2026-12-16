@@ -112,7 +112,7 @@ sys.modules[__name__].__class__ = _ServerModule
 # 路由处理器与共用工具的重导出：`from minigis.services.gisserver import api_ramps`
 # 这类旧引用继续可用（测试和脚本在用）。
 from .api.catalog_api import (  # noqa: E402,F401
-    api_catalog, api_catalog_browse, api_catalog_convert, api_catalog_delete,
+    api_catalog, api_catalog_browse, api_catalog_cog, api_catalog_convert, api_catalog_delete,
     api_catalog_inspect, api_catalog_mount, api_catalog_unmount, api_catalog_view,
     api_mosaic, api_service_create, api_service_delete, api_service_update,
     api_services,
@@ -137,7 +137,7 @@ from .api.maps_api import (  # noqa: E402,F401
     _project_layer, _project_layers, _share_payload, _share_snapshot,
 )
 from .api.pages import (  # noqa: E402,F401
-    asset, healthz, index, map_page, share_page, share_page_plain,
+    asset, cesium_asset, healthz, index, map_page, share_page, share_page_plain,
 )
 from .api.render_api import (  # noqa: E402,F401
     api_bounds, api_classify, api_classify_methods, api_expression,

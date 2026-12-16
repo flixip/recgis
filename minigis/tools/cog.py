@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from minigis.catalog import cog
+from minigis.catalog.scan import Rule
 from minigis.core.rasterslv import detect
 
 from minigis.tools.base import Check, Params, Tool, _flag, _number, _text
@@ -201,5 +202,65 @@ class CogTool(Tool):
         }
 
 
-__all__ = ['BLOCKSIZES', 'COMPRESSIONS', 'CogParams', 'CogTool', 'OVERVIEW_COUNTS',
-           'PREDICTORS', 'RESAMPLINGS']
+@dataclass
+class CogInplaceParams(Params):
+    """原地转 COG 只认一个源路径：没有输出参数，落点就是源文件本身。"""
+    source: str = ""
+
+    @classmethod
+    def from_form(cls, form):
+        form = form if isinstance(form, dict) else {}
+        return cls(source=_text(form, "source"))
+
+    def validate(self) -> Check:
+        check = Check()
+        source = Path(self.source).expanduser() if self.source else Path()
+        if not self.source:
+            check.fail("source", "先选一个栅格文件")
+        elif not source.exists():
+            check.fail("source", f"文件不存在：{source.as_posix()}")
+        elif Rule.kind_of(source.name) != "raster":
+            check.fail("source", "只有栅格文件能原地转为 COG")
+        else:
+            try:
+                state = cog.check(source)
+            except Exception as exc:                   # noqa: BLE001 - GDAL 原文最有用
+                check.fail("source", f"打不开，不是能读的栅格：{exc}")
+            else:
+                if state.is_cog:
+                    check.fail("source", "它已经是 COG，不需要再转")
+        return check
+
+
+class CogInplaceTool(Tool):
+    """开始页「打开」里发布前的原地转换：写同目录临时文件，复核后替换源路径。"""
+    id = "cog_inplace"
+    title = "原地转 COG"
+    brief = "把栅格原地替换成 COG，服务与地图引用的路径不变。"
+    params = CogInplaceParams
+
+    def run(self, params: CogInplaceParams, report) -> dict:
+        check = params.validate()
+        if not check.ok:
+            raise ValueError(check.errors[0].message)
+        source = Path(params.source).expanduser()
+        report("检查源文件", 3)
+
+        def progress(pct: int) -> None:
+            report("原地重写为 COG", 5 + int(pct * 0.86))
+
+        made = cog.convert_in_place(source, on_progress=progress)
+        report("复核 COG 产物", 95)
+        meta = detect(source)
+        return {
+            "path": source.as_posix(),
+            "name": source.name,
+            "created": made.created,
+            "in_place": True,
+            "is_cog": bool(meta.is_cog),
+            "size": source.stat().st_size,
+        }
+
+
+__all__ = ['BLOCKSIZES', 'COMPRESSIONS', 'CogInplaceParams', 'CogInplaceTool',
+           'CogParams', 'CogTool', 'OVERVIEW_COUNTS', 'PREDICTORS', 'RESAMPLINGS']

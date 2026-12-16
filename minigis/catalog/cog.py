@@ -23,6 +23,8 @@
 '''
 from __future__ import annotations
 
+import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -227,3 +229,61 @@ def convert(path, *, mode: ConversionMode = "auto",
                            f"ovrs={state.overviews}）")
     return Conversion(source=target_file, target=out, mode=mode,
                       factors=factors, resampling=resampling)
+
+
+def convert_in_place(path, *, options: CogOptions | None = None,
+                     on_progress=None) -> Conversion:
+    """把一份栅格**原地**重写成 COG：先写同目录临时文件，复核通过后替换原路径。
+
+    和 `mode='cog'` 的区别只在落点：后者另写 `<stem>_cog.tif`，绝不覆盖源文件；
+    这里是开始页「打开」那一栏的发布前置步骤——服务/地图里引用的还是同一个路径，
+    所以必须原地替换。失败时临时文件删掉，原文件一个字节都不动。
+    """
+    target = Path(path)
+    if not target.exists():
+        raise FileNotFoundError(f"文件不存在：{target}")
+    if not target.is_file():
+        raise ValueError(f"不是文件：{target}")
+
+    before = check(target)
+    if before.is_cog:
+        return Conversion(source=target, target=target, mode="cog",
+                          factors=before.overviews or FACTORS,
+                          resampling=RESAMPLING, created=False)
+
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.stem}.", suffix=".cogtmp.tif",
+                                    dir=str(target.parent))
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        extra = ["-of", "COG"]
+        if options is None:
+            upper = RESAMPLING.upper()
+            extra += ["-co", "COMPRESS=DEFLATE", "-co", "BLOCKSIZE=512",
+                      "-co", f"OVERVIEW_RESAMPLING={upper}",
+                      "-co", "BIGTIFF=IF_SAFER"]
+        else:
+            for item in options.creation_options():
+                extra += ["-co", item]
+        run(gdaltranslate_cmd(str(target), str(tmp), extra_args=extra),
+            on_progress=on_progress)
+        made = check(tmp)
+        if not (made.is_cog and made.ready):
+            raise RuntimeError(f"产物不是 COG 或不达标（is_cog={made.is_cog}, ready={made.ready}, "
+                               f"ovrs={made.overviews}）")
+        # 同一目录内替换：POSIX 原子改名；Windows 上目标没被别的进程占着时也可替换
+        os.replace(tmp, target)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        for suffix in (".ovr", ".aux.xml", ".ovr.aux.xml"):
+            Path(str(tmp) + suffix).unlink(missing_ok=True)
+        raise
+
+    # 旧的外挂概览和新 COG 的内嵌概览并存会变成脏状态；内嵌概览已经在文件里了
+    for suffix in (".ovr", ".ovr.aux.xml"):
+        try:
+            Path(str(target) + suffix).unlink(missing_ok=True)
+        except OSError:
+            pass
+    return Conversion(source=target, target=target, mode="cog",
+                      factors=FACTORS, resampling=RESAMPLING, created=True)

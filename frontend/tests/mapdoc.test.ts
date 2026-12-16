@@ -23,7 +23,7 @@ function layer(overrides: Partial<Layer> = {}): Layer {
 
 function draft(overrides: Partial<Draft> = {}): Draft {
   return {
-    name: '图', layers: [], tables: [], view: { center: [34.8, 113.9], zoom: 6 },
+    name: '图', dimension: '2d', layers: [], tables: [], view: { center: [34.8, 113.9], zoom: 6 },
     basemap: null, basemaps: [], charts: [],
     layout: { share: shareOf(null) }, ...overrides,
   }
@@ -57,6 +57,8 @@ describe('mapdoc.fingerprint', () => {
     const moved = shareOf(null)
     moved.zoom = { on: true, corner: 'br' }
     expect(fingerprint({ ...base, layout: { share: moved } })).not.toBe(fingerprint(base))
+
+    expect(fingerprint({ ...base, dimension: '3d' })).not.toBe(fingerprint(base))
   })
 })
 
@@ -69,10 +71,15 @@ describe('mapdoc.mapDataTableIds', () => {
 })
 
 describe('mapdoc.emptyDraft', () => {
-  it('新草稿只带分享排版，不带工作区窗格偏好', () => {
+  it('新草稿只带分享排版，不带工作区窗格偏好；维度默认 2D，也能建 3D', () => {
     const made = emptyDraft(null, { share: shareOf(null) })
     expect(made.layers).toEqual([])
     expect(made.tables).toEqual([])
+    expect(made.dimension).toBe('2d')
+    expect(made.name).toBe('未命名地图')
+    const made3d = emptyDraft(null, { share: shareOf(null) }, '3d')
+    expect(made3d.dimension).toBe('3d')
+    expect(made3d.name).toBe('未命名3维地图')
     expect(Object.keys(made.layout)).toEqual(['share'])
   })
 })

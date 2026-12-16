@@ -50,6 +50,26 @@ def test_create_writes_a_file_into_the_space(store):
     assert doc.path == path.as_posix()
 
 
+def test_dimension_is_chosen_at_creation_and_fixed(store):
+    solid = store.create(name="三维", dimension="3d")
+    assert solid.dimension == "3d"
+    assert read_map_file(solid.path).dimension == "3d"
+    assert store.create(name="默认").dimension == "2d"
+
+    auto = store.create(dimension="3d")
+    assert auto.name == "未命名3维地图" and auto.view.zoom == 2
+
+    with pytest.raises(MapError):
+        store.create(name="怪维度", dimension="4d")
+
+    old = store.space / f"老工程{MAP_SUFFIX}"
+    old.write_text(json.dumps({
+        "format": "minigis.map", "id": "olddim", "name": "老工程",
+        "layers": [], "view": {"center": [34.8, 113.9], "zoom": 6}, "basemap": None,
+    }, ensure_ascii=False), encoding="utf-8")
+    assert read_map_file(old).dimension == "2d"
+
+
 def test_update_rewrites_the_same_file(store):
     doc = store.create(name="a")
     path = store.space / f"a{MAP_SUFFIX}"
@@ -166,6 +186,28 @@ def test_space_endpoint(registry):
     assert isinstance(body["mounted"], bool)
 
 
+def test_dimension_is_immutable_over_http(registry):
+    made = client.post("/api/maps", json={"name": "立体", "dimension": "3d"})
+    assert made.status_code == 200, made.text
+    body = made.json()
+    assert body["dimension"] == "3d"
+    stored = json.loads(open(body["path"], encoding="utf-8").read())
+    assert stored["dimension"] == "3d"
+
+    changed = client.patch(f"/api/maps/{body['id']}", json={"dimension": "2d"})
+    assert changed.status_code == 422
+    assert "维度" in changed.text
+
+    same = client.patch(f"/api/maps/{body['id']}", json={"name": "立体改名", "dimension": "3d"})
+    assert same.status_code == 200, same.text
+    assert same.json()["name"] == "立体改名" and same.json()["dimension"] == "3d"
+
+    bad = client.post("/api/maps", json={"name": "怪", "dimension": "4d"})
+    assert bad.status_code == 422
+    plain = client.post("/api/maps", json={"name": "没写维度"}).json()
+    assert plain["dimension"] == "2d"
+
+
 def test_create_accepts_a_folder(registry, tmp_path):
     folder = tmp_path / "我的工程"
     folder.mkdir()
@@ -214,6 +256,7 @@ def test_preview_a_single_service(root_factory, registry):
     assert body["layers"][0]["service"] == service["id"]
     assert body["layers"][0]["tiles"].startswith(f"/api/services/{service['id']}/tiles/")
     assert body["map"]["basemap"] == "amap-img"
+    assert body["map"]["dimension"] == "2d"
     assert -85 <= body["map"]["view"]["center"][0] <= 85
 
 

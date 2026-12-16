@@ -6,7 +6,7 @@
 import type {
   BrowseDto, ChartDataDto, ChartSpecDto, ChartSuggestionDto, ClassifyDto, CogStateDto,
   ConversionDto, Counts, DeletionDto, ExpressionDto,
-  LegendConfigDto, LegendDto, MapDto, MapLayoutDto, MapsDto, MosaicDto, RampDto, RasterInfoDto,
+  LegendConfigDto, LegendDto, MapDimension, MapDto, MapLayoutDto, MapsDto, MosaicDto, RampDto, RasterInfoDto,
   ServiceDto, ShareViewDto, SpaceDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto,
   ToolInfoDto,
   ToolJobDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
@@ -74,6 +74,10 @@ export const api = {
   convert: (path: string, mode: ConversionDto['mode'], overwrite = false) =>
     request<ConversionDto>('/api/catalog/convert', json({ path, mode, overwrite })),
 
+  /** 开始页发布前置：原地替换为 COG（异步作业，用 toolJob 轮询进度） */
+  inplaceCog: (path: string) =>
+    request<{ job: ToolJobDto }>('/api/catalog/cog', json({ path })),
+
   remove: (path: string) => request<DeletionDto>('/api/catalog/delete', json({ path })),
 
   /** 镶嵌：一组 COG -> 一份 .mosjson，并当场发布成服务（服务是入图的唯一入口） */
@@ -128,7 +132,7 @@ export const api = {
 
   mapCreate: (body: {
     name?: string; layers?: unknown[]; tables?: unknown[]; charts?: unknown[]; view?: unknown
-    basemap?: string | null; layout?: MapLayoutDto
+    basemap?: string | null; dimension?: MapDimension; layout?: MapLayoutDto
     /** 存到哪儿：folder = 目录（文件名按图名起）；path = 就存成这个文件 */
     folder?: string; path?: string
   }) => request<MapDto>('/api/maps', json(body)),

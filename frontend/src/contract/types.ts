@@ -258,6 +258,9 @@ export interface ShareLayoutDto {
   boardRight?: { on?: boolean }
 }
 
+/** 地图维度：创建时选定，跟着工程文件走，不在项目内切换 */
+export type MapDimension = '2d' | '3d'
+
 export interface MapDto {
   id: string
   name: string
@@ -269,6 +272,8 @@ export interface MapDto {
   charts: ChartDto[]
   view: MapViewDto
   basemap: string | null
+  /** 创建时选定的地图维度（老文档缺省按 2d） */
+  dimension: MapDimension
   /** 挂在这张图上的底图（0..8 张）。底图也是一份只读服务，所以它是一组引用，
    *  `basemap` 只是其中"正在显示的那一张"。null/缺省 = 老文档没记过，按默认两张开局 */
   basemaps?: string[] | null
@@ -325,6 +330,8 @@ export interface ShareViewDto {
   /** 单服务预览（`/api/services/{id}/preview`）：现攒的一份投影，不落盘 */
   preview?: boolean
   map: { id: string; name: string; view: MapViewDto; basemap: string | null
+         /** 地图维度：决定只读页用 2D 还是 3D 画布；老快照缺省按 2d */
+         dimension?: MapDimension
          /** 发布者当初的布局：观看者看到的就是那一版（缺省按 float / sidebar） */
          layout?: MapLayoutDto }
   layers: ShareLayerDto[]

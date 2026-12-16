@@ -11,7 +11,7 @@
  * 投影（带色标、范围、图表），这里只为"新加进来的层"补一份模板。
  */
 import type {
-  LegendDto, MapDto, MapViewDto, ServiceDto, ShareChartDto, ShareLayerDto, ShareViewDto,
+  LegendDto, MapDimension, MapDto, MapViewDto, ServiceDto, ShareChartDto, ShareLayerDto, ShareViewDto,
 } from '../../contract/types'
 
 /** 新草稿落在哪：与 `minigis/catalog/maps.py` 的 DEFAULT_CENTER / DEFAULT_ZOOM 同一份 */
@@ -27,6 +27,8 @@ export interface DraftLayer {
 /** 文档里真的会被存下来的那几项（id / 图表不在这里：id 是服务端的，图表这一页还不管） */
 export interface Draft {
   name: string
+  /** 创建时定下的地图维度：插件这边不改它，只原样带着走 */
+  dimension: MapDimension
   layers: DraftLayer[]
   view: MapViewDto
   basemap: string | null
@@ -36,6 +38,7 @@ export interface Draft {
 export function emptyDraft(): Draft {
   return {
     name: '',
+    dimension: '2d',
     layers: [],
     view: { center: [DRAFT_CENTER[0], DRAFT_CENTER[1]], zoom: DRAFT_ZOOM },
     basemap: 'amap-img',
@@ -47,6 +50,7 @@ export function emptyDraft(): Draft {
 export function draftFromMap(map: MapDto): Draft {
   return {
     name: map.name,
+    dimension: map.dimension === '3d' ? '3d' : '2d',
     layers: map.layers.map((layer) => ({
       service: layer.service, visible: layer.visible, opacity: layer.opacity,
     })),
@@ -59,6 +63,7 @@ export function draftFromMap(map: MapDto): Draft {
 export function draftFromProjection(view: ShareViewDto): Draft {
   return {
     name: view.map.name,
+    dimension: view.map.dimension === '3d' ? '3d' : '2d',
     layers: view.layers.map((layer) => ({
       service: layer.service, visible: layer.visible, opacity: layer.opacity,
     })),
@@ -71,6 +76,7 @@ export function draftFromProjection(view: ShareViewDto): Draft {
  *  在编辑态里挪了视野当然要问一句。浮点数按人眼精度比，不做逐位相等。 */
 export function sameDraft(left: Draft, right: Draft): boolean {
   if (left.name !== right.name) return false
+  if (left.dimension !== right.dimension) return false
   if ((left.basemap ?? '') !== (right.basemap ?? '')) return false
   if (Math.abs(left.view.zoom - right.view.zoom) > 1e-3) return false
   if (Math.abs(left.view.center[0] - right.view.center[0]) > 1e-5) return false
@@ -137,7 +143,7 @@ export function projectDraft(
     missing,
     view: {
       live: true,
-      map: { id: '', name: draft.name, view: draft.view, basemap: draft.basemap },
+      map: { id: '', name: draft.name, view: draft.view, basemap: draft.basemap, dimension: draft.dimension },
       layers,
       charts,
       missing,

@@ -1367,11 +1367,32 @@ body {
 /* order 归 .mgis-mapcol（这一列在地图区里排第 2）；舞台自己不再定序，
    不然同一列里没写 order 的工具箱会按 0 排到舞台上面去 */
 .mgis-stage { flex: 1; position: relative; min-width: 0; min-height: 0; }
-.mgis-map { position: absolute; inset: 0; }
-/* leaflet 自带 .leaflet-container 的底是 #ddd。没设底图、或者瓦片还没到的时候，
-   那层浅灰就是整块"地图"——展示区那条压暗带一叠，立刻变成一根灰柱立在白板上，
-   图卡看着就像自己带了块黑底。跟页面同色就没事了：空地图是空，不是白纸。 */
-.mgis-map.leaflet-container { background: var(--mgis-bg); }
+.mgis-map { position: absolute; inset: 0; overflow: hidden; }
+/* leaflet 自带 .leaflet-container 的底是 #ddd；Cesium 空场景也不该透出白底。
+   跟页面同色就没事了：空地图是空，不是白纸。 */
+.mgis-map.leaflet-container,
+.mgis-map .cesium-viewer,
+.mgis-map .cesium-viewer-cesiumWidgetContainer,
+.mgis-map .cesium-widget,
+.mgis-map .cesium-widget canvas {
+  background: var(--mgis-bg);
+}
+.mgis-map .cesium-viewer,
+.mgis-map .cesium-viewer-cesiumWidgetContainer,
+.mgis-map .cesium-widget,
+.mgis-map .cesium-widget canvas {
+  width: 100%; height: 100%;
+}
+.mgis-map { background: var(--mgis-bg); }
+/* Cesium 自带版权条隐藏：底图与服务署名仍走页面自己的 .mgis-attrib 控件 */
+.mgis-map .cesium-viewer-bottom,
+.mgis-map .cesium-widget-credits { display: none; }
+.mgis-map-error {
+  position: absolute; inset: 0; z-index: 40;
+  display: grid; place-items: center; padding: 24px;
+  background: color-mix(in srgb, var(--mgis-bg) 92%, transparent);
+  color: var(--mgis-text-mid); font-size: var(--mgis-fs-sm); text-align: center;
+}
 
 /* leaflet 自带的控件是白底的，暗色下像贴了三块膏药 */
 :root[data-theme="dark"] .leaflet-control-zoom a,
@@ -1795,6 +1816,26 @@ body {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .mgis-modal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* 新建地图：先定 2D / 3D，维度写进工程文件，之后不在项目内切换 */
+.mgis-newmap-body { padding: 14px; }
+.mgis-newmap-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.mgis-newmap-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  padding: 12px; border: 1px solid var(--mgis-line-strong); border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface-chip); color: var(--mgis-text); cursor: pointer; text-align: left;
+}
+.mgis-newmap-card:hover { border-color: var(--mgis-accent); background: var(--mgis-surface-hover); }
+.mgis-newmap-art {
+  width: 100%; height: 88px; display: flex; align-items: center; justify-content: center;
+  color: var(--mgis-text-mid); background: var(--mgis-surface-2);
+  border-radius: var(--mgis-radius-sm);
+}
+.mgis-newmap-card:hover .mgis-newmap-art { color: var(--mgis-accent); }
+.mgis-newmap-card b { font-size: var(--mgis-fs-lg); color: var(--mgis-text-strong); }
+.mgis-newmap-card em {
+  font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); line-height: 1.6;
+}
 .mgis-modal-x {
   border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1;
   color: var(--mgis-text-weak); padding: 2px 6px;
@@ -2521,7 +2562,6 @@ body {
   border: 0; background: none; color: inherit; text-align: left;
   font-family: inherit; cursor: pointer;
 }
-.mgis-layer-row--chart { cursor: default; padding-right: 4px; }
 .mgis-data-act {
   flex: none; font-size: var(--mgis-fs-xs); color: var(--mgis-accent);
   opacity: .82; white-space: nowrap;

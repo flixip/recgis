@@ -19,7 +19,7 @@
 from __future__ import annotations
 
 from minigis.tools.base import Check, Issue, Job, Jobs, Params, Tool
-from minigis.tools.cog import CogParams, CogTool
+from minigis.tools.cog import CogInplaceParams, CogInplaceTool, CogParams, CogTool
 from minigis.tools.expression import ExpressionParams, ExpressionTool
 from minigis.tools.mosaic import MosaicParams, MosaicTool
 
@@ -29,6 +29,8 @@ TOOLS: dict[str, Tool] = {tool.id: tool for tool in _REGISTERED}
 
 # 一个进程一张表：作业只活在内存里（重启即丢），结果落在文件/服务里，不需要恢复
 JOBS = Jobs()
+# 原地转 COG 只供开始页发布前置使用，不挂进工具目录（不进算子面板）
+INPLACE_COG = CogInplaceTool()
 
 
 def get(tool_id: str) -> Tool | None:
@@ -40,5 +42,6 @@ def catalog() -> list[dict[str, str]]:
 
 
 __all__ = ['Check', 'Issue', 'JOBS', 'Job', 'Jobs', 'Params', 'TOOLS', 'Tool',
-           'CogParams', 'CogTool', 'ExpressionParams', 'ExpressionTool',
-           'MosaicParams', 'MosaicTool', 'catalog', 'get']
+           'INPLACE_COG', 'CogParams', 'CogTool', 'CogInplaceParams', 'CogInplaceTool',
+           'ExpressionParams', 'ExpressionTool', 'MosaicParams', 'MosaicTool',
+           'catalog', 'get']

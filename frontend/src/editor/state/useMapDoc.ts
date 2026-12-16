@@ -16,9 +16,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../contract/api'
-import type { ChartDto, Layer, MapDto, MapViewDto } from '../../contract/types'
+import type { ChartDto, Layer, MapDimension, MapDto, MapViewDto } from '../../contract/types'
 import {
-  ALL_BASEMAPS, emptyDraft, fingerprint, NEW_NAME, refsOf, shareOf, type Draft,
+  ALL_BASEMAPS, defaultMapName, emptyDraft, fingerprint, NEW_NAME, refsOf, shareOf, type Draft,
 } from './mapdoc'
 
 const KEY = 'mgis.currentMap'
@@ -52,11 +52,17 @@ function fromUrl(): string | null {
   return rest ? decodeURIComponent(rest) : ''
 }
 
+/** 新草稿地址上带的维度：`/map/draft?dim=3d` → 3d，其余（含已保存的图）按 2d 起步 */
+function draftDimensionFromUrl(): MapDimension {
+  if (fromUrl() !== DRAFT_ID) return '2d'
+  return new URLSearchParams(window.location.search).get('dim') === '3d' ? '3d' : '2d'
+}
+
 /** 换地址但不刷新：切换地图是页面内的事，不该整页重载 */
-function toUrl(id: string | null) {
+function toUrl(id: string | null, dimension: MapDimension = '2d') {
   if (!IN_MAP_PAGE.test(window.location.pathname)) return    // 插件页/分享页不掺和
-  const want = `/map/${id ?? DRAFT_ID}`
-  if (window.location.pathname === want) return
+  const want = id ? `/map/${id}` : (dimension === '3d' ? `/map/${DRAFT_ID}?dim=3d` : `/map/${DRAFT_ID}`)
+  if (window.location.pathname + window.location.search === want) return
   window.history.replaceState(null, '', want)
 }
 
@@ -72,8 +78,8 @@ interface Input {
   layout: Draft['layout']
   /** 把一份文档铺到工作台上；返回的 Promise 完成前不算"有改动" */
   onOpen: (doc: MapDto) => Promise<void> | void
-  /** 新草稿：清空层、回到默认相机 */
-  onNew: () => void
+  /** 新草稿：清空层、回到默认相机。维度决定默认名与初始视野 */
+  onNew: (dimension: MapDimension) => void
 }
 
 export interface MapDoc {
@@ -81,6 +87,11 @@ export interface MapDoc {
   /** null = 还没存过的新草稿 */
   id: string | null
   name: string
+  /** 创建时选定的地图维度（2d / 3d），打开后只读 */
+  dimension: MapDimension
+  /** 首次定位完成（读列表 / 打开目标地图 / 建草稿）后才算就绪：
+   *  画布等它再挂载，免得打开已存的 3D 图时先闪一下 2D 引擎 */
+  ready: boolean
   charts: ChartDto[]
   /** 挂在图上的表（表服务 id，图上数据的「表」） */
   tables: string[]
@@ -95,7 +106,7 @@ export interface MapDoc {
   open: (id: string) => Promise<void>
   /** 按文件打开（`*.mapjson`）：认下来之后与 `open(id)` 同一套 */
   openPath: (path: string) => Promise<void>
-  newDraft: () => void
+  newDraft: (dimension?: MapDimension) => void
   save: (name?: string) => Promise<MapDto | null>
   remove: (id: string) => Promise<void>
   reload: () => Promise<MapDto[]>
@@ -106,7 +117,8 @@ export function useMapDoc(input: Input): MapDoc {
   const share = layout.share
   const [maps, setMaps] = useState<MapDto[]>([])
   const [id, setId] = useState<string | null>(null)
-  const [name, setName] = useState(NEW_NAME)
+  const [name, setName] = useState(() => defaultMapName(draftDimensionFromUrl()))
+  const [dimension, setDimension] = useState<MapDimension>(draftDimensionFromUrl)
   const [charts, setChartsState] = useState<ChartDto[]>([])
   const [tablesState, setTablesState] = useState<string[]>([])
   /** 文档 layout 里除分享排版以外的旧字段（layers/catalog）：打开时照着文档记，
@@ -117,6 +129,7 @@ export function useMapDoc(input: Input): MapDoc {
   const [base, setBase] = useState<string | null>(null)
   const [switching, setSwitching] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [ready, setReady] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   /** onOpen 每渲染都是新的：读 ref，不让它变成依赖 */
@@ -126,14 +139,14 @@ export function useMapDoc(input: Input): MapDoc {
   newRef.current = input.onNew
 
   const draft = useMemo<Draft>(() => ({
-    name, layers: refsOf(layers), tables: tablesState, view, basemap, basemaps, charts,
+    name, dimension, layers: refsOf(layers), tables: tablesState, view, basemap, basemaps, charts,
     layout: { share },
-  }), [name, layers, tablesState, view, basemap, basemaps, charts, share])
+  }), [name, dimension, layers, tablesState, view, basemap, basemaps, charts, share])
 
   /** 有改动：还没存过的草稿只要"有内容"就算；存过的跟上次保存那一下比 */
   const live = fingerprint(draft)
   const seeded = id === null && layers.length === 0 && tablesState.length === 0
-    && charts.length === 0 && name === NEW_NAME
+    && charts.length === 0 && name === defaultMapName(dimension)
   const dirty = !switching && (base === null ? !seeded : live !== base)
 
   const reload = useCallback(async () => {
@@ -156,6 +169,7 @@ export function useMapDoc(input: Input): MapDoc {
     setError(null)
     setId(doc.id)
     setName(doc.name)
+    setDimension(doc.dimension === '3d' ? '3d' : '2d')
     setChartsState(doc.charts ?? [])
     setTablesState(doc.tables ?? [])
     // 老文档里的 showcase 形态（展示区）已经不存在——折回 float / sidebar 收着，保存时原样带回
@@ -166,6 +180,7 @@ export function useMapDoc(input: Input): MapDoc {
     // 指纹按文档自己算：铺到工作台上的结果应当与它逐字相同。
     setBase(fingerprint({
       name: doc.name,
+      dimension: doc.dimension === '3d' ? '3d' : '2d',
       layers: doc.layers,
       tables: doc.tables ?? [],
       view: doc.view,
@@ -184,16 +199,30 @@ export function useMapDoc(input: Input): MapDoc {
     }, [])
 
   /** 打开一张：先认列表里的文档，再把它铺到工作台（层是异步取的，等它铺完再算干净） */
+  const newDraft = useCallback((nextDimension: MapDimension = '2d') => {
+    const dim = nextDimension === '3d' ? '3d' : '2d'
+    setId(null)
+    setName(defaultMapName(dim))
+    setDimension(dim)
+    setChartsState([])
+    setTablesState([])
+    setRestLayout({ layers: 'float', catalog: 'sidebar' })
+    setBase(null)
+    remember(null)
+    toUrl(null, dim)
+    newRef.current(dim)
+  }, [])
+
+  /** 打开一张：先认列表里的文档，再把它铺到工作台（层是异步取的，等它铺完再算干净） */
   const open = useCallback(async (target: string) => {
     const list = maps.length ? maps : await reload()
     const doc = list.find((item) => item.id === target)
     if (!doc) {
-      newRef.current()
-      toUrl(null)
+      newDraft('2d')
       return
     }
     await adopt(doc)
-  }, [adopt, maps, reload])
+  }, [adopt, maps, newDraft, reload])
 
   /** 按文件打开：服务端认下这份工程文件（文件里的 id 为准），再走同一条路。
    *  这样"目录里点开一个 *.mapjson"和"最近工程里点一张"是同一件事。
@@ -208,18 +237,6 @@ export function useMapDoc(input: Input): MapDoc {
     }
   }, [adopt])
 
-  const newDraft = useCallback(() => {
-    setId(null)
-    setName(NEW_NAME)
-    setChartsState([])
-    setTablesState([])
-    setRestLayout({ layers: 'float', catalog: 'sidebar' })
-    setBase(null)
-    remember(null)
-    toUrl(null)
-    newRef.current()
-  }, [])
-
   /** 第一次进来：地址里写的是哪张就看哪张；地址只说 `/map`（或没有）才回退到"上次那张" */
   const booted = useRef(false)
   useEffect(() => {
@@ -227,22 +244,31 @@ export function useMapDoc(input: Input): MapDoc {
     booted.current = true
     const wanted = fromUrl()
     const key = wanted === DRAFT_ID ? null : (wanted || readKey())
-    void reload().then((list) => {
-      if (wanted === DRAFT_ID) { newRef.current(); toUrl(null); return }
-      if (key && list.some((item) => item.id === key)) void open(key)
-      else { newRef.current(); toUrl(null) }
+    void reload().then(async (list) => {
+      try {
+        if (wanted === DRAFT_ID) {
+          newDraft(draftDimensionFromUrl())
+          return
+        }
+        const target = key ? list.find((item) => item.id === key) : undefined
+        if (target) await adopt(target)
+        else newDraft('2d')
+      } finally {
+        setReady(true)
+      }
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const save = useCallback(async (nextName?: string): Promise<MapDto | null> => {
-    const name2 = (nextName ?? name).trim() || NEW_NAME
+    const name2 = (nextName ?? name).trim() || defaultMapName(dimension)
     setSaving(true)
     setError(null)
     try {
       const layoutBody = { ...restLayout, share }
       const body = {
         name: name2,
+        dimension,
         layers: refsOf(layers),
         tables: tablesState,
         view,
@@ -271,7 +297,7 @@ export function useMapDoc(input: Input): MapDoc {
     } finally {
       setSaving(false)
     }
-  }, [basemap, basemaps, charts, id, layers, name, restLayout, share, tablesState, view])
+  }, [basemap, basemaps, charts, dimension, id, layers, name, restLayout, share, tablesState, view])
 
   const remove = useCallback(async (target: string) => {
     await api.mapDelete(target)
@@ -288,7 +314,7 @@ export function useMapDoc(input: Input): MapDoc {
   }, [])
 
   return {
-    maps, id, name, charts, tables: tablesState, draft, dirty, loading, saving, error,
+    maps, id, name, dimension, ready, charts, tables: tablesState, draft, dirty, loading, saving, error,
     setName, setCharts, setTables, open, openPath, newDraft, save, remove, reload,
   }
 }

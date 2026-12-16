@@ -147,6 +147,20 @@ def api_catalog_convert(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     return result.to_dict()
 
 
+@router.post("/api/catalog/cog")
+def api_catalog_cog(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """开始页「打开」发布前的原地转 COG：异步跑，前端轮询 /api/tools/jobs/{id} 看进度。"""
+    from minigis import tools
+
+    path = _need_path(body)
+    tool = tools.INPLACE_COG
+    form = {"source": path}
+    check = tool.check(form)
+    if not check.ok:
+        raise HTTPException(422, check.errors[0].message)
+    return {"job": tools.JOBS.submit(tool, tool.params.from_form(form))}
+
+
 @router.post("/api/catalog/delete")
 def api_catalog_delete(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     path = _need_path(body)

@@ -59,6 +59,9 @@ MAX_NAME: Final = 120
 MAX_LAYERS: Final = 64
 MAX_TABLES: Final = 32
 MAX_CHARTS: Final = 8
+# 地图维度在创建时选定，之后跟着工程文件走，不在项目内切换
+MAP_DIMENSIONS: Final = ("2d", "3d")
+DEFAULT_DIMENSION: Final = "2d"
 MIN_ZOOM: Final = 0
 MAX_ZOOM: Final = 22
 # 图摆在哪儿：左右两条展示区（showcase），或者像图例那样浮在地图角上。
@@ -72,6 +75,8 @@ TOKEN_LEN: Final = 8
 # 与前端 MapCanvas 的初始视野一致：新建地图不带视野时，出来的就是"一打开看到的那屏"
 DEFAULT_CENTER: Final = (34.8, 113.9)
 DEFAULT_ZOOM: Final = 6
+# 3D 新图默认看整颗地球；2D 的 zoom 6 放到三维里只剩球面一屏
+DEFAULT_ZOOM_3D: Final = 2
 
 
 class MapError(ValueError):
@@ -191,6 +196,21 @@ def _share(raw: Any) -> dict[str, Any]:
     return out
 
 
+def parse_dimension(raw: Any, *, strict: bool = False) -> str:
+    """地图维度：2d（Leaflet）或 3d（Cesium）。老文档缺省按 2d；
+    写入口传 strict=True，非法值直接拒绝，不悄悄落成 2d。"""
+    if raw is None:
+        return DEFAULT_DIMENSION
+    text = str(raw).strip().lower()
+    if not text:
+        return DEFAULT_DIMENSION
+    if text not in MAP_DIMENSIONS:
+        if strict:
+            raise MapError("dimension 只能是 2d 或 3d")
+        return DEFAULT_DIMENSION
+    return text
+
+
 def parse_layout(raw: Any) -> Layout:
     """布局只做"认不认识"，不因为一个装饰性字段把整张图读不出来：不认识就回默认。"""
     if isinstance(raw, Layout):
@@ -291,6 +311,8 @@ class MapDoc:
     layers: tuple[MapLayer, ...]
     view: MapView
     basemap: str | None
+    # 创建时选定的地图维度：2d / 3d，之后只读（不在项目内切换）
+    dimension: str = DEFAULT_DIMENSION
     # 这张图上挂着的那几张底图（0..8 张）：底图也是一份只读服务，
     # 所以它跟图层一样是"挂在这张图上的一组引用"，`basemap` 只是其中"正在显示的那一张"。
     # None = 旧文档没记过这个字段，交给前端按默认两张开局
@@ -311,6 +333,7 @@ class MapDoc:
                 "tables": list(self.tables),
                 "charts": [chart.to_dict() for chart in self.charts],
                 "view": self.view.to_dict(), "basemap": self.basemap,
+                "dimension": self.dimension,
                 "basemaps": list(self.basemaps) if self.basemaps is not None else None,
                 "layout": self.layout.to_dict(),
                 "created_at": self.created_at, "updated_at": self.updated_at,
@@ -429,6 +452,7 @@ def _doc_from_row(row: dict[str, Any], path: Path | None = None) -> MapDoc:
         layers=parse_layers(row.get("layers")),
         view=parse_view(row.get("view")),
         basemap=_basemap(row.get("basemap")),
+        dimension=parse_dimension(row.get("dimension")),
         basemaps=_basemaps(row.get("basemaps")),
         tables=parse_tables(row.get("tables")),
         charts=parse_charts(row.get("charts")),
@@ -628,18 +652,23 @@ class MapStore:
 
     def create(self, *, name: str | None = None, layers: Any = None,
                view: Any = None, basemap: Any = None, basemaps: Any = UNSET,
+               dimension: Any = DEFAULT_DIMENSION,
                tables: Any = None, charts: Any = None, layout: Any = None,
                path: str | Path | None = None) -> MapDoc:
         with self._lock:
             index = self._ensure()
             now = time.time()
-            text = (name or "").strip()[:MAX_NAME] or "未命名地图"
+            dim = parse_dimension(dimension, strict=True)
+            text = (name or "").strip()[:MAX_NAME] or ("未命名3维地图" if dim == "3d" else "未命名地图")
+            if view is None and dim == "3d":
+                view = {"center": list(DEFAULT_CENTER), "zoom": DEFAULT_ZOOM_3D}
             made = MapDoc(
                 id=uuid.uuid4().hex[:10],
                 name=self._free_name(self._names(index), text),
                 layers=parse_layers(layers),
                 view=parse_view(view),
                 basemap=_basemap(basemap),
+                dimension=dim,
                 basemaps=_basemaps(basemaps) if basemaps is not UNSET else None,
                 tables=parse_tables(tables),
                 charts=parse_charts(charts),

@@ -16,6 +16,7 @@ import {
   SaveIcon, ShareIcon,
 } from '../view/icons'
 import type { MapDoc } from './state/useMapDoc'
+import { defaultMapName } from './state/mapdoc'
 
 type Page = 'start' | 'new' | 'open' | 'info' | 'save' | 'saveas' | 'share'
 
@@ -73,7 +74,10 @@ export function Backstage(props: {
   layers: number
   services: number
   camera: MapViewDto
+  /** 新建地图的选择弹窗开着时，Esc 只关弹窗，不把后台页一起关掉 */
+  modalOpen?: boolean
   onClose: () => void
+  /** 新建地图：先弹维度选择（2D / 3D），选定后才真正开草稿 */
   onNew: () => void
   onOpenMap: () => void
   onSaveAs: () => void
@@ -87,10 +91,12 @@ export function Backstage(props: {
   const back = props.onClose
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') back() }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !props.modalOpen) back()
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [back])
+  }, [back, props.modalOpen])
 
   const current = doc.maps.find((item) => item.id === doc.id) ?? null
   const recent = doc.maps
@@ -147,10 +153,10 @@ export function Backstage(props: {
             <h1 className="mgis-bs-hello">{greeting()}</h1>
             <h2 className="mgis-bs-head">新建</h2>
             <div className="mgis-bs-cards">
-              <button className="mgis-bs-card" onClick={() => { props.onNew(); back() }}>
+              <button className="mgis-bs-card" onClick={props.onNew}>
                 <span className="mgis-bs-thumb is-blank" aria-hidden><MapIcon size={30} /></span>
                 <b>空白地图</b>
-                <em>先用默认空间开一张，存了才有文件</em>
+                <em>选择二维或三维后开一张草稿，存了才有文件</em>
               </button>
               <button className="mgis-bs-card" onClick={props.onOpenMap}>
                 <span className="mgis-bs-thumb" aria-hidden><FolderOpenIcon size={30} /></span>
@@ -173,7 +179,9 @@ export function Backstage(props: {
                     <li key={item.id}>
                       <button className={`mgis-bs-row${item.id === doc.id ? ' is-current' : ''}`}
                               onClick={() => open(item)}>
-                        <span className="mgis-bs-row-icon" aria-hidden><MapIcon size={17} /></span>
+                        <span className="mgis-bs-row-icon" aria-hidden>
+                          {item.dimension === '3d' ? <GlobeIcon size={17} /> : <MapIcon size={17} />}
+                        </span>
                         <span className="mgis-bs-row-main">
                           <b>{item.name}</b>
                           <em>{shortPath(item.path)}</em>
@@ -192,10 +200,10 @@ export function Backstage(props: {
           <>
             <h2 className="mgis-bs-head">新建</h2>
             <div className="mgis-bs-cards">
-              <button className="mgis-bs-card is-large" onClick={() => { props.onNew(); back() }}>
+              <button className="mgis-bs-card is-large" onClick={props.onNew}>
                 <span className="mgis-bs-thumb is-blank" aria-hidden><MapIcon size={44} /></span>
                 <b>空白地图</b>
-                <em>一张空草稿：不写盘、不占最近列表，点保存才算落地</em>
+                <em>先选二维或三维，再开一张空草稿：不写盘、不占最近列表，点保存才算落地</em>
               </button>
             </div>
           </>
@@ -216,7 +224,9 @@ export function Backstage(props: {
                     <li key={item.id}>
                       <button className={`mgis-bs-row${item.id === doc.id ? ' is-current' : ''}`}
                               onClick={() => open(item)}>
-                        <span className="mgis-bs-row-icon" aria-hidden><MapIcon size={17} /></span>
+                        <span className="mgis-bs-row-icon" aria-hidden>
+                            {item.dimension === '3d' ? <GlobeIcon size={17} /> : <MapIcon size={17} />}
+                          </span>
                         <span className="mgis-bs-row-main">
                           <b>{item.name}</b>
                           <em>{shortPath(item.path)}</em>
@@ -234,7 +244,8 @@ export function Backstage(props: {
           <>
             <h2 className="mgis-bs-head">信息</h2>
             <dl className="mgis-bs-facts">
-              <dt>图名</dt><dd>{doc.name || '未命名地图'}</dd>
+              <dt>图名</dt><dd>{doc.name || defaultMapName(doc.dimension)}</dd>
+              <dt>维度</dt><dd>{doc.dimension === '3d' ? '三维地图（3D）' : '二维地图（2D）'}</dd>
               <dt>文件</dt><dd>{current?.path ?? '还没落过盘（草稿）'}</dd>
               <dt>状态</dt>
               <dd>{doc.id === null ? '草稿' : doc.dirty ? '有改动没写回磁盘' : '与磁盘一致'}</dd>
@@ -276,7 +287,7 @@ export function Backstage(props: {
             <div className="mgis-bs-actions">
               <button className="mgis-btn" disabled={!doc.id || doc.saving} onClick={saveAsNow}>
                 <SaveIcon size={15} />
-                <span>另存为「{doc.name || '未命名地图'} 副本」</span>
+                <span>另存为「{doc.name || defaultMapName(doc.dimension)} 副本」</span>
               </button>
             </div>
           </>

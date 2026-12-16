@@ -1,24 +1,27 @@
-/* 开始页的皮：Office 后台页那一路（深色、左栏大图标、白卡片、细分割线）。
+/* 开始页的皮：和文件后台页同一套变量（--mgis-*），浅色/暗色都跟着 <html data-theme> 走。
  *
  * 为什么不是 Win9x 那套立体边框：这一页要像"一个正在启动的应用"，不是像资源管理器。
  * 立体边框、菜单栏、状态栏都是"小控件"的语言，铺满一屏只会显得旧；后台页反过来
- * 用大面积留白（这里是留"黑"）+ 一栏导航 + 若干行文件，密度靠排版不靠边框。
+ * 用大面积留白（这里是留"空"）+ 一栏导航 + 若干行文件，密度靠排版不靠边框。
  *
- * 一切只用 CSS 画：卡片是白底方块，选中态是一条浅色描边，分割线是 1px 的半透明白。
- * 前缀 bs = backstage。所有规则都关在 .bs 里，不碰工作台的样式。
- */
+ * 前缀 bs = backstage。所有规则都关在 .bs 里，不碰工作台的样式。 */
 .bs {
-  --bs-bg: #1b1b1b;
-  --bs-rail: #242424;
-  --bs-rail-hover: #2e2e2e;
-  --bs-on: #2b579a;
-  --bs-on-hover: #3166b0;
-  --bs-fg: #f2f2f2;
-  --bs-fg-2: #c7c7c7;
-  --bs-fg-3: #9a9a9a;
-  --bs-line: rgba(255, 255, 255, 0.09);
-  --bs-line-2: rgba(255, 255, 255, 0.16);
-  --bs-blue: #4aa3ff;
+  --bs-bg: var(--mgis-surface-2);
+  /* 左栏和顶栏 / 文件后台页的导航条共用一个深色底，不随浅色面变白 */
+  --bs-rail: var(--mgis-header-bg);
+  --bs-rail-hover: rgba(255, 255, 255, 0.09);
+  --bs-rail-fg: var(--mgis-header-text);
+  --bs-rail-fg-muted: var(--mgis-header-muted);
+  --bs-rail-line: rgba(255, 255, 255, 0.14);
+  --bs-on: var(--mgis-accent);
+  --bs-on-hover: var(--mgis-accent-hover);
+  --bs-on-fg: var(--mgis-on-accent);
+  --bs-fg: var(--mgis-text-strong);
+  --bs-fg-2: var(--mgis-text);
+  --bs-fg-3: var(--mgis-text-weak);
+  --bs-line: var(--mgis-line);
+  --bs-line-2: var(--mgis-line-strong);
+  --bs-blue: var(--mgis-accent);
   position: fixed;
   inset: 0;
   display: grid;
@@ -34,7 +37,7 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   background: var(--bs-rail);
-  border-right: 1px solid #000;
+  border-right: 1px solid var(--mgis-header-line);
   min-height: 0;
 }
 
@@ -43,7 +46,7 @@
   font-size: 22px;
   font-weight: 600;
   letter-spacing: 0.2px;
-  color: #fff;
+  color: var(--bs-rail-fg);
 }
 
 .bs-nav {
@@ -64,19 +67,19 @@
   padding: 0;
   background: transparent;
   border: 0;
-  color: var(--bs-fg-2);
+  color: var(--bs-rail-fg-muted);
   font: inherit;
   cursor: default;
   transition: background 0.12s, color 0.12s;
 }
-.bs-nav-item:hover { background: var(--bs-rail-hover); color: var(--bs-fg); }
+.bs-nav-item:hover { background: var(--bs-rail-hover); color: var(--bs-rail-fg); }
 .bs-nav-item.is-on,
-.bs-nav-item.is-on:hover { background: var(--bs-on); color: #fff; }
+.bs-nav-item.is-on:hover { background: var(--bs-on); color: var(--bs-on-fg); }
 .bs-nav-icon { display: flex; }
 .bs-nav-label { font-size: 13px; }
 
 .bs-rail-foot {
-  border-top: 1px solid var(--bs-line);
+  border-top: 1px solid var(--bs-rail-line);
   padding: 4px 0 8px;
 }
 .bs-nav-item.is-small { height: 56px; gap: 4px; }
@@ -91,6 +94,7 @@
   min-height: 0;
   padding: 26px 40px 20px;
   overflow: auto;
+  background: var(--bs-bg);
 }
 .bs-main.is-busy { cursor: progress; }
 
@@ -138,7 +142,7 @@
   padding-bottom: 22px;
   border-bottom: 1px solid var(--bs-line);
 }
-.bs-cards.is-big { padding-bottom: 8px; border-bottom: 0; }
+.bs-cards.is-big { gap: 32px; padding-bottom: 8px; border-bottom: 0; }
 
 .bs-card {
   display: grid;
@@ -158,16 +162,18 @@
   place-items: center;
   width: 150px;
   height: 190px;
-  background: #fff;
-  color: #3b6fb5;
-  border: 1px solid transparent;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  background: var(--mgis-surface);
+  color: var(--mgis-accent);
+  border: 1px solid var(--bs-line);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   transition: border-color 0.12s, transform 0.12s;
 }
-.bs-card:hover .bs-card-art { border-color: var(--bs-line-2); }
+.bs-card:hover .bs-card-art { border-color: var(--mgis-accent); }
 .bs-card:active .bs-card-art { transform: translateY(1px); }
 .bs-card-name { font-size: 13px; color: var(--bs-fg); }
 
+/* 竖版新建卡片：卡片宽度和图形一致，否则子元素溢出会吃掉间距 */
+.bs-cards.is-big .bs-card { width: 190px; gap: 14px; }
 .bs-cards.is-big .bs-card-art { width: 190px; height: 240px; }
 
 .bs-more {
@@ -253,17 +259,17 @@
   color: var(--bs-fg);
   cursor: default;
 }
-button.bs-file:hover { background: rgba(255, 255, 255, 0.045); }
-.bs-file.is-on { background: rgba(74, 163, 255, 0.14); }
+button.bs-file:hover { background: var(--mgis-surface-hover); }
+.bs-file.is-on { background: var(--mgis-accent-soft); box-shadow: inset 2px 0 0 var(--mgis-accent); }
 .bs-file.is-static { cursor: default; }
-.bs-file.is-stale { color: #b98a8a; }
+.bs-file.is-stale { color: var(--mgis-danger); }
 
 .bs-file-icon { display: flex; flex: none; width: 26px; justify-content: center; color: var(--bs-fg-2); }
-.bs-file-icon.is-dir { color: #e0c069; }
-.bs-file-icon.is-map { color: #63c08d; }
-.bs-file-icon.is-raster { color: #6ab0dc; }
-.bs-file-icon.is-vector { color: #b491e0; }
-.bs-file-icon.is-table { color: #d9b473; }
+.bs-file-icon.is-dir { color: var(--mgis-icon-dir); }
+.bs-file-icon.is-map { color: var(--mgis-kind-vector); }
+.bs-file-icon.is-raster { color: var(--mgis-kind-raster); }
+.bs-file-icon.is-vector { color: var(--mgis-kind-vector); }
+.bs-file-icon.is-table { color: var(--mgis-kind-table); }
 
 .bs-file-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
 .bs-file-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -286,6 +292,7 @@ button.bs-file:hover { background: rgba(255, 255, 255, 0.045); }
 /* --------------------------------------------------------------- 工具条 */
 .bs-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 10px 0 16px;
@@ -298,7 +305,7 @@ button.bs-file:hover { background: rgba(255, 255, 255, 0.045); }
   align-items: center;
   gap: 6px;
   padding: 5px 12px;
-  background: #2c2c2c;
+  background: var(--mgis-surface);
   border: 1px solid var(--bs-line-2);
   border-radius: 3px;
   font: inherit;
@@ -307,14 +314,177 @@ button.bs-file:hover { background: rgba(255, 255, 255, 0.045); }
   cursor: default;
   white-space: nowrap;
 }
-.bs-btn:hover:not(:disabled) { background: #353535; }
-.bs-btn:disabled { color: #6d6d6d; border-color: rgba(255, 255, 255, 0.08); }
+.bs-btn:hover:not(:disabled) { background: var(--mgis-btn-hover); }
+.bs-btn:disabled { color: var(--mgis-text-faint); border-color: var(--bs-line); }
 .bs-btn.is-primary {
   background: var(--bs-on);
   border-color: transparent;
+  color: var(--bs-on-fg);
 }
 .bs-btn.is-primary:hover:not(:disabled) { background: var(--bs-on-hover); }
-.bs-btn.is-primary:disabled { background: #2d3b52; color: #7f8da3; }
+.bs-btn.is-primary:disabled { background: var(--mgis-accent-soft); color: var(--mgis-text-faint); }
+.bs-btn.is-danger:not(:disabled) { color: var(--mgis-danger); }
+.bs-btn.is-danger:hover:not(:disabled) { background: var(--mgis-danger-soft, var(--mgis-surface-hover)); }
+
+.bs-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  color: var(--bs-fg-2);
+  cursor: default;
+}
+.bs-icon-btn:hover:not(:disabled) { background: var(--mgis-surface-hover); color: var(--bs-fg); }
+.bs-icon-btn:disabled { color: var(--mgis-text-faint); }
+
+/* 打开那一栏：每个条目可以带一条"正在做什么"的附加行（转 COG 进度 / COG 检查结论） */
+.bs-row { display: flex; flex-direction: column; }
+.bs-row-note {
+  padding: 0 10px 8px 50px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--bs-fg-3);
+}
+.bs-row-note.is-ok { color: var(--mgis-ok); }
+.bs-row-note.is-warn { color: var(--mgis-warn); }
+.bs-row-note.is-bad { color: var(--mgis-danger); }
+.bs-row-progress {
+  padding: 0 10px 9px 50px;
+  font-size: 12px;
+  color: var(--bs-fg-3);
+}
+.bs-row-progress-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 5px;
+}
+.bs-row-progress-head span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bs-row-progress-head span:last-child { flex: none; font-variant-numeric: tabular-nums; color: var(--bs-fg-2); }
+.bs-row-track {
+  height: 4px;
+  overflow: hidden;
+  background: var(--mgis-line);
+  border-radius: 2px;
+}
+.bs-row-fill {
+  height: 100%;
+  background: var(--bs-blue);
+  border-radius: 2px;
+  transition: width 0.2s ease;
+}
+
+/* 服务详情：从右推入，只盖右区；左栏导航仍留着 */
+@keyframes bs-detail-in {
+  from { opacity: 0; transform: translateX(32px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.bs-detail {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 200px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: var(--bs-bg);
+  padding: 26px 40px 20px;
+  animation: bs-detail-in 0.2s ease-out;
+}
+.bs-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--bs-line);
+  margin-bottom: 22px;
+}
+.bs-detail-back { flex: none; }
+.bs-detail-title { min-width: 0; }
+.bs-detail-kicker {
+  display: block;
+  font-size: 12px;
+  color: var(--bs-fg-3);
+  margin-bottom: 2px;
+}
+.bs-detail-title h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bs-detail-body { flex: 1; min-height: 0; overflow: auto; }
+.bs-detail .bs-kv { max-width: 880px; }
+.bs-kv dd.is-bad { color: var(--mgis-danger); }
+.bs-detail-foot {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--bs-line);
+  margin-top: auto;
+}
+.bs-detail-hint { flex: 1; min-width: 0; font-size: 12px; color: var(--bs-fg-3); }
+
+/* 添加服务弹层 */
+@keyframes bs-modal-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.bs-modal-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(0, 0, 0, 0.45);
+}
+.bs-modal {
+  width: min(520px, 100%);
+  padding: 18px 20px 16px;
+  background: var(--mgis-surface);
+  border: 1px solid var(--bs-line-2);
+  border-radius: var(--mgis-radius-md, 4px);
+  box-shadow: var(--mgis-shadow);
+  animation: bs-modal-in 0.14s ease-out;
+}
+.bs-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bs-modal-head h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--bs-fg); }
+.bs-modal-hint { margin: 10px 0 12px; font-size: 13px; line-height: 1.65; color: var(--bs-fg-3); }
+.bs-modal-hint code {
+  padding: 1px 5px;
+  background: var(--mgis-surface-chip);
+  border-radius: 3px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  color: var(--bs-fg-2);
+}
+.bs-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  background: var(--mgis-bg);
+  border: 1px solid var(--bs-line-2);
+  border-radius: 3px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--bs-fg);
+  outline: none;
+}
+.bs-input:focus { border-color: var(--mgis-accent); box-shadow: 0 0 0 2px var(--mgis-accent-soft); }
+.bs-input::placeholder { color: var(--mgis-text-faint); }
+.bs-modal-error { margin-top: 8px; font-size: 12px; line-height: 1.5; color: var(--mgis-danger); word-break: break-word; }
+.bs-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
 .bs-crumb {
   min-width: 0;
@@ -346,7 +516,7 @@ button.bs-file:hover { background: rgba(255, 255, 255, 0.045); }
 .bs-note code,
 .bs-kv code {
   padding: 1px 5px;
-  background: #2a2a2a;
+  background: var(--mgis-surface-chip);
   border-radius: 3px;
   font-family: Consolas, "Courier New", monospace;
   font-size: 12px;
@@ -363,6 +533,41 @@ button.bs-file:hover { background: rgba(255, 255, 255, 0.045); }
 .bs-kv dt { color: var(--bs-fg-3); }
 .bs-kv dd { margin: 0; color: var(--bs-fg-2); word-break: break-all; }
 
+/* --------------------------------------------------------------- 选项 */
+.bs-pref-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: 68ch;
+}
+.bs-pref-text { flex: 1; min-width: 0; }
+.bs-pref-name { font-size: 14px; font-weight: 600; color: var(--bs-fg); }
+.bs-pref-hint { margin-top: 2px; font-size: 12px; color: var(--bs-fg-3); }
+
+.bs-seg {
+  display: flex;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--bs-line-2);
+  border-radius: var(--mgis-radius-xs);
+}
+.bs-seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--mgis-surface);
+  border: 0;
+  font: inherit;
+  font-size: 13px;
+  color: var(--bs-fg-2);
+  cursor: default;
+}
+.bs-seg button + button { border-left: 1px solid var(--bs-line); }
+.bs-seg button:hover { background: var(--mgis-btn-hover); color: var(--bs-fg); }
+.bs-seg button.is-on,
+.bs-seg button.is-on:hover { background: var(--bs-on); color: var(--bs-on-fg); }
+
 /* --------------------------------------------------------------- 提示条 */
 .bs-toast {
   position: fixed;
@@ -371,15 +576,15 @@ button.bs-file:hover { background: rgba(255, 255, 255, 0.045); }
   z-index: 50;
   max-width: 60vw;
   padding: 8px 14px;
-  background: #2f2f2f;
+  background: var(--mgis-overlay);
   border: 1px solid var(--bs-line-2);
   border-left: 3px solid var(--bs-blue);
   border-radius: 3px;
   font-size: 13px;
   color: var(--bs-fg-2);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--mgis-shadow);
 }
-.bs-toast.is-error { border-left-color: #d9544d; color: #f0c4c1; }
+.bs-toast.is-error { border-left-color: var(--mgis-danger); color: var(--mgis-danger); }
 
 /* 窄屏：左栏缩成图标条（文字让给内容），后台页最怕左右都不够 */
 @media (max-width: 820px) {
@@ -389,5 +594,9 @@ button.bs-file:hover { background: rgba(255, 255, 255, 0.045); }
   .bs-nav-label { font-size: 11px; }
   .bs-main { padding: 18px 18px 16px; }
   .bs-card-art { width: 110px; height: 140px; }
+  .bs-cards.is-big { gap: 20px; }
+  .bs-cards.is-big .bs-card { width: 150px; }
+  .bs-cards.is-big .bs-card-art { width: 150px; height: 190px; }
+  .bs-detail { left: 64px; padding: 18px 18px 16px; }
   .bs-toast { left: 76px; }
 }

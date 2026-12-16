@@ -44,10 +44,11 @@ from minigis.catalog.model import (
 )
 from minigis.catalog.maps import (
     CHART_SLOTS, CATALOG_FORMS, Chart, DEFAULT_SLOT, LAYER_FORMS, Layout, MAP_FORMAT,
-    MAP_SUFFIX, MAX_CHARTS, MAX_TABLES, MapDoc, MapError, MapLayer, MapStore, MapView, Share,
+    MAP_SUFFIX, MAP_DIMENSIONS, MAX_CHARTS, MAX_TABLES, MapDoc, MapError, MapLayer, MapStore, MapView, Share,
     ShareStore, Snapshot,
     UNSET as MAP_UNSET,
     parse_charts as parse_map_charts,
+    parse_dimension as parse_map_dimension,
     parse_layers as parse_map_layers, parse_layout as parse_map_layout,
     parse_snapshot as parse_map_snapshot,
     parse_tables as parse_map_tables,
@@ -82,7 +83,8 @@ __all__ = [
     'table_state', 'table_page', 'TableFileError',
     'Service', 'ServiceStore', 'ServiceError', 'MODE_LABEL', 'DEFAULT_HOME', 'UNSET',
     'MapDoc', 'MapLayer', 'MapView', 'MapStore', 'MapError', 'MAP_UNSET',
-    'MAP_SUFFIX', 'MAP_FORMAT', 'read_map_file', 'write_map_file',
+    'MAP_SUFFIX', 'MAP_FORMAT', 'MAP_DIMENSIONS', 'read_map_file', 'write_map_file',
+    'parse_map_dimension',
     'CHART_SLOTS', 'MAX_CHARTS', 'DEFAULT_SLOT', 'Chart', 'parse_map_charts',
     'MAX_TABLES', 'parse_map_tables',
     'Share', 'ShareStore', 'Snapshot', 'parse_map_layers', 'parse_map_view',

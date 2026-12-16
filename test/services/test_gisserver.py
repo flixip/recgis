@@ -81,6 +81,33 @@ def test_convert_guard_is_422(root):
     assert response.status_code == 422
 
 
+def test_inplace_cog_job_replaces_source(root):
+    import time
+
+    path = str(root / "cat" / "big.tif")
+    before = client.post("/api/catalog/inspect", json={"path": path}).json()
+    assert before["is_cog"] is False
+
+    response = client.post("/api/catalog/cog", json={"path": path})
+    assert response.status_code == 200
+    job = response.json()["job"]
+    assert job["tool"] == "cog_inplace"
+    for _ in range(200):
+        job = client.get(f"/api/tools/jobs/{job['id']}").json()["job"]
+        if job["state"] in ("done", "error"):
+            break
+        time.sleep(0.05)
+    assert job["state"] == "done", job["error"]
+    assert job["percent"] == 100 and job["result"]["in_place"] is True
+    after = client.post("/api/catalog/inspect", json={"path": path}).json()
+    assert after["is_cog"] is True and after["ready"] is True
+
+    # 已经是 COG 再提交：直接 422，不白跑一遍
+    again = client.post("/api/catalog/cog", json={"path": path})
+    assert again.status_code == 422
+    assert "已经是 COG" in again.json()["detail"]
+
+
 def test_missing_path_is_404(root):
     response = client.post("/api/catalog/inspect",
                            json={"path": str(root / "cat" / "nope.tif")})

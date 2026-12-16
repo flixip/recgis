@@ -5,9 +5,13 @@
  */
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { applyTheme, initialTheme } from '../../theme'
 import '../../styles.css'
 import './start.css'
 import { StartPage } from './StartPage'
+
+// 开始页也是独立入口：进 React 之前先把上次选的主题挂到 <html>，避免先闪一下浅色
+applyTheme(initialTheme())
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
