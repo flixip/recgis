@@ -24,13 +24,15 @@ import {
 } from '../../view/WindowControls'
 import { applyTheme, initialTheme, type Theme } from '../../theme'
 import {
-  ArrowUpIcon, BackIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon, FolderOpenIcon,
-  GearIcon, GlobeIcon, HomeIcon, InfoIcon, KeyIcon, MapIcon, MoonIcon, PlusIcon, PublishIcon,
-  RasterIcon, RefreshIcon, ServiceIcon, SunIcon, TableIcon, TrashIcon, VectorIcon, XIcon,
+  ArrowUpIcon, BackIcon, ChevronDownIcon, ChevronRightIcon, DownloadIcon, FolderIcon,
+  FolderOpenIcon, GearIcon, GlobeIcon, HomeIcon, InfoIcon, KeyIcon, MapIcon, MoonIcon,
+  PlusIcon, PublishIcon, RasterIcon, RefreshIcon, ServiceIcon, SunIcon, TableIcon,
+  TrashIcon, VectorIcon, XIcon,
 } from '../../view/icons'
 import type {
   BrowseDto, BrowseEntry, CogStateDto, GeeAuthJobDto, GeeConnectivityDto, GeeCredentialDto,
-  GeeSessionDto, MapDimension, MapDto, ResourceKind, ServiceDto, SpaceDto, ToolJobDto,
+  GeeDatasetIndexDto, GeeSessionDto, MapDimension, MapDto, ResourceKind, ServiceDto, SpaceDto,
+  ToolJobDto,
 } from '../../contract/types'
 
 /** 进工作台：`/map/{id}`；`draft` 是一张还没存过的新图 */
@@ -67,6 +69,12 @@ function stamp(seconds: number): string {
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} `
     + `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
 
 const MODE_LABEL: Record<string, string> = {
@@ -236,7 +244,9 @@ function GeeProjectEditor({
 }
 
 export function StartPage() {
-  const [pane, setPane] = useState<Pane>('start')
+  const [pane, setPane] = useState<Pane>(() => (
+    new URLSearchParams(window.location.search).get('pane') === 'gee' ? 'gee' : 'start'
+  ))
   const [roots, setRoots] = useState<string[]>([])
   const [services, setServices] = useState<ServiceDto[]>([])
   const [maps, setMaps] = useState<MapDto[]>([])
@@ -271,10 +281,12 @@ export function StartPage() {
   const [geeCred, setGeeCred] = useState<GeeCredentialDto | null>(geeCachedCheck?.cred ?? null)
   const [geeAuth, setGeeAuth] = useState<GeeAuthJobDto | null>(null)
   const [geeSession, setGeeSession] = useState<GeeSessionDto | null>(null)
+  const [geeIndex, setGeeIndex] = useState<GeeDatasetIndexDto | null>(null)
   const geeCheckSeq = useRef(0)
   const geeAutoEntered = useRef(false)
   const geeAuthRunning = geeAuth?.state === 'running'
   const geeSessionInitializing = geeSession?.state === 'initializing'
+  const geeIndexDownloading = geeIndex?.downloading === true
 
   const say = (kind: 'ok' | 'error', text: string) => setNotice({ kind, text })
 
@@ -354,6 +366,15 @@ export function StartPage() {
       setGeeSession(await api.geeSessionStatus())
     } catch {
       /* 会话状态读不到时保留原样，不打断凭据页 */
+    }
+  }, [])
+
+  /* GEE 数据集索引：本地检查不联网；下载由后端后台线程跑，页面轮询状态 */
+  const refreshGeeIndex = useCallback(async () => {
+    try {
+      setGeeIndex(await api.geeDatasetIndexStatus())
+    } catch {
+      /* 本地状态读不到时保留原样，不打断凭据页 */
     }
   }, [])
 
@@ -472,6 +493,57 @@ export function StartPage() {
     return () => { stopped = true; window.clearTimeout(timer) }
   }, [geeSessionInitializing])
 
+  /* 每次进入 GEE 页都检查一次本地有没有数据集索引（只读本地文件，不联网） */
+  useEffect(() => {
+    if (pane !== 'gee') return
+    void refreshGeeIndex()
+  }, [pane, refreshGeeIndex])
+
+  /* 索引下载轮询：400ms 一次，离开 GEE 页也继续跑，结束后停 */
+  useEffect(() => {
+    if (!geeIndexDownloading) return
+    let stopped = false
+    let timer = 0
+    const tick = () => {
+      timer = window.setTimeout(() => {
+        void api.geeDatasetIndexStatus()
+          .then((index) => {
+            if (stopped) return
+            setGeeIndex(index)
+            if (index.downloading) {
+              tick()
+              return
+            }
+            if (index.state === 'ready') {
+              say(index.detail ? 'error' : 'ok',
+                index.detail ? `GEE 数据集索引更新失败：${index.detail}`
+                  : 'GEE 数据集索引已更新')
+            } else if (index.state === 'error') {
+              say('error', `GEE 数据集索引下载失败：${index.detail ?? '未知错误'}`)
+            }
+          })
+          .catch((error: Error) => {
+            if (stopped) return
+            setGeeIndex((cur) => cur ? {
+              ...cur, state: 'error', downloading: false,
+              message: 'GEE 数据集索引状态查询失败', detail: error.message,
+            } : cur)
+          })
+      }, 400)
+    }
+    tick()
+    return () => { stopped = true; window.clearTimeout(timer) }
+  }, [geeIndexDownloading])
+
+  const startGeeIndexDownload = async () => {
+    setNotice(null)
+    try {
+      setGeeIndex(await api.geeDatasetIndexDownload())
+    } catch (error) {
+      say('error', `启动 GEE 数据集索引下载失败：${(error as Error).message}`)
+    }
+  }
+
   const handleGeeCredSaved = (cred: GeeCredentialDto) => {
     setGeeCred(cred)
     updateCachedGeeCred(cred)
@@ -490,6 +562,7 @@ export function StartPage() {
   const refreshGeePane = () => {
     void runGeeCheck()
     void refreshGeeSession()
+    void refreshGeeIndex()
   }
 
   /** 走目录。判据在后端 Rule 那一条，这里只负责把结果摆出来 */
@@ -1120,6 +1193,16 @@ export function StartPage() {
     : geeSessionState === 'initializing' ? 'is-warn'
       : geeSessionState === 'error' ? 'is-bad' : 'is-muted'
   const geeProjectLocked = geeAuthRunning || geeSessionInitializing
+  const geeIndexState = geeIndex?.state ?? null
+  const geeIndexBadge = geeIndexState === 'ready' ? 'is-ok'
+    : geeIndexState === 'downloading' ? 'is-warn'
+      : geeIndexState === 'error' ? 'is-bad' : 'is-muted'
+  const geeIndexSourceMeta = geeIndex && geeIndex.sources.length > 0
+    ? geeIndex.sources.map((source) => {
+      const label = source.id === 'ee' ? '官方' : source.id === 'community' ? '社区' : source.label
+      return `${label} ${source.count.toLocaleString()} 条`
+    }).join(' · ')
+    : ''
 
   const geePane = (
     <>
@@ -1400,6 +1483,103 @@ export function StartPage() {
           )}
         </>
       )}
+
+      <section className="bs-sec bs-gee-sec" data-testid="gee-dataset-index-section">
+        <div className="bs-gee-head">
+          <h2>GEE 数据集索引</h2>
+          <span className={`bs-gee-badge ${geeIndexBadge}`}>
+            {!geeIndex ? '检查中'
+              : geeIndex.downloading ? '下载中'
+                : geeIndex.state === 'ready' && geeIndex.present ? '已就绪'
+                  : geeIndex.state === 'error' ? '下载失败' : '未下载'}
+          </span>
+        </div>
+        <div className="bs-gee-card">
+          {!geeIndex ? (
+            <div className="bs-gee-row">
+              <span>正在检查本地 GEE 数据集索引…</span>
+            </div>
+          ) : geeIndex.downloading ? (
+            <>
+              <div className="bs-gee-row">
+                <span>正在下载 GEE 数据集索引…</span>
+                <span className="bs-gee-meta">
+                  已等待 {Math.max(1, Math.round(geeIndex.elapsed_ms / 1000))} 秒
+                </span>
+              </div>
+              <div className="bs-gee-meta">
+                从 geemap 同源的官方目录与社区目录下载元数据（合计约几 MB），不包含影像文件；
+                完成后可在「数据 → 检索」离线使用。
+              </div>
+              <div className="bs-gee-actions">
+                <button className="bs-btn is-primary" disabled>
+                  <span className="bs-spinner is-small" aria-hidden="true" />
+                  <span>正在下载…</span>
+                </button>
+                <span className="bs-gee-inline-note">
+                  下载在后端后台执行，离开这一页也会继续。
+                </span>
+              </div>
+            </>
+          ) : geeIndex.present ? (
+            <>
+              <div className="bs-gee-row">
+                <span>本地已有 GEE 数据集索引，可离线检索官方与社区数据集</span>
+                <span className="bs-gee-meta">
+                  {geeIndex.count.toLocaleString()} 条 · {formatBytes(geeIndex.size_bytes)}
+                </span>
+              </div>
+              <div className="bs-gee-meta">
+                更新于 {stamp(geeIndex.updated_at ?? 0)}
+                {geeIndexSourceMeta ? ` · ${geeIndexSourceMeta}` : ''}
+              </div>
+              {geeIndex.detail && (
+                <div className="bs-gee-meta is-warn">
+                  上次更新失败：{geeIndex.detail}，继续使用现有索引。
+                </div>
+              )}
+              <div className="bs-gee-meta">
+                索引只保存目录元数据；在「数据 → 检索」里按关键词离线查询。文件：
+                <code>{geeIndex.path}</code>
+              </div>
+              <div className="bs-gee-actions">
+                <button className="bs-btn" onClick={() => void startGeeIndexDownload()}>
+                  <RefreshIcon size={13} /><span>更新索引</span>
+                </button>
+                <span className="bs-gee-inline-note">
+                  手动更新会重新下载两份目录；失败时保留现有索引。
+                </span>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="bs-gee-row">
+                <span>
+                  {geeIndex.state === 'error'
+                    ? '本地 GEE 数据集索引不可用'
+                    : '本地还没有 GEE 数据集索引'}
+                </span>
+              </div>
+              <div className={`bs-gee-meta${geeIndex.state === 'error' && geeIndex.detail ? ' is-bad' : ''}`}>
+                {geeIndex.state === 'error' && geeIndex.detail
+                  ? geeIndex.detail
+                  : '下载后会把官方与社区数据集目录保存到本地（约几 MB）；「数据 → 检索」完全离线，不会自动联网。'}
+              </div>
+              <div className="bs-gee-actions">
+                <button className="bs-btn is-primary" onClick={() => void startGeeIndexDownload()}>
+                  <DownloadIcon size={13} />
+                  <span>{geeIndex.state === 'error' ? '重试下载' : '下载数据集索引'}</span>
+                </button>
+                <span className="bs-gee-inline-note">
+                  {geeIndex.state === 'error'
+                    ? '下载成功后会显示数据集数量、大小与更新时间。'
+                    : '下载需要能访问 GitHub 原始文件目录；只下载目录元数据。'}
+                </span>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
     </>
   )
 

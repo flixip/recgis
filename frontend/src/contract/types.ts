@@ -730,3 +730,72 @@ export interface GeeSessionDto {
   ee_version: string | null
   has_session: boolean
 }
+
+/* 与 minigis/gee/dataset_index.py 对位：本地数据集目录与离线检索。 */
+export type GeeDatasetIndexState = 'missing' | 'downloading' | 'ready' | 'error'
+
+export interface GeeDatasetIndexSourceDto {
+  id: string
+  label: string
+  url: string
+  raw_count: number
+  count: number
+  fetched_at: number
+}
+
+export interface GeeDatasetRecommendationDto {
+  id: string
+  label: string
+  query: string
+}
+
+export interface GeeDatasetIndexDto {
+  state: GeeDatasetIndexState
+  message: string
+  detail: string | null
+  present: boolean
+  downloading: boolean
+  count: number
+  updated_at: number | null
+  size_bytes: number
+  schema_version: number | null
+  path: string
+  sources: GeeDatasetIndexSourceDto[]
+  started_at: number | null
+  elapsed_ms: number
+  recommendations: GeeDatasetRecommendationDto[]
+}
+
+export type GeeDatasetType = 'image_collection' | 'image' | 'table'
+
+export interface GeeDatasetDto {
+  id: string
+  title: string
+  provider: string
+  source: string
+  type: GeeDatasetType
+  tags: string[]
+  start_date: string | null
+  end_date: string | null
+  thumbnail_url: string | null
+  asset_url: string | null
+  docs_url: string | null
+  sample_code: string | null
+  license: string | null
+  thematic_group: string | null
+  snippet: string
+}
+
+export interface GeeDatasetSearchHitDto extends GeeDatasetDto {
+  score: number
+  match_reasons: string[]
+}
+
+export interface GeeDatasetSearchDto {
+  query: string
+  total: number
+  returned: number
+  total_indexed: number
+  updated_at: number | null
+  results: GeeDatasetSearchHitDto[]
+}

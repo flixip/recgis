@@ -31,8 +31,11 @@
 - [x] 项目 ID 手填与修改：OAuth 只返回令牌、不返回项目；凭据页显示项目来源，无项目时提示并展开输入框，支持项目编号或粘贴 `projects/xxx`（保存时规范化为裸 ID），写入 Earth Engine 配置文件 `project` 字段；手填项目优先于 ADC 的 `quota_project_id` 与环境变量，重新授权时保留已有 `project`（`POST /api/gee/project`，前端已实测）
 - [x] 引擎会话（2026-12-22）：`minigis/gee/session.py` 封装延迟导入 `ee` 并调用 `ee.Initialize(project=...)`，后台线程异步初始化并把会话保留在当前后端进程内（`GET /api/gee/session`、`POST /api/gee/session/init`），供后续 GEE 工具通过 `require_ee()` 复用；项目 ID 或凭据更新时自动失效；`ee` 冷导入时避开 `packages_distributions()` 全量扫描，显式使用系统代理，错误信息脱敏（真实凭据走通初始化与 `ee.Number(1).add(2).getInfo()`）
 - [x] GEE 凭证页检查缓存与图标（2026-12-22）：GEE 页只在首次进入且无缓存时自动检查连通性与凭据，结果存 `sessionStorage`，切页 / 刷新 / 再次进入不重复检查，仅「重新检查」主动更新并刷新会话状态；左栏「新建」图标改为地图 SVG
+- [x] GEE 数据集索引（2026-12-22）：调研确认 geemap 的 `search_ee_data` 每次联网请求官方与社区两份 GitHub 目录且无缓存，因此不 import geemap；`minigis/gee/dataset_index.py` 手动下载同源目录并归一化过滤（去 folder / bigquery_table，feature_collection 归 table），原子写入 `<MINIGIS_HOME>/gee/datasets.json`（实测 5,282 条、约 4.26 MB），更新失败保留旧索引；`GET /api/gee/dataset-index`、`POST /api/gee/dataset-index/download`；开始页「GEE 凭证」新增「GEE 数据集索引」区块，进入自动查本地、缺索引手动下载 / 更新
+- [x] 离线数据集检索（2026-12-22）：`GET /api/gee/dataset-index/search?q=&type=&limit=` 只读本地索引，字段加权 + 多词 + 短语 + 中文意图同义词 + 推荐预设，返回类型 / 来源 / 匹配理由；工作台「数据」页签新增 GEE「检索」按钮，`GeeDatasetDialog` 在缺索引时提示回开始页的「GEE 凭证」下载（支持 `/?pane=gee` 直达），有索引时提供推荐预设、关键词检索、类型筛选、结果详情与复制 ID
 - [ ] 先讨论并定方案：首版具体引入哪些能力（AOI / 时间 / 云量筛选、结果预览、按 AOI 下载裁切为 COG）
 - [ ] 定接入形态：当前 `ee` 在主后端进程内延迟导入，缺包时初始化报错；后续评估是否移入独立可选环境 / 子进程，并把已定型的 GEE 能力包成工具在工作台借道加能力
+- [ ] 数据集索引检索结果接入 GEE 工具：选中数据集后的波段 / 时间 / 云量筛选、缩略图或地图预览、加入地图与加入导图
 - [ ] 查询结果列表与缩略图/地图预览
 - [ ] 异步导出任务：进度、取消、失败重试、配额/限流提示
 - [ ] 下载产物落入本地 catalog，复用现有渲染、镶嵌与分享链路

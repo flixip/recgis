@@ -98,6 +98,23 @@ export const KeyIcon = ({ size = 14, className }: IconProps) => (
   </svg>
 )
 
+/** 检索：放大镜（数据页签的 GEE 数据集检索入口） */
+export const SearchIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="10.6" cy="10.6" r="6.2" />
+    <path d="m15.3 15.3 4.2 4.2" />
+  </svg>
+)
+
+/** 下载：箭头落进托盘 */
+export const DownloadIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 4v10" />
+    <path d="m7.6 10.1 4.4 4.4 4.4-4.4" />
+    <path d="M4.8 19.2h14.4" />
+  </svg>
+)
+
 export const PlusIcon = ({ size = 14, className }: IconProps) => (
   <svg {...base(size)} className={className}>
     <path d="M12 5v14M5 12h14" />

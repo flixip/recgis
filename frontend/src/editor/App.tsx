@@ -9,6 +9,7 @@ import { MapCanvas } from '../view/MapCanvas'
 import { mapEngineOf } from '../view/map/engine'
 import { ZoomPad } from '../view/ZoomPad'
 import { AddDataDialog } from './AddDataDialog'
+import { GeeDatasetDialog } from './GeeDatasetDialog'
 import { FolderPicker } from './FolderPicker'
 import { NewMapDialog } from './NewMapDialog'
 import { LayerPane, LayerPanel } from './LayerPanel'
@@ -243,6 +244,8 @@ export function App() {
   const [picking, setPicking] = useState(false)
   /** 「添加数据」浮层：从这台机器上挑一个文件加进图里（工程走打开，数据走发布并上图） */
   const [addDataOpen, setAddDataOpen] = useState(false)
+  /** GEE 数据集检索：使用本地索引离线查询 */
+  const [geeSearchOpen, setGeeSearchOpen] = useState(false)
   /** 外面要「添加服务」那块：每按一次换一个数，功能区收到了就切到数据页并展开 */
   const [wantAddService, setWantAddService] = useState(0)
   const [serviceOpen, setServiceOpen] = useState<{ service: ServiceDto; tab?: ServiceTab } | null>(null)
@@ -925,6 +928,7 @@ export function App() {
               onAddPath={onMount}
               onAddData={() => setAddDataOpen(true)}
               onPublishUrl={onPublishUrl}
+              onSearchGeeDatasets={() => setGeeSearchOpen(true)}
               wantAddService={wantAddService}
               mode={mode}
               shareView={shareView}
@@ -1285,6 +1289,13 @@ export function App() {
         <AddDataDialog space={space} roots={roots}
                        onPick={(path, kind) => { setAddDataOpen(false); onAddFile(path, kind) }}
                        onClose={() => setAddDataOpen(false)} />
+      )}
+
+      {/* GEE 数据集检索：索引在本地，检索完全离线；缺索引时提示回开始页下载 */}
+      {geeSearchOpen && (
+        <GeeDatasetDialog
+          onClose={() => setGeeSearchOpen(false)}
+          onGoStart={() => { window.location.href = '/?pane=gee' }} />
       )}
 
       {/* 文件后台页：盖住整个工作台（地图留在后面渐隐），左栏一条导航、右栏一屏一件事 */}

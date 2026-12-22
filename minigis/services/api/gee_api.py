@@ -6,6 +6,7 @@ from typing import Any
 from fastapi import APIRouter, Body, HTTPException
 
 from minigis.gee import credentials as gee
+from minigis.gee import dataset_index
 from minigis.gee import session as gee_session
 
 router = APIRouter()
@@ -60,5 +61,29 @@ def api_gee_session_init(body: dict[str, Any] | None = Body(default=None)) -> di
     force = bool((body or {}).get("force"))
     try:
         return gee_session.start_initialize(force=force)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/api/gee/dataset-index")
+def api_gee_dataset_index_status() -> dict[str, Any]:
+    """本地 GEE 数据集索引状态（自动检查是否存在，不联网）。"""
+    return dataset_index.snapshot()
+
+
+@router.post("/api/gee/dataset-index/download")
+def api_gee_dataset_index_download() -> dict[str, Any]:
+    """手动下载 / 更新 GEE 数据集索引（后台线程执行，状态靠 GET 轮询）。"""
+    return dataset_index.start_download()
+
+
+@router.get("/api/gee/dataset-index/search")
+def api_gee_dataset_index_search(q: str = "", limit: int = 20,
+                                 type: str | None = None) -> dict[str, Any]:
+    """在本地 GEE 数据集索引里做离线相关性检索。"""
+    try:
+        return dataset_index.search(q, limit=limit, dataset_type=type)
+    except dataset_index.DatasetIndexMissingError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

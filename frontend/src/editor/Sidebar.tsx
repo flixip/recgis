@@ -15,7 +15,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   BackIcon, BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, FolderOpenIcon,
   FormulaIcon, GearIcon, GlobeIcon, LocateIcon, MapIcon, MinusIcon, MosaicIcon, MoonIcon, PanelIcon,
-  PlusIcon, RefreshIcon, SaveIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
+  PlusIcon, RefreshIcon, SaveIcon, SearchIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
   TableIcon, ToolIcon, XIcon,
 } from '../view/icons'
 import type { MapDimension } from '../contract/types'
@@ -199,6 +199,8 @@ export function NavBar(props: {
   onAddData: () => void
   /** 添加服务：粘一个 XYZ 模板建外部服务（从按钮底下掉出来的那块） */
   onPublishUrl: (url: string) => void
+  /** GEE 数据集：打开离线检索面板（数据来自开始页下载的本地索引） */
+  onSearchGeeDatasets: () => void
   /** 外面（目录里的 +）要把「添加服务」那块叫出来时，换一个数传进来 */
   wantAddService?: number
 
@@ -475,6 +477,12 @@ export function NavBar(props: {
                 <RButton icon={<PanelIcon size={17} />} label="目录"
                          on={props.catalogOpen} title="展开 / 收起目录侧栏"
                          onClick={props.onCatalog} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="GEE">
+                <RButton icon={<SearchIcon size={17} />} label="检索"
+                         title="检索 GEE 数据集（本地离线索引，不联网）"
+                         onClick={props.onSearchGeeDatasets} />
               </RGroup>
               <span className="mgis-rsep" />
               <RGroup name="底图" dock={pop === 'base' && (

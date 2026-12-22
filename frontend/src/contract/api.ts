@@ -6,7 +6,7 @@
 import type {
   BrowseDto, ChartDataDto, ChartSpecDto, ChartSuggestionDto, ClassifyDto, CogStateDto,
   ConversionDto, Counts, DeletionDto, ExpressionDto, GeeAuthJobDto, GeeConnectivityDto,
-  GeeCredentialDto, GeeSessionDto,
+  GeeCredentialDto, GeeDatasetIndexDto, GeeDatasetSearchDto, GeeDatasetType, GeeSessionDto,
   LegendConfigDto, LegendDto, MapDimension, MapDto, MapLayoutDto, MapsDto, MosaicDto, RampDto, RasterInfoDto,
   ServiceDto, ShareViewDto, SpaceDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto,
   ToolInfoDto,
@@ -292,4 +292,15 @@ export const api = {
 
   geeSessionInit: (force = false) =>
     request<GeeSessionDto>('/api/gee/session/init', json({ force })),
+
+  geeDatasetIndexStatus: () => request<GeeDatasetIndexDto>('/api/gee/dataset-index'),
+
+  geeDatasetIndexDownload: () =>
+    request<GeeDatasetIndexDto>('/api/gee/dataset-index/download', { method: 'POST' }),
+
+  geeDatasetSearch: (query: string, type?: GeeDatasetType | '') => {
+    const params = new URLSearchParams({ q: query, limit: '20' })
+    if (type) params.set('type', type)
+    return request<GeeDatasetSearchDto>(`/api/gee/dataset-index/search?${params.toString()}`)
+  },
 }
