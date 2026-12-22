@@ -187,6 +187,8 @@ export interface GeeServiceLayerDto {
   palette?: string[]
   /** visualize 的显式可视化参数；autovisualize 没有，运行时采样计算 */
   vis_params?: Record<string, unknown>
+  /** 该输出影像自身的 WGS84 四至；老服务没有时退回 config.bounds */
+  bounds?: [[number, number], [number, number]] | null
 }
 
 export interface GeeServiceConfigDto {
@@ -194,7 +196,7 @@ export interface GeeServiceConfigDto {
   dataset_type: 'image_collection' | 'image'
   operators: Array<{ name: string; params: Record<string, unknown> }>
   layers: GeeServiceLayerDto[]
-  /** filterBounds / clip 几何快照的 WGS84 四至，给 Leaflet 挡视野外瓦片与取景 */
+  /** filterBounds / clip 几何快照的 AOI 四至；出图层自身范围缺失时的兜底 */
   bounds: [[number, number], [number, number]] | null
 }
 

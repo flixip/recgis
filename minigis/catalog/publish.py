@@ -298,6 +298,31 @@ class ServiceStore:
             self._save(items)
             return changed
 
+    def update_gee_layer_bounds(
+        self, sid: str, bounds_by_layer: dict[str, list[list[float]]],
+    ) -> Service | None:
+        """写回 GEE 各出图层影像自身的范围；只是元数据修正，不升 rev（瓦片未变）。"""
+        with self._lock:
+            items = self._load()
+            service = items.get(sid)
+            if service is None or service.source != "gee" or not isinstance(service.gee, dict):
+                return service
+            gee = copy.deepcopy(service.gee)
+            changed = False
+            for layer in gee.get("layers") or []:
+                if not isinstance(layer, dict):
+                    continue
+                bounds = bounds_by_layer.get(str(layer.get("id") or ""))
+                if bounds and layer.get("bounds") != bounds:
+                    layer["bounds"] = bounds
+                    changed = True
+            if not changed:
+                return service
+            updated = replace(service, gee=gee, updated_at=time.time())
+            items[sid] = updated
+            self._save(items)
+            return updated
+
     def delete(self, sid: str) -> bool:
         with self._lock:
             items = self._load()

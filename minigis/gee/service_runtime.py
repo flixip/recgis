@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import base64
+import copy
 import hashlib
 import json
 import re
@@ -20,7 +21,8 @@ from . import credentials as credentials_mod
 from . import session as session_mod
 from .operators import (
     LAYER_OPS, METADATA_OPS, OPERATOR_SPECS, REDUCE_OPS, START_TYPE,
-    GeeRuntimeError, clip_custom_geometry, filter_bounds_geometry, layer_config_of,
+    GeeRuntimeError, clip_custom_geometry, filter_bounds_geometry, geojson_bounds,
+    layer_config_of,
 )
 
 _MAPID_TTL = 3 * 3600
@@ -153,6 +155,60 @@ def final_type_of(config: dict[str, Any]) -> str:
         if spec and spec.get("output") != "SAME":
             current = spec["output"]
     return current
+
+
+# ------------------------------------------------------------------ 影像自身范围
+
+def _image_bounds(image: Any) -> list[list[float]] | None:
+    """输出 Image 自身 footprint 的 WGS84 四至，形状同 Leaflet bounds。
+
+    不能用 filterBounds 的矢量范围代替：筛选只决定选哪些景，最终影像可能只
+    盖住其中一小块（例如 5 景 first + clip），取景应贴着真正有数据的范围。
+    """
+    try:
+        info = image.geometry().bounds().getInfo()
+    except Exception:  # noqa: BLE001
+        return None
+    return geojson_bounds(info)
+
+
+def resolve_layer_bounds(config: dict[str, Any]) -> dict[str, list[list[float]]]:
+    """每个出图层 Image 的实际范围：{layer_id: [[south, west], [north, east]]}。"""
+    ee = _ee()
+    try:
+        _obj, outputs = compile_chain(ee, config)
+    except Exception:  # noqa: BLE001
+        return {}
+    found: dict[str, list[list[float]]] = {}
+    for output in outputs:
+        layer = output.get("layer") or {}
+        layer_id = str(layer.get("id") or "")
+        bounds = _image_bounds(output.get("image"))
+        if layer_id and bounds:
+            found[layer_id] = bounds
+    return found
+
+
+def with_layer_bounds(config: dict[str, Any]) -> dict[str, Any]:
+    """发布前给每个出图层补上 Image 自身范围；算不出来的层保持原样（走 AOI 兜底）。"""
+    found = resolve_layer_bounds(config)
+    if not found:
+        return config
+    updated = copy.deepcopy(config)
+    for layer in updated.get("layers") or []:
+        if not isinstance(layer, dict):
+            continue
+        bounds = found.get(str(layer.get("id") or ""))
+        if bounds:
+            layer["bounds"] = bounds
+    return updated
+
+
+def layers_missing_bounds(config: dict[str, Any]) -> bool:
+    """老服务没有 layers[].bounds 时需要补算（有出图层才算）。"""
+    layers = [layer for layer in (config.get("layers") or [])
+              if isinstance(layer, dict) and layer.get("id")]
+    return bool(layers) and any(not isinstance(layer.get("bounds"), list) for layer in layers)
 
 
 # ------------------------------------------------------------------ 自动拉伸（2%–98%）
@@ -497,7 +553,7 @@ def run_preview(config: dict[str, Any]) -> dict[str, Any]:
         }
 
     layers: list[dict[str, Any]] = []
-    bounds = config.get("bounds")
+    fallback_bounds = config.get("bounds")
     for output in outputs:
         layer = output["layer"]
         image = output["image"]
@@ -507,6 +563,8 @@ def run_preview(config: dict[str, Any]) -> dict[str, Any]:
             vis = dict(layer.get("vis_params") or {})
         else:
             vis = _auto_vis_params(ee, image, layer, config)
+        # 缩略图跟着影像自身范围走；没有 footprint 的层才退回 AOI
+        bounds = _image_bounds(image) or fallback_bounds
         preview = _thumb_data_url(image, vis, bounds, layer_name)
         layers.append({
             "id": layer_id,

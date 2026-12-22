@@ -203,13 +203,32 @@ def api_mosaic(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
 
 @router.get("/api/services")
 def api_services(path: str | None = None) -> dict[str, Any]:
-    """服务列表。stale=True 表示真源已经不在了（服务还留着，点开才 404）。"""
+    """服务列表。stale=True 表示真源已经不在了（服务还留着，点开才 404）。
+
+    旧版 GEE 服务没有 layers[].bounds：会话已就绪时顺手补算并写回，
+    后续前端取景就贴各输出影像自身范围。
+    """
     items = state.SERVICES.all()
     if path:
         target = Path(path).expanduser()
         items = [s for s in items if s.path is not None and s.path == target]
+    items = [_backfill_gee_bounds(service) for service in items]
     return {"services": [s.to_dict() for s in items],
             "home": state.SERVICES.path.parent.as_posix()}
+
+
+def _backfill_gee_bounds(service):
+    if service.source != "gee" or not isinstance(service.gee, dict):
+        return service
+    from minigis.gee import service_runtime as gee_runtime  # noqa: PLC0415
+    from minigis.gee import session as gee_session  # noqa: PLC0415
+    if gee_session.get_ee() is None or not gee_runtime.layers_missing_bounds(service.gee):
+        return service
+    try:
+        bounds = gee_runtime.resolve_layer_bounds(service.gee)
+        return state.SERVICES.update_gee_layer_bounds(service.id, bounds) or service
+    except Exception:  # noqa: BLE001
+        return service
 
 
 @router.post("/api/services")

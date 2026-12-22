@@ -31,6 +31,21 @@ class _FakeHttp:
         return _FakeResponse()
 
 
+class _FakeBounds:
+    def getInfo(self):
+        return {
+            "type": "Polygon",
+            "coordinates": [[
+                [113.7, 34.7], [113.9, 34.7], [113.9, 34.8], [113.7, 34.8], [113.7, 34.7],
+            ]],
+        }
+
+
+class _FakeGeometry:
+    def bounds(self):
+        return _FakeBounds()
+
+
 class _FakeImage:
     def __init__(self, dataset_id: str):
         self.dataset_id = dataset_id
@@ -42,6 +57,9 @@ class _FakeImage:
 
     def select(self, _bands):
         return self
+
+    def geometry(self):
+        return _FakeGeometry()
 
     def getThumbURL(self, params: dict) -> str:
         self.thumb_params.append(dict(params))
@@ -102,7 +120,8 @@ def test_run_preview_reevaluates_every_call_and_returns_png_data_url(monkeypatch
     params = fake_ee.images[0].thumb_params[0]
     assert params["dimensions"] == 420
     assert params["format"] == "png"
-    assert params["region"] == [113.6, 34.6, 114.1, 34.95]
+    # 预览用影像自身 footprint，不用 clip/filterBounds 的 AOI 大框（113.6..114.1）
+    assert params["region"] == [113.7, 34.7, 113.9, 34.8]
     assert params["bands"] == ["elevation"]
     assert params["min"] == 0.0 and params["max"] == 3000.0
     assert second["layers"][0]["preview"] == layer["preview"]

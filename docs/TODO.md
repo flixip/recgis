@@ -37,6 +37,7 @@
 - [x] GEE 发布弹窗数据源算子化（2026-12-23）：`GeeServiceDialog` 左右分区（左表格式算子清单 + 右侧级联参数区），把「影像集合 / 单景影像」做成链首数据源算子；影像集合算子内置数据集 ID、起止日期、空间范围矢量下拉、数量上限（默认 500）4 个必填项，发布时前端展开回 `filterDate/filterBounds/limit` 后端契约；类型推导按源算子输出（ImageCollection / Image）实时校验下游算子，不可用算子置灰并注明原因；删改数据源后保留并恢复上次填写的数据集与筛选值；真实发布链路与 Playwright 实测通过
 - [x] GEE 发布弹窗算子下拉级联过滤（2026-12-23）：下拉不再列出不兼容算子并置灰，改为按当前链输出过滤——无数据源只显示影像集合 / 单景影像两个源算子；输出 ImageCollection 只显示入参含 ImageCollection 的算子；输出 Image 只显示入参含 Image 的算子（波段选择、裁剪、visualize、autovisualize）；添加 SAME 类型算子后候选随当前输出实时更新
 - [x] GEE 发布弹窗发布前运行（2026-12-23）：新增 `POST /api/gee/run`（与发布同入参，不落盘服务、不创建服务）；`service_runtime.run_preview` 每次重新 `compile_chain` 求值（GEE 惰性求值，可反复运行），有出图层用 `ee.Image.getThumbURL`（dimensions 420、按 bounds 取 region）取 PNG 转 data URL，无出图层返回最终对象 `getInfo()` JSON；发布弹窗底部在「取消 / 发布服务」之间新增「运行」按钮（运行后变「重新运行」），弹窗内「运行结果」区展示图层预览卡片或复用 `GeeReprTree` 展示 getInfo 对象树；修改配置后旧结果保留并提示「配置已变更，再运行一次更新结果」；运行中禁止编辑/发布、显示进度，失败展示 GEE 错误；新增 `test/gee/test_run_preview.py` 覆盖重复求值、缩略图参数、无出图层 getInfo 与错误信息
+- [x] GEE 图层取景改用影像自身 bbox（2026-12-23）：发布时按每个输出 `ee.Image` 自身 footprint 计算 `layers[].bounds` 存入服务配置（AOI `gee.bounds` 仅作兜底），地图加入/定位、单服务预览、分享投影按子图层取各自范围；旧版已发布服务在 GEE 会话就绪后读取 `/api/services` 时补算并写回（不升 rev）；`run_preview` 缩略图取景同步用图层自身范围；新增 `test/gee/test_layer_bounds.py` 与真实 GEE / Playwright 实测（原河南省 AOI 服务加入地图直接缩放到影像范围 12.0 级）
 - [ ] 先讨论并定方案：首版具体引入哪些能力（AOI / 时间 / 云量筛选、结果预览、按 AOI 下载裁切为 COG）
 - [ ] 定接入形态：当前 `ee` 在主后端进程内延迟导入，缺包时初始化报错；后续评估是否移入独立可选环境 / 子进程，并把已定型的 GEE 能力包成工具在工作台借道加能力
 - [ ] 数据集索引检索结果接入 GEE 工具：选中数据集后的波段 / 时间 / 云量筛选、缩略图或地图预览、加入地图与加入导图

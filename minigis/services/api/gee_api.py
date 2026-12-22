@@ -186,6 +186,11 @@ def api_gee_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         gee_session.require_ee()
     except gee_session.GeeSessionError as exc:
         raise HTTPException(409, str(exc)) from exc
+    try:
+        # 取景用每个输出影像自己的 footprint，不拿 filterBounds 的 AOI 兜全场
+        config = gee_runtime.with_layer_bounds(config)
+    except Exception:  # noqa: BLE001
+        pass  # 补范围失败不该拦住发布；前端/地图会退回配置里的 AOI 范围
     raw_name = body.get("name")
     name = raw_name.strip() if isinstance(raw_name, str) else None
     service = state.SERVICES.create_gee(config, name=name or None)

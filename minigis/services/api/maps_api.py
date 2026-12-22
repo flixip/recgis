@@ -71,16 +71,37 @@ def _shares_of_map(map_id: str) -> list[str]:
 
 
 
-def _layer_bounds(service) -> list[list[float]] | None:
-    """给 Leaflet 的 bounds：视野外那几格不发请求。算不出来就 null，不拦渲染。"""
-    if service.source == "gee":
-        bounds = service.gee.get("bounds") if isinstance(service.gee, dict) else None
-        if (isinstance(bounds, (list, tuple)) and len(bounds) == 2
-                and all(isinstance(pair, (list, tuple)) and len(pair) == 2
-                        for pair in bounds)):
-            return [[float(bounds[0][0]), float(bounds[0][1])],
-                    [float(bounds[1][0]), float(bounds[1][1])]]
+def _normalized_bounds(raw: Any) -> list[list[float]] | None:
+    """校验并规范成 [[south, west], [north, east]]；不合法就 null。"""
+    if not (isinstance(raw, (list, tuple)) and len(raw) == 2):
         return None
+    try:
+        (south, west), (north, east) = raw
+        return [[float(south), float(west)], [float(north), float(east)]]
+    except (TypeError, ValueError):
+        return None
+
+
+def _layer_bounds(service, sublayer: str | None = None) -> list[list[float]] | None:
+    """给 Leaflet 的 bounds：视野外那几格不发请求。算不出来就 null，不拦渲染。
+
+    GEE 子图层优先用它自己影像 footprint 的四至（发布/补算时存在 layers[].bounds）；
+    没有该字段的旧服务才退回配置里的 AOI 范围（filterBounds / clip 几何）。
+    服务级调用（单服务预览）取各输出图层范围的并集。
+    """
+    if service.source == "gee":
+        gee = service.gee if isinstance(service.gee, dict) else {}
+        layers = [layer for layer in (gee.get("layers") or []) if isinstance(layer, dict)]
+        if sublayer:
+            layer = next((item for item in layers if item.get("id") == sublayer), None)
+            own = _normalized_bounds(layer.get("bounds")) if layer else None
+            return own if own is not None else _normalized_bounds(gee.get("bounds"))
+        boxes = [_normalized_bounds(layer.get("bounds")) for layer in layers]
+        if layers and all(box is not None for box in boxes):
+            valid = [box for box in boxes if box is not None]
+            return [[min(box[0][0] for box in valid), min(box[0][1] for box in valid)],
+                    [max(box[1][0] for box in valid), max(box[1][1] for box in valid)]]
+        return _normalized_bounds(gee.get("bounds"))
     if service.path is None:
         return None
     try:
@@ -293,7 +314,7 @@ def _project_layer(service, item, *, tiles: str | None,
             "source": service.source, "mode": service.mode, "rev": service.rev,
             "visible": item.visible, "opacity": item.opacity,
             "legend": legend, "legend_spec": _share_legend(service),
-            "bounds": _layer_bounds(service),
+            "bounds": _layer_bounds(service, item.sublayer),
             "tiles": tiles, "features": features}
 
 

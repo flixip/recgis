@@ -90,20 +90,24 @@ async function layersOf(
       : gee.layers
     if (onlySublayer && defs.length === 0) throw new Error('这个 GEE 输出图层已经不在服务里了')
     if (defs.length === 0) return { layers: [], note: `GEE 结果服务：${service.name}` }
-    const built = defs.map((def, index): Layer => ({
-      id: layerIdOf(service.id, def.id),
-      service,
-      sublayer: def.id,
-      sublayerName: def.name,
-      kind: 'raster',
-      visible: true,
-      opacity: 1,
-      spec: null,
-      feature: null,
-      tiles: api.geeLayerTileUrl(service.id, def.id, service.rev),
-      color: LAYER_COLORS[index % LAYER_COLORS.length],
-      ...(gee.bounds ? { bounds: gee.bounds } : {}),
-    }))
+    const built = defs.map((def, index): Layer => {
+      // 取景/挡瓦片优先用这层影像自身 footprint，老服务没有才退回 AOI
+      const bounds = def.bounds ?? gee.bounds
+      return {
+        id: layerIdOf(service.id, def.id),
+        service,
+        sublayer: def.id,
+        sublayerName: def.name,
+        kind: 'raster',
+        visible: true,
+        opacity: 1,
+        spec: null,
+        feature: null,
+        tiles: api.geeLayerTileUrl(service.id, def.id, service.rev),
+        color: LAYER_COLORS[index % LAYER_COLORS.length],
+        ...(bounds ? { bounds } : {}),
+      }
+    })
     return {
       layers: built,
       note: built.length === 1
