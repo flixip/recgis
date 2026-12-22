@@ -2757,6 +2757,9 @@ body {
   flex: 1; min-height: 0; overflow: auto; padding: 12px 14px 14px;
   display: flex; flex-direction: column; gap: 10px;
 }
+/* 滚动容器里的列直接子项不要被 flex 压扁，否则长卡片会被挤到重叠 */
+.mgis-gee-body > * { flex: none; }
+.mgis-gee-list > * { flex: none; }
 .mgis-gee-state {
   display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px;
   padding: 34px 16px; text-align: center;
@@ -2818,14 +2821,15 @@ body {
 .mgis-gee-resultfilter { font-size: var(--mgis-fs-sm); color: var(--mgis-accent); }
 .mgis-gee-list { display: flex; flex-direction: column; gap: 8px; }
 .mgis-gee-hit {
-  display: flex; gap: 10px; padding: 10px;
+  display: flex; align-items: stretch; gap: 10px; padding: 10px;
   border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
   background: var(--mgis-surface);
 }
 .mgis-gee-hit:hover { border-color: var(--mgis-line-strong); background: var(--mgis-surface-3); }
 .mgis-gee-hit.is-open { border-color: var(--mgis-accent-soft-line); }
+/* 缩略图固定 142px 宽，高度用 flex 拉伸到占满卡片；图片 cover 铺满不变形 */
 .mgis-gee-hit-thumb {
-  position: relative; flex: 0 0 84px; width: 84px; height: 58px;
+  position: relative; flex: 0 0 142px; width: 142px;
   border-radius: var(--mgis-radius-xs); overflow: hidden;
   background: var(--mgis-surface-chip); border: 1px solid var(--mgis-line-soft);
 }
@@ -2895,12 +2899,6 @@ body {
 .mgis-gee-footnote { font-size: var(--mgis-fs-xs); line-height: 1.5; color: var(--mgis-text-faint); }
 
 @container panel (max-width: 620px) {
-  .mgis-gee-hit { flex-wrap: wrap; }
-  .mgis-gee-hit-thumb { flex-basis: 64px; width: 64px; height: 46px; }
-  .mgis-gee-hit-side {
-    flex-direction: row; align-items: center; justify-content: flex-end;
-    width: 100%; padding-top: 2px;
-  }
   .mgis-gee-toolbar { align-items: flex-start; flex-direction: column; }
   .mgis-gee-searchrow .mgis-btn { padding: 0 10px; }
   .mgis-gee-footer { align-items: flex-start; }
