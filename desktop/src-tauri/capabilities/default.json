@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "minigis 主窗口：允许本机后端页面使用窗口拖拽与最小化/全屏/关闭按钮",
+  "description": "recgis 主窗口：允许本机后端页面使用窗口拖拽与最小化/全屏/关闭按钮",
   "windows": ["main"],
   "permissions": [
     "core:default",

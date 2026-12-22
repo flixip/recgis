@@ -53,7 +53,7 @@ export function SharedMap({ token }: { token: string }) {
             <span className="mgis-share-warn">{doc.missing} 个图层当时已失效</span>
           )}
           <span className="mgis-spacer" />
-          <span className="mgis-share-brand">minigis</span>
+          <span className="mgis-share-brand">recgis</span>
         </header>
       }
     />

@@ -307,7 +307,7 @@ export function MapPage({ mapId, map, services, roots, onBack, onChanged, onCrea
         {header}
         <div className="mgis-pl-empty is-grow">
           这张地图打不开：{error}
-          <em>确认 minigis 在 8001 上跑着（`mgis serve start`）。</em>
+          <em>确认 recgis 在 8001 上跑着（`mgis serve start`）。</em>
         </div>
       </div>
     )

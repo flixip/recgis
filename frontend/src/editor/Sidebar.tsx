@@ -323,7 +323,7 @@ export function NavBar(props: {
         <div className="mgis-brand-block">
           <div className="mgis-brand-row">
             <img className="mgis-brand-icon" src="/icon.png" alt="" />
-            <b className="mgis-brand">minigis</b>
+            <b className="mgis-brand">recgis</b>
           </div>
           <span className="mgis-sub">目录 · 渲染 · 瓦片</span>
         </div>

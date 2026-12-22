@@ -34,6 +34,7 @@ fn port_open(port: u16) -> bool {
 }
 
 fn app_data_dir() -> PathBuf {
+    // 数据目录属于内部路径：沿用 minigis，升级/改名后现有工程与配置不迁移。
     std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."))
@@ -63,7 +64,7 @@ fn find_backend() -> Option<PathBuf> {
             }
         }
     }
-    let resource_fallback = Path::new(r"C:\Program Files\minigis\backend").join(exe);
+    let resource_fallback = Path::new(r"C:\Program Files\recgis\backend").join(exe);
     if resource_fallback.is_file() {
         return Some(resource_fallback);
     }
@@ -208,7 +209,7 @@ fn main() {
                     .map_err(|err| format!("无效的本地地址：{err}"))?;
                 let _ = &setup_log;
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                    .title("minigis")
+                    .title("recgis")
                     /* 系统原生标题栏去掉，窗口按钮由工作台自己的标题栏提供，
                        免得两条标题栏叠在一起 */
                     .decorations(false)
@@ -217,7 +218,7 @@ fn main() {
                     .center()
             } else {
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                    .title("minigis")
+                    .title("recgis")
                     .inner_size(720.0, 420.0)
                     .center()
             };
@@ -225,7 +226,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building minigis desktop");
+        .expect("error while building recgis desktop");
 
     app.run(move |app_handle, event| {
         if let RunEvent::Exit = event {

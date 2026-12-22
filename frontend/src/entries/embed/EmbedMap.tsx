@@ -64,7 +64,7 @@ export function EmbedMap({ token, editUrl, bar = true, collapsedLayers = false, 
     return (
       <div className="mgis-share-msg">
         这张地图打不开：{error}
-        <em>插件连不上 minigis 服务：先 `mgis serve start`，再刷新这一栏。</em>
+        <em>插件连不上 recgis 服务：先 `mgis serve start`，再刷新这一栏。</em>
       </div>
     )
   }

@@ -1,8 +1,8 @@
 [package]
-name = "minigis-desktop"
+name = "recgis-desktop"
 version = "1.0.0"
-description = "minigis desktop GIS"
-authors = ["minigis"]
+description = "recgis desktop GIS"
+authors = ["recgis"]
 edition = "2021"
 
 [build-dependencies]

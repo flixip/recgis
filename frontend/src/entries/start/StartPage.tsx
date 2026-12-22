@@ -883,7 +883,7 @@ export function StartPage() {
       <aside className="bs-rail">
         <div className="bs-brand">
           <img className="bs-brand-icon" src="/icon.png" alt="" />
-          <span>minigis</span>
+          <span>recgis</span>
         </div>
         <nav className="bs-nav">
           {navItems.map((item) => {

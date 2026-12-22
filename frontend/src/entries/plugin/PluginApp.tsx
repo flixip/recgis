@@ -177,7 +177,7 @@ export function PluginApp() {
     return (
       <div className="mgis-pl">
         <div className="mgis-pl-offline">
-          <b>连不上 minigis 服务</b>
+          <b>连不上 recgis 服务</b>
           <p>先在本机起服务：<code>mgis serve start</code></p>
           <p className="is-weak">{error}</p>
           <Btn onClick={refresh}>重试</Btn>
