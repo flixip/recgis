@@ -449,7 +449,7 @@ export function GeeDatasetDialog({ onClose, onGoStart }: Props) {
     <Modal
       title="GEE 数据集检索"
       subtitle="本地索引 · 离线查找官方与社区数据集"
-      width={860}
+      width={613}
       onClose={onClose}
       footer={
         <div className="mgis-gee-footer">
