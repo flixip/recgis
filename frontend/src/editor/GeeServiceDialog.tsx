@@ -610,22 +610,26 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
     ? selectedUid
     : (ops[0]?.uid ?? null)
   const activeSource = ops.find((item) => isSourceOp(item.op)) ?? null
+  const sourceCount = ops.filter((item) => isSourceOp(item.op)).length
 
-  const canAddMore = (name: OpName): string => {
-    if (isSourceOp(name)) {
-      return activeSource?.op === name ? '已添加' : ''
+  /** 下拉级联：没有数据源时只列两个数据源算子；否则只列入参类型匹配当前输出的算子 */
+  const eligibleAddOps = useMemo(() => {
+    if (sourceCount === 0 || !validation.finalType) {
+      return OP_ORDER.filter((name) => isSourceOp(name))
     }
-    if (!validation.finalType) return '先添加数据源'
-    const inputs = INPUTS_OF(OP_META[name])
-    if (!inputs.includes(validation.finalType)) {
-      return `需要 ${inputs.join(' / ')}`
-    }
-    return ''
-  }
+    const finalType = validation.finalType
+    return OP_ORDER.filter((name) => (
+      !isSourceOp(name) && INPUTS_OF(OP_META[name]).includes(finalType)
+    ))
+  }, [sourceCount, validation.finalType])
+
+  useEffect(() => {
+    if (addOp && !eligibleAddOps.includes(addOp)) setAddOp('')
+  }, [addOp, eligibleAddOps])
 
   const addOperator = () => {
     if (!addOp) return
-    if (canAddMore(addOp)) return
+    if (!eligibleAddOps.includes(addOp)) return
     if (isSourceOp(addOp)) {
       const inst = makeOp(addOp, vectors, {
         datasetId: activeSource?.datasetId ?? lastSourceId.current,
@@ -703,7 +707,6 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   const duplicateNames = [...new Set(validation.layers.map((item) => item.name))]
     .filter((name) => validation.layers.filter((item) => item.name === name).length > 1)
 
-  const sourceCount = ops.filter((item) => isSourceOp(item.op)).length
   const sessionReady = session?.state === 'ready'
   const canPublish = sessionReady && !submitting && validation.valid
 
@@ -1164,13 +1167,11 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                             aria-label="选择要添加的算子"
                             onChange={(event) => setAddOp(event.target.value as OpName | '')}>
                       <option value="">选择算子…</option>
-                      {OP_ORDER.map((name) => {
+                      {eligibleAddOps.map((name) => {
                         const meta = OP_META[name]
-                        const reason = canAddMore(name)
                         return (
-                          <option key={name} value={name} disabled={!!reason}>
+                          <option key={name} value={name}>
                             {meta.label}（{opSignature(meta)}）
-                            {reason ? ` · ${reason}` : ''}
                           </option>
                         )
                       })}
