@@ -5,15 +5,17 @@ catalog 是数据真源，只有属性、没有渲染。渲染参数属于**服�
   一个服务最多占地图上的一个图层，但"服务存在"和"已加入图层"是两件事——
   服务落盘（这里），图层是会话状态（前端）。
 
-服务有两种来源，字段互斥：
+服务有三种来源，字段互斥：
   local      catalog 里的文件 + 渲染参数；属性从真源继承，渲染可改（改 = bump rev）
   external   用户粘进来的 XYZ 模板；没有真源、没有属性、不可改渲染，只读
+  gee        GEE 数据集 ID + 算子链；没有本地真源，图层由进程内 GEE 运行时按需解析
 
 URL 是服务的派生物，不是它的身份：`/api/services/{id}/tiles/...?rev=N`。
 渲染一改 rev 就加一，URL 跟着变，浏览器缓存自然失效；id 永远不变。
 '''
 from __future__ import annotations
 
+import copy
 import json
 import os
 import threading
@@ -27,7 +29,7 @@ from minigis.catalog import legend
 from minigis.catalog.scan import Rule
 from minigis import render
 
-Source = Literal["local", "external"]
+Source = Literal["local", "external", "gee"]
 
 # 默认落在仓库根的 .minigis/ 下：服务是工作区状态，不该往数据目录里写旁车
 # （数据目录要保持干净，GDAL 的 PAM 也已经关掉了）。
@@ -55,6 +57,8 @@ class Service:
     path: Path | None = None          # local 才有
     url: str | None = None            # external 才有（含 {z}/{x}/{y} 的模板）
     render: dict[str, Any] | None = None   # local 栅格才有；None = 服务端推荐档
+    # gee 才有：{dataset_id, dataset_type, operators, layers, bounds}
+    gee: dict[str, Any] | None = None
     legend: dict[str, Any] = field(default_factory=legend.default_legend)
     rev: int = 1
     created_at: float = 0.0
@@ -73,6 +77,7 @@ class Service:
         return {"id": self.id, "name": self.name, "source": self.source, "kind": self.kind,
                 "path": self.path.as_posix() if self.path else None,
                 "url": self.url, "render": self.render, "mode": self.mode,
+                "gee": self.gee,
                 "legend": self.legend,
                 "rev": self.rev, "created_at": self.created_at,
                 "updated_at": self.updated_at, "stale": self.stale}
@@ -144,6 +149,7 @@ class ServiceStore:
                         path=Path(row["path"]) if row.get("path") else None,
                         url=row.get("url"),
                         render=row.get("render"),
+                        gee=row.get("gee") if isinstance(row.get("gee"), dict) else None,
                         legend=_safe_legend(row.get("legend")),
                         rev=int(row.get("rev") or 1),
                         created_at=float(row.get("created_at") or 0),
@@ -232,6 +238,29 @@ class ServiceStore:
             self._save(items)
             return service
 
+    def create_gee(self, config: dict[str, Any], *, name: str | None = None) -> Service:
+        """GEE 只读服务：配置由 minigis.gee.operators 校验规范化后传进来。
+
+        没有本地真源；``gee`` 里冻结 dataset_id / 算子链 / 空间几何快照 / 输出图层，
+        所以源矢量文件之后被删改也不影响已经发布的服务。
+        """
+        dataset_id = str(config.get("dataset_id") or "").strip()
+        if not dataset_id:
+            raise ServiceError("GEE 服务缺少 dataset_id")
+        with self._lock:
+            items = self._load()
+            now = time.time()
+            raw_name = str(name or "").strip()
+            base_name = raw_name or dataset_id.split("/")[-1] or dataset_id
+            service = Service(id=uuid.uuid4().hex[:10],
+                              name=self._free_name(items, base_name[:120]),
+                              source="gee", kind="raster",
+                              gee=copy.deepcopy(config),
+                              created_at=now, updated_at=now)
+            items[service.id] = service
+            self._save(items)
+            return service
+
     def update(self, sid: str, *, render_raw: Any = _UNSET, name: Any = _UNSET,
                legend_raw: Any = _UNSET) -> Service:
         with self._lock:
@@ -241,6 +270,8 @@ class ServiceStore:
                 raise KeyError(sid)
             if service.source == "external" and render_raw is not _UNSET:
                 raise ServiceError("外部服务没有渲染参数可改（URL 就是它的全部事实）")
+            if service.source == "gee" and render_raw is not _UNSET:
+                raise ServiceError("GEE 服务的渲染由算子链决定，没有可改的渲染参数")
 
             changed = service
             if name is not _UNSET and name is not None:

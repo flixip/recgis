@@ -4,7 +4,7 @@
  *  避免在工作台里偷偷联网。检索本身完全离线（后端只读 datasets.json）。
  *  结果先展示标题 / ID / 类型 / 提供方 / 来源 / 时间 / 标签 / 匹配理由，
  *  详情展开后给 GEE 调用片段、许可与外部目录链接；复制 ID 方便后续工具使用。
- *  这一期不做「加入地图 / 可视化」，留到下一步接 GEE 工具时一起接。
+ *  非 table 结果可以直接点「发布服务」，把这个 ID 带进 GEE 只读影像服务弹窗。
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { api } from '../contract/api'
@@ -19,6 +19,12 @@ interface Props {
   onClose: () => void
   /** 回开始页并落到「GEE 凭证」面板 */
   onGoStart: () => void
+  /** 把检索结果的数据集 ID 带进「发布 GEE 影像服务」弹窗（table 不提供发布） */
+  onPublish: (payload: {
+    datasetId: string
+    datasetType: 'image_collection' | 'image'
+    title: string
+  }) => void
 }
 
 const TYPE_LABEL: Record<GeeDatasetType, string> = {
@@ -58,6 +64,11 @@ function HitCard(props: {
   copied: boolean
   onToggle: () => void
   onCopy: () => void
+  onPublish: (payload: {
+    datasetId: string
+    datasetType: 'image_collection' | 'image'
+    title: string
+  }) => void
 }) {
   const { hit, expanded, copied } = props
   const range = dateRangeOf(hit)
@@ -128,6 +139,17 @@ function HitCard(props: {
       </div>
 
       <div className="mgis-gee-hit-side">
+        {hit.type !== 'table' && (
+          <button type="button" className="mgis-btn mgis-btn-primary mgis-btn-sm"
+                  title="用这个数据集创建只读 GEE 影像服务"
+                  onClick={() => props.onPublish({
+                    datasetId: hit.id,
+                    datasetType: hit.type === 'image' ? 'image' : 'image_collection',
+                    title: hit.title,
+                  })}>
+            发布服务
+          </button>
+        )}
         <button type="button" className="mgis-btn mgis-btn-sm" onClick={props.onCopy}>
           {copied ? '已复制' : '复制 ID'}
         </button>
@@ -140,7 +162,7 @@ function HitCard(props: {
   )
 }
 
-export function GeeDatasetDialog({ onClose, onGoStart }: Props) {
+export function GeeDatasetDialog({ onClose, onGoStart, onPublish }: Props) {
   const [index, setIndex] = useState<GeeDatasetIndexDto | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [statusBusy, setStatusBusy] = useState(true)
@@ -413,6 +435,7 @@ export function GeeDatasetDialog({ onClose, onGoStart }: Props) {
                         copied={copiedId === hit.id}
                         onToggle={() => setExpandedId(expandedId === hit.id ? null : hit.id)}
                         onCopy={() => void copyId(hit.id)}
+                        onPublish={onPublish}
                       />
                     ))}
                   </div>

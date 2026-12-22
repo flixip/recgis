@@ -100,6 +100,9 @@ class MapLayer:
     # 老文档没有这个字段就是这个意思；True/False = 作者在这张图上单独开/关过，
     # 只归这张图，不改服务的图例配置
     legend_visible: bool | None = None
+    # GEE 一个服务可以有多个输出图层（多个 visualize/autovisualize），图上每一层
+    # 用 sublayer 指向服务 gee.layers 里的 id；本地/外部服务没有这个字段
+    sublayer: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -108,6 +111,8 @@ class MapLayer:
         # 缺省不写：老文档 / 没单独开关过的层保持原样，不凭空多一个字段
         if self.legend_visible is not None:
             out["legend_visible"] = self.legend_visible
+        if self.sublayer is not None:
+            out["sublayer"] = self.sublayer
         return out
 
 
@@ -341,7 +346,7 @@ class MapDoc:
 
 
 def parse_layers(raw: Any) -> tuple[MapLayer, ...]:
-    """层数组：顺序 = 叠放顺序（0 在最下）。同一服务出现两次时保留首次的位置，参数用后者。"""
+    """层数组：顺序 = 叠放顺序（0 在最下）。同一服务同一子图层出现两次时保留首次的位置，参数用后者。"""
     if raw is None:
         return ()
     if not isinstance(raw, (list, tuple)):
@@ -349,14 +354,16 @@ def parse_layers(raw: Any) -> tuple[MapLayer, ...]:
     if len(raw) > MAX_LAYERS:
         raise MapError(f"一张地图最多 {MAX_LAYERS} 层")
 
-    order: list[str] = []
-    by_service: dict[str, MapLayer] = {}
+    order: list[tuple[str, str | None]] = []
+    by_key: dict[tuple[str, str | None], MapLayer] = {}
     for item in raw:
         if isinstance(item, MapLayer):          # 已解析过的（create/update 内部会再过一遍）
-            if item.service not in by_service:
-                order.append(item.service)
-            by_service[item.service] = item
+            key = (item.service, item.sublayer)
+            if key not in by_key:
+                order.append(key)
+            by_key[key] = item
             continue
+        sublayer: str | None = None
         if isinstance(item, str):
             sid, visible, opacity, legend_visible = item.strip(), True, 1.0, None
         elif isinstance(item, dict):
@@ -370,14 +377,20 @@ def parse_layers(raw: Any) -> tuple[MapLayer, ...]:
                 legend_visible = raw_legend
             else:
                 raise MapError("legend_visible 要是 true / false")
+            raw_sublayer = item.get("sublayer")
+            if raw_sublayer is not None:
+                if not isinstance(raw_sublayer, str):
+                    raise MapError("sublayer 要是字符串")
+                sublayer = raw_sublayer.strip() or None
         else:
             raise MapError("每一层要么是服务 id，要么是 {service, visible, opacity}")
         if not sid:
             raise MapError("每一层都要有 service（服务 id）")
-        if sid not in by_service:
-            order.append(sid)
-        by_service[sid] = MapLayer(sid, visible, opacity, legend_visible)
-    return tuple(by_service[sid] for sid in order)
+        key = (sid, sublayer)
+        if key not in by_key:
+            order.append(key)
+        by_key[key] = MapLayer(sid, visible, opacity, legend_visible, sublayer)
+    return tuple(by_key[key] for key in order)
 
 
 def parse_view(raw: Any) -> MapView:

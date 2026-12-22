@@ -10,6 +10,8 @@ import { mapEngineOf } from '../view/map/engine'
 import { ZoomPad } from '../view/ZoomPad'
 import { AddDataDialog } from './AddDataDialog'
 import { GeeDatasetDialog } from './GeeDatasetDialog'
+import { GeeInfoDialog } from './GeeInfoDialog'
+import { GeeServiceDialog } from './GeeServiceDialog'
 import { FolderPicker } from './FolderPicker'
 import { NewMapDialog } from './NewMapDialog'
 import { LayerPane, LayerPanel } from './LayerPanel'
@@ -57,20 +59,58 @@ const SLOTS = [
   { slot: 'dock', key: 'dockCorner' },
 ] as const
 
-/** 服务的瓦片地址：外部服务直接用它的模板；本地服务走代理，rev 破缓存 */
+/** 服务的瓦片地址（单图层服务用）：外部服务直接用它的模板；本地服务走代理，rev 破缓存。
+ *  GEE 服务有独立的多输出图层地址，在 `layersOf` 里按 sublayer 拼。 */
 const tilesOf = (service: ServiceDto) =>
   service.source === 'external' && service.url
     ? service.url
     : api.tileUrl(service.id, service.rev)
 
+/** 图层的唯一键：普通层 = 服务 id；GEE 多输出图层 = `服务id:sublayer` */
+const layerIdOf = (serviceId: string, sublayer?: string | null) =>
+  sublayer ? `${serviceId}:${sublayer}` : serviceId
+
 /**
- * 服务 → 一层。**只有这一处**知道"一层要准备什么数据"：入图（`onAddService`）
- * 和打开一张图（`hydrate`）都走它，两条路的层不会慢慢长成两个样子。
+ * 服务 → 图层（零个、一个或多个）。**只有这一处**知道"图层要准备什么数据"：
+ * 入图（`onAddService`）和打开一张图（`hydrate`）都走它，两条路不会慢慢长歪。
  *
- * 表格与失效服务抛错，由调用方决定怎么说——入图时是提示，hydrate 时是跳过。
+ * GEE 服务按 `gee.layers` 展开成多个只读子图层；`onlySublayer` 用于 hydrate 时按
+ * 文档里的 ref 精确恢复某一层。信息类 GEE 服务（无出图层算子）返回空数组，由调用方开结果树。
+ * 表格与失效服务抛错，调用方决定怎么说——入图时是提示，hydrate 时是跳过。
  */
-async function layerOf(service: ServiceDto): Promise<{ layer: Layer; note: string }> {
+async function layersOf(
+  service: ServiceDto, onlySublayer?: string | null,
+): Promise<{ layers: Layer[]; note: string }> {
   if (service.kind === 'table') throw new Error('表不进地图')
+  if (service.source === 'gee') {
+    const gee = service.gee
+    if (!gee) throw new Error('GEE 服务配置缺失')
+    const defs = onlySublayer
+      ? gee.layers.filter((item) => item.id === onlySublayer)
+      : gee.layers
+    if (onlySublayer && defs.length === 0) throw new Error('这个 GEE 输出图层已经不在服务里了')
+    if (defs.length === 0) return { layers: [], note: `GEE 结果服务：${service.name}` }
+    const built = defs.map((def, index): Layer => ({
+      id: layerIdOf(service.id, def.id),
+      service,
+      sublayer: def.id,
+      sublayerName: def.name,
+      kind: 'raster',
+      visible: true,
+      opacity: 1,
+      spec: null,
+      feature: null,
+      tiles: api.geeLayerTileUrl(service.id, def.id, service.rev),
+      color: LAYER_COLORS[index % LAYER_COLORS.length],
+      ...(gee.bounds ? { bounds: gee.bounds } : {}),
+    }))
+    return {
+      layers: built,
+      note: built.length === 1
+        ? `已加入 GEE 服务：${service.name}（${built[0].sublayerName ?? built[0].sublayer}）`
+        : `已加入 GEE 服务：${service.name}（${built.length} 个输出图层）`,
+    }
+  }
   if (service.stale || (!service.path && service.source !== 'external')) {
     throw new Error('这个服务的真源不在了，先重新发布')
   }
@@ -81,7 +121,7 @@ async function layerOf(service: ServiceDto): Promise<{ layer: Layer; note: strin
 
   if (service.source === 'external') {
     return {
-      layer: { ...bare, tiles: service.url ?? '' },
+      layers: [{ ...bare, tiles: service.url ?? '' }],
       note: `已加入外部服务：${service.name}`,
     }
   }
@@ -90,7 +130,7 @@ async function layerOf(service: ServiceDto): Promise<{ layer: Layer; note: strin
     const dto = await api.vector(service.path as string)
     const { returned, truncated } = dto.features
     return {
-      layer: { ...bare, kind: 'vector', feature: dto.features.geojson },
+      layers: [{ ...bare, kind: 'vector', feature: dto.features.geojson }],
       note: truncated
         ? `已加入地图：只画了前 ${returned} 个要素（共 ${dto.state.features} 个）`
         : `已加入地图：${returned} 个要素（${dto.state.geometry ?? '未知几何'}）`,
@@ -101,7 +141,7 @@ async function layerOf(service: ServiceDto): Promise<{ layer: Layer; note: strin
   // 数据范围顺手拿一份：tileLayer 的 bounds 靠它挡掉视野里没数据的那几格
   const box = await api.bounds(service.path as string).then((r) => r.bounds).catch(() => null)
   return {
-    layer: { ...bare, kind: service.kind, spec, tiles: tilesOf(service), bounds: box },
+    layers: [{ ...bare, kind: service.kind, spec, tiles: tilesOf(service), bounds: box }],
     note: spec.render_helper === 'recommend'
       ? `已加入服务：${service.name}（服务端推荐渲染）`
       : `已加入服务：${service.name}`,
@@ -113,7 +153,8 @@ export function App() {
   const { roots, space, view, services, setServices, refresh, refreshServices } = useCatalog(notify)
   const {
     layers, setLayers, activeId, setActiveId,
-    add: addLayer, toggle, setOpacity, move, reorder, keep, remove: removeLayer, clear: clearLayers,
+    add: addLayer, toggle, setOpacity, move, reorder, keep, remove: removeLayer,
+    removeByService: removeLayersOfService, clear: clearLayers,
     patch: patchLayer,
   } = useLayers()
   /** 控件摆哪：dock 横竖、图层管理器与缩放按钮在哪个角。落 localStorage */
@@ -165,17 +206,19 @@ export function App() {
       const service = known.get(ref.service)
       if (!service) continue
       try {
-        const { layer } = await layerOf(service)
-        built.push({
-          ...layer,
-          visible: ref.visible,
-          opacity: ref.opacity,
-          ...(typeof ref.legend_visible === 'boolean'
-            ? { legendVisible: ref.legend_visible } : {}),
-          color: LAYER_COLORS[built.length % LAYER_COLORS.length],
-        })
+        const { layers: prepared } = await layersOf(service, ref.sublayer)
+        for (const layer of prepared) {
+          built.push({
+            ...layer,
+            visible: ref.visible,
+            opacity: ref.opacity,
+            ...(typeof ref.legend_visible === 'boolean'
+              ? { legendVisible: ref.legend_visible } : {}),
+            color: LAYER_COLORS[built.length % LAYER_COLORS.length],
+          })
+        }
       } catch {
-        // 真源不在了：这一层先空着，别让整张图打不开
+        // 真源不在了 / 这个输出图层没了：这一层先空着，别让整张图打不开
       }
     }
     setLayers(built)
@@ -246,6 +289,12 @@ export function App() {
   const [addDataOpen, setAddDataOpen] = useState(false)
   /** GEE 数据集检索：使用本地索引离线查询 */
   const [geeSearchOpen, setGeeSearchOpen] = useState(false)
+  /** GEE 只读影像服务发布弹窗：null = 关；initial 来自检索结果或为空（手填 ID） */
+  const [geePublish, setGeePublish] = useState<{
+    initial: { datasetId: string; datasetType: 'image_collection' | 'image'; title?: string } | null
+  } | null>(null)
+  /** GEE 服务 getInfo 结果树弹窗：有瓦片图层的从「更多」打开，无图层的点击服务直接打开 */
+  const [geeInfoService, setGeeInfoService] = useState<ServiceDto | null>(null)
   /** 外面要「添加服务」那块：每按一次换一个数，功能区收到了就切到数据页并展开 */
   const [wantAddService, setWantAddService] = useState(0)
   const [serviceOpen, setServiceOpen] = useState<{ service: ServiceDto; tab?: ServiceTab } | null>(null)
@@ -387,7 +436,7 @@ export function App() {
   const register = (service: ServiceDto) => setServices((current) =>
     current.some((item) => item.id === service.id) ? current : [...current, service])
 
-  /** 服务入图：层怎么准备全交给 `layerOf`，这里只管说一声 */
+  /** 服务入图：单个/多个图层怎么准备全交给 `layersOf`，这里只负责接线与提示 */
   const onAddService = (service: ServiceDto) => run('add', async () => {
     register(service)
     if (service.kind === 'table') {
@@ -397,11 +446,34 @@ export function App() {
       notify({ kind: 'ok', text: `已把表「${service.name}」加入图上数据（不进图层，只能看属性、出图表）` })
       return
     }
-    const { layer, note } = await layerOf(service)
-    addLayer(layer)
-    setFit({ id: service.id, key: Date.now() })
+    if (service.source === 'gee' && (service.gee?.layers.length ?? 0) === 0) {
+      // 无出图层算子的 GEE 链：不产瓦片，点击 = 看最终对象的 getInfo 结果树
+      setGeeInfoService(service)
+      return
+    }
+    const { layers: prepared, note } = await layersOf(service)
+    if (prepared.length === 0) return
+    prepared.forEach((layer, index) => {
+      addLayer({
+        ...layer,
+        color: LAYER_COLORS[(layers.length + index) % LAYER_COLORS.length],
+      })
+    })
+    setFit({ id: prepared[0].id, key: Date.now() })
     notify({ kind: 'ok', text: note })
   })
+
+  /** 发布 GEE 服务成功：登记进服务列表；有出图层就直接以全部子图层入图，否则打开结果树 */
+  const onGeePublished = (service: ServiceDto) => {
+    setGeePublish(null)
+    register(service)
+    if ((service.gee?.layers.length ?? 0) > 0) {
+      void onAddService(service)
+    } else {
+      setGeeInfoService(service)
+      notify({ kind: 'ok', text: `已发布「${service.name}」：没有出图层算子，已打开 getInfo 结果树` })
+    }
+  }
 
   /* 开始页「从地图打开」：等新草稿就绪后把带过来的服务放进这张 2D 图。
      boot 会把地址里的查询参数洗掉，所以 id 在第一次渲染时先抓进 ref。 */
@@ -481,7 +553,8 @@ export function App() {
     if (!window.confirm(`删除服务「${service.name}」？真源文件不会被删。`)) return
     run('service-delete', async () => {
       await api.deleteService(service.id)
-      removeLayer(service.id)
+      // GEE 服务可能占多个子图层，按服务 id 一次摘干净
+      removeLayersOfService(service.id)
       // 服务没了：图上的「表」和用它出数的图表也跟着摘掉，别留指向空气的引用
       doc.setTables((current) => current.filter((id) => id !== service.id))
       doc.setCharts((current) => current.filter((chart) => chart.service !== service.id))
@@ -490,18 +563,21 @@ export function App() {
     })
   }
 
-  /** 服务表换成新对象，图上的那一层跟着换（调用方按需加瓦片/spec 补丁） */
+  /** 服务表换成新对象，图上属于它的那一层（GEE 可能多层）跟着换 */
   const applyServiceUpdate = (updated: ServiceDto, change?: (layer: Layer) => Layer) => {
     setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)))
-    patchLayer(updated.id, change ?? ((layer) => ({ ...layer, service: updated })))
+    setLayers((current) => current.map((layer) => {
+      if (layer.service.id !== updated.id) return layer
+      return change ? change(layer) : { ...layer, service: updated }
+    }))
   }
 
   /** 服务详情里改完渲染：服务表换成新对象，已在图上的那层换瓦片与图例 */
   const onServiceSaved = async (updated: ServiceDto) => {
     setServiceOpen((current) => ({ service: updated, tab: current?.tab }))
-    const onMap = layers.some((layer) => layer.id === updated.id)
+    const onMap = layers.some((layer) => layer.service.id === updated.id)
     applyServiceUpdate(updated)
-    if (!onMap) return
+    if (!onMap || updated.source === 'gee') return
     try {
       const spec = updated.source === 'external' ? null : await api.serviceSpec(updated.id)
       patchLayer(updated.id, (layer) => ({
@@ -512,14 +588,21 @@ export function App() {
     }
   }
 
-  /** 图层改名 = 改服务名（图层没有自己的名字，名字只在服务上） */
+  /** 图层改名 = 改服务名（图层没有自己的名字，名字只在服务上；GEE 子图层不参与改名） */
   const onRename = async (id: string, name: string) => {
     try {
-      const service = await api.updateService(id, { name })
+      const serviceId = id.includes(':') ? id.slice(0, id.indexOf(':')) : id
+      const service = await api.updateService(serviceId, { name })
       applyServiceUpdate(service)
     } catch (error) {
       notify({ kind: 'error', text: (error as Error).message })
     }
+  }
+
+  /** 服务的「更多/详情」：GEE 服务走 getInfo 结果树弹窗，其它走原来的服务详情 */
+  const openServiceDetails = (service: ServiceDto) => {
+    if (service.source === 'gee') setGeeInfoService(service)
+    else setServiceOpen({ service })
   }
 
   const onLocate = (id: string) => setFit({ id, key: Date.now() })
@@ -648,7 +731,7 @@ export function App() {
     onPublish,
     onDelete,
     onAddService,
-    onOpenService: (service) => setServiceOpen({ service }),
+    onOpenService: openServiceDetails,
     onDeleteService,
     /* 「服务 → 数据服务」抬头那个 + ：开「添加服务」浮层，和功能区的按钮同一层 */
     onAddServiceOpen: () => setWantAddService(Date.now()),
@@ -829,7 +912,7 @@ export function App() {
                           onReorder={reorder}
                           onRename={onRename}
                           onLocate={onLocate}
-                          onOpen={(service) => setServiceOpen({ service })}
+                          onOpen={openServiceDetails}
                           onRemove={removeLayer}
                           onClear={clearLayers} />
             )}
@@ -929,6 +1012,7 @@ export function App() {
               onAddData={() => setAddDataOpen(true)}
               onPublishUrl={onPublishUrl}
               onSearchGeeDatasets={() => setGeeSearchOpen(true)}
+              onPublishGeeService={() => setGeePublish({ initial: null })}
               wantAddService={wantAddService}
               mode={mode}
               shareView={shareView}
@@ -1053,7 +1137,7 @@ export function App() {
             onReorder={reorder}
             onRename={onRename}
             onLocate={onLocate}
-            onOpen={(service) => setServiceOpen({ service })}
+            onOpen={openServiceDetails}
             onRemove={removeLayer}
             onClear={clearLayers}
             {...paneSize('layers')}
@@ -1181,7 +1265,7 @@ export function App() {
             onReorder={reorder}
             onRename={onRename}
             onLocate={onLocate}
-            onOpen={(service) => setServiceOpen({ service })}
+            onOpen={openServiceDetails}
             onRemove={removeLayer}
             onClear={clearLayers}
           />
@@ -1295,6 +1379,28 @@ export function App() {
       {geeSearchOpen && (
         <GeeDatasetDialog
           onClose={() => setGeeSearchOpen(false)}
+          onGoStart={() => { window.location.href = '/?pane=gee' }}
+          onPublish={(payload) => {
+            setGeeSearchOpen(false)
+            setGeePublish({ initial: payload })
+          }} />
+      )}
+
+      {/* GEE 只读影像服务：数据集 ID + 算子链；published 后网关返回服务并直接入图/看结果树 */}
+      {geePublish && (
+        <GeeServiceDialog
+          initial={geePublish.initial}
+          layers={layers}
+          onClose={() => setGeePublish(null)}
+          onGoStart={() => { window.location.href = '/?pane=gee' }}
+          onPublished={onGeePublished} />
+      )}
+
+      {/* GEE 服务的 getInfo 结果树：无出图层算子时点击服务打开，也可从图层/服务的「更多」进入 */}
+      {geeInfoService && (
+        <GeeInfoDialog
+          service={geeInfoService}
+          onClose={() => setGeeInfoService(null)}
           onGoStart={() => { window.location.href = '/?pane=gee' }} />
       )}
 

@@ -1,13 +1,19 @@
 """GEE 凭证入口：网络检查、凭据发现与浏览器授权。"""
 from __future__ import annotations
 
+import copy
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException
 
+from minigis.catalog.vector import VECTOR_MAX
 from minigis.gee import credentials as gee
 from minigis.gee import dataset_index
+from minigis.gee import operators as gee_operators
+from minigis.gee import service_runtime as gee_runtime
 from minigis.gee import session as gee_session
+from . import state
 
 router = APIRouter()
 
@@ -87,3 +93,98 @@ def api_gee_dataset_index_search(q: str = "", limit: int = 20,
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# ------------------------------------------------------------ GEE 只读影像服务
+
+def _enrich_geometries(operators: Any) -> Any:
+    """把算子里的 vector_service_id 冻结成几何快照。
+
+    优先用请求里已经带的 geometry（测试/脚本可以直接传 GeoJSON）；否则按服务 id
+    读当前矢量服务的要素并转成 GeoJSON。这样服务配置不依赖工作台会话，也不要求
+    前端把整份矢量塞进请求体。
+    """
+    if not isinstance(operators, list):
+        return operators
+    out: list[Any] = []
+    for raw in operators:
+        if not isinstance(raw, dict):
+            out.append(raw)
+            continue
+        name = raw.get("name")
+        params = raw.get("params")
+        if not isinstance(params, dict):
+            out.append(raw)
+            continue
+        geometry = params.get("geometry")
+        has_geometry = isinstance(geometry, dict)
+        needs_vector = name == "filterBounds" or (
+            name == "clip" and params.get("mode") != "same")
+        if has_geometry or not needs_vector or not params.get("vector_service_id"):
+            out.append(raw)
+            continue
+        service = state.SERVICES.get(str(params["vector_service_id"]))
+        if service is None or service.kind != "vector" or service.path is None or service.stale:
+            raise HTTPException(422, "所选矢量图层不可用（服务不存在或真源不在了）")
+        try:
+            page = state.CATALOG.features(Path(str(service.path)), limit=VECTOR_MAX)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(422, f"读取矢量范围失败：{exc}") from exc
+        new_params = copy.deepcopy(params)
+        new_params["geometry"] = page.geojson
+        new_params.setdefault("vector_name", service.name)
+        out.append({**raw, "params": new_params})
+    return out
+
+
+
+
+@router.post("/api/gee/services")
+def api_gee_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """用 GEE 数据集 ID + 算子链发布一个只读影像服务。
+
+    本地类型校验之后还会把出图层链的 mapid（或 getInfo 的轻量探查）跑一次：
+    数据集不存在、波段写错、日期空结果这类问题直接以 422 返回，不留下坏服务。
+    """
+    try:
+        operators = _enrich_geometries(body.get("operators"))
+        config = gee_operators.validate_service_config(
+            body.get("dataset_id"), body.get("dataset_type"), operators)
+    except gee_operators.GeeConfigError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except HTTPException:
+        raise
+    try:
+        gee_session.require_ee()
+    except gee_session.GeeSessionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    raw_name = body.get("name")
+    name = raw_name.strip() if isinstance(raw_name, str) else None
+    service = state.SERVICES.create_gee(config, name=name or None)
+    cache_key = ("service", service.id, service.rev)
+    try:
+        gee_runtime.warm(config, cache_key)
+    except Exception as exc:  # noqa: BLE001
+        state.SERVICES.delete(service.id)
+        if isinstance(exc, gee_session.GeeSessionError):
+            raise HTTPException(409, str(exc)) from exc
+        detail = gee_runtime.clean_error(exc)
+        raise HTTPException(422, f"GEE 校验失败：{detail}") from exc
+    return service.to_dict()
+
+
+@router.get("/api/services/{sid}/info")
+def api_gee_service_info(sid: str) -> dict[str, Any]:
+    """GEE 服务最终 ee 对象的 getInfo() 结果（前端按 eerepr 契约画对象树）。"""
+    service = state.SERVICES.get(sid)
+    if service is None:
+        raise HTTPException(404, "服务不存在")
+    if service.source != "gee" or not isinstance(service.gee, dict):
+        raise HTTPException(400, "这个服务不是 GEE 服务")
+    try:
+        data = gee_runtime.get_info(service.gee, ("service", service.id, service.rev))
+    except gee_session.GeeSessionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except gee_operators.GeeRuntimeError as exc:
+        raise HTTPException(502, gee_runtime.clean_error(exc)) from exc
+    return {"service": service.to_dict(), **data}

@@ -38,6 +38,9 @@ interface Row {
   color: string
 }
 
+/** 图层在 Viewer 里的唯一键：普通层 = 服务 id；GEE 服务 = `服务id:sublayer` */
+const rowKey = (dto: ShareLayerDto) => (dto.sublayer ? `${dto.service}:${dto.sublayer}` : dto.service)
+
 /** 表不会出现在分享页的图层里（后端发布时就算 missing），补键只为类型闭合 */
 const KIND_LABEL: Record<ShareLayerDto['kind'], string> = {
   raster: '栅', vector: '矢', mosaic: '镶', table: '表', map: '图',
@@ -124,7 +127,7 @@ export function Viewer({
       opacity: dto.opacity,
       color: LAYER_COLORS[index % LAYER_COLORS.length],
     })))
-    setSelected((current) => (current && view.layers.some((layer) => layer.service === current)
+    setSelected((current) => (current && view.layers.some((layer) => rowKey(layer) === current)
       ? current
       : null))
     setFeatures({})
@@ -143,7 +146,8 @@ export function Viewer({
           : Promise.reject(new Error(`HTTP ${response.status}`))))
         .then((page) => {
           if (alive && page.geojson) {
-            setFeatures((current) => ({ ...current, [dto.service]: page.geojson }))
+            const key = rowKey(dto)
+            setFeatures((current) => ({ ...current, [key]: page.geojson }))
           }
         })
         .catch(() => { /* 这一层没要素就画不出，不拦整张图 */ })
@@ -155,30 +159,32 @@ export function Viewer({
     () => BASEMAPS.find((item) => item.id === view.map.basemap) ?? null, [view])
 
   const canvasLayers: CanvasLayer[] = useMemo(() => rows.map((row) => ({
-    id: row.dto.service,
+    id: rowKey(row.dto),
     kind: row.dto.kind,
     visible: row.visible,
     opacity: row.opacity,
     tiles: row.dto.tiles ? api.absolute(row.dto.tiles) : undefined,
     bounds: row.dto.bounds,
     color: row.color,
-    feature: features[row.dto.service] ?? null,
+    feature: features[rowKey(row.dto)] ?? null,
     service: { name: row.dto.name, source: row.dto.source },
   })), [rows, features])
 
-  const flip = (service: string) => {
-    const row = rows.find((item) => item.dto.service === service)
+  const flip = (key: string) => {
+    const row = rows.find((item) => rowKey(item.dto) === key)
     if (!row) return
     const visible = !row.visible
     setRows((current) => current.map(
-      (item) => (item.dto.service === service ? { ...item, visible } : item)))
-    onLayerState?.(service, { visible })
+      (item) => (rowKey(item.dto) === key ? { ...item, visible } : item)))
+    onLayerState?.(row.dto.service, { visible })
   }
 
-  const dim = (service: string, opacity: number) => {
+  const dim = (key: string, opacity: number) => {
+    const row = rows.find((item) => rowKey(item.dto) === key)
+    if (!row) return
     setRows((current) => current.map(
-      (item) => (item.dto.service === service ? { ...item, opacity } : item)))
-    onLayerState?.(service, { opacity })
+      (item) => (rowKey(item.dto) === key ? { ...item, opacity } : item)))
+    onLayerState?.(row.dto.service, { opacity })
   }
 
   /** 显示顺序上 → 下（叠放顺序是 0 在最下，和图层管理器同一套口径） */
@@ -269,18 +275,19 @@ export function Viewer({
       <div className={`mgis-share-list${groupOpen || !isControl ? '' : ' is-folded'}`}>
         {topFirst.length === 0 && <div className="mgis-layer-empty">这张图还没有图层</div>}
         {topFirst.map((row, index) => {
-          const open = selected === row.dto.service
+          const key = rowKey(row.dto)
+          const open = selected === key
           return (
-            <div className={`mgis-layer-item${open ? ' is-active' : ''}`} key={row.dto.service}>
+            <div className={`mgis-layer-item${open ? ' is-active' : ''}`} key={key}>
               <div className="mgis-layer-row"
                    title={open ? '收起透明度' : '调这一层的不透明度'}
-                   onClick={() => setSelected(open ? null : row.dto.service)}>
+                   onClick={() => setSelected(open ? null : key)}>
                 <button className={`mgis-eye${row.visible ? ' is-on' : ''}`}
                         title={row.visible ? '隐藏' : '显示'}
                         aria-pressed={row.visible}
                         onClick={(event) => {
                           event.stopPropagation()    // 点眼睛只切显隐，别顺带把行展开
-                          flip(row.dto.service)
+                          flip(key)
                         }}>
                   {row.visible ? <EyeIcon /> : <EyeOffIcon />}
                 </button>
@@ -332,7 +339,7 @@ export function Viewer({
                       <button className="mgis-layer-btn" title="缩放到这一层" aria-label="缩放到这一层"
                               onClick={(event) => {
                                 event.stopPropagation()
-                                setFit({ id: row.dto.service, key: Date.now() })
+                                setFit({ id: key, key: Date.now() })
                               }}>
                         <LocateIcon size={11} />
                       </button>
@@ -351,7 +358,7 @@ export function Viewer({
                   <div className="mgis-layer-op">
                     <span>不透明度</span>
                     <input type="range" min={0} max={100} value={Math.round(row.opacity * 100)}
-                           onChange={(event) => dim(row.dto.service, Number(event.target.value) / 100)} />
+                           onChange={(event) => dim(key, Number(event.target.value) / 100)} />
                     <em>{Math.round(row.opacity * 100)}%</em>
                   </div>
                 </div>
@@ -394,9 +401,10 @@ export function Viewer({
   const catalogRows: { key: string; name: string; kind: ShareLayerDto['kind'] }[] = []
   const seenServices = new Set<string>()
   for (const row of rows) {
-    if (seenServices.has(row.dto.service)) continue
-    seenServices.add(row.dto.service)
-    catalogRows.push({ key: `layer-${row.dto.service}`, name: row.dto.name, kind: row.dto.kind })
+    const key = rowKey(row.dto)
+    if (seenServices.has(key)) continue
+    seenServices.add(key)
+    catalogRows.push({ key: `layer-${key}`, name: row.dto.name, kind: row.dto.kind })
   }
   for (const chart of view.charts) {
     if (seenServices.has(chart.service)) continue
@@ -482,10 +490,11 @@ export function Viewer({
     pushTray(legendCorner, 'legend', (
       <div className="mgis-share-legends">
         {shownLegends.map((row) => (
-          <LegendCard key={`legend-${row.dto.service}`}
+          <LegendCard key={`legend-${rowKey(row.dto)}`}
                       title={row.dto.legend.title || row.dto.name}
                       tag={row.dto.kind === 'vector' ? '矢量'
-                        : row.dto.source === 'external' ? '外部服务' : '服务渲染'}>
+                        : row.dto.source === 'external' ? '外部服务'
+                        : row.dto.source === 'gee' ? 'GEE 服务' : '服务渲染'}>
             {row.dto.legend_spec
               ? <Legend legend={row.dto.legend_spec} config={row.dto.legend} />
               : <div className="mgis-legend-meta">这一层没有色标</div>}

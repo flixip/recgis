@@ -10,9 +10,12 @@ from fastapi.responses import Response
 
 from minigis import render
 from minigis.catalog import raster_brief
+from minigis.gee import service_runtime as gee_runtime
+from minigis.gee import session as gee_session
+from minigis.gee.operators import GeeRuntimeError
 from . import state
 from .common import (
-    BLANK_TILE, DEMO, TILE_TTL, TITILER,
+    BLANK_TILE, DEMO, TILES, TILE_TTL, TITILER,
     _auto, _catalog_failure, _fetch, _mosaic_first,
     _need_service, _row, _raster_source, _service_source, _spec,
     _tile_covers, _tile_response, _titiler_url,
@@ -22,8 +25,40 @@ from .maps_api import _need_share, _share_snapshot
 router = APIRouter()
 
 
+def _gee_tile_response(tile_key: tuple, cache_key: tuple,
+                       config: dict[str, Any], layer_id: str,
+                       z: int, x: int, y: int) -> Response:
+    """GEE 瓦片：后端持有 GEE 会话与代理去取，缓存按 (服务/快照, rev, 图层, z,x,y)。"""
+    hit = TILES.get(tile_key)
+    if hit is not None:
+        body, media = hit
+        return Response(content=body, media_type=media,
+                        headers={"Cache-Control": f"public, max-age={TILE_TTL}, immutable",
+                                 "X-Minigis-Cache": "hit"})
+    try:
+        body, media = gee_runtime.fetch_tile(config, layer_id, z, x, y, cache_key)
+    except gee_session.GeeSessionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except GeeRuntimeError as exc:
+        raise HTTPException(502, gee_runtime.clean_error(exc)) from exc
+    TILES.put(tile_key, body, media)
+    return Response(content=body, media_type=media,
+                    headers={"Cache-Control": f"public, max-age={TILE_TTL}, immutable",
+                             "X-Minigis-Cache": "miss"})
+
+
 def _snapshot_tile(token: str, info: dict[str, Any], z: int, x: int, y: int) -> Response:
     """按快照里那份 render 出一张瓦片：和工作台同一条 titiler 链，只是参数不再现查服务。"""
+    if info.get("kind") == "gee":
+        config = info.get("gee")
+        sublayer = info.get("sublayer")
+        if not isinstance(config, dict) or not sublayer:
+            raise HTTPException(404, "快照里的 GEE 图层配置不完整")
+        rev = str(info.get("rev") or "")
+        fingerprint = gee_runtime.config_fingerprint(config)
+        cache_key = ("share", token, rev, fingerprint)
+        tile_key = ("share-gee", token, rev, sublayer, z, x, y)
+        return _gee_tile_response(tile_key, cache_key, config, str(sublayer), z, x, y)
     raw = info.get("path")
     if not raw:
         raise HTTPException(404, "这一层是外部服务：快照里没有它的瓦片")
@@ -59,6 +94,17 @@ def api_share_tile(token: str, sid: str, z: int, x: int, y: int) -> Response:
     info = snapshot.sources.get(sid)
     if info is None:
         raise HTTPException(404, "这个服务不在这张图里")
+    return _snapshot_tile(token, info, z, x, y)
+
+
+@router.get("/api/share/{token}/tiles/{sid}/{sublayer}/{z}/{x}/{y}.png")
+def api_share_gee_tile(token: str, sid: str, sublayer: str,
+                       z: int, x: int, y: int) -> Response:
+    """分享里 GEE 服务的子图层瓦片：快照里按 `sid/sublayer` 存了冻结的算子链。"""
+    snapshot = _share_snapshot(_need_share(token))
+    info = snapshot.sources.get(f"{sid}/{sublayer}")
+    if info is None:
+        raise HTTPException(404, "这个服务图层不在这张图里")
     return _snapshot_tile(token, info, z, x, y)
 
 
@@ -106,6 +152,8 @@ def api_service_spec(sid: str) -> dict[str, Any]:
     service = _need_service(sid)
     if service.kind == "table":
         raise HTTPException(400, "表服务没有 spec：它不上地图，看 /api/table/state")
+    if service.source == "gee":
+        raise HTTPException(400, "GEE 服务没有本地渲染 spec；图层走子图层瓦片路由，结果看 /info")
     path = _service_source(service)
     if service.kind == "mosaic":
         first, count = _mosaic_first(path)
@@ -151,6 +199,22 @@ def api_service_tile(sid: str, z: int, x: int, y: int) -> Response:
     return _tile_response(
         ("raster", sid, service.rev, z, x, y),
         _titiler_url(str(path), spec, f"/tiles/WebMercatorQuad/{z}/{x}/{y}.png"))
+
+
+@router.get("/api/services/{sid}/layers/{layer_id}/tiles/{z}/{x}/{y}.png")
+def api_service_gee_layer_tile(sid: str, layer_id: str,
+                               z: int, x: int, y: int) -> Response:
+    """GEE 服务的单个输出图层瓦片；rev 只进缓存键，配置本身不可变。"""
+    service = _need_service(sid)
+    if service.source != "gee" or not isinstance(service.gee, dict):
+        raise HTTPException(400, "这个服务不是 GEE 服务")
+    layer_ids = {layer.get("id") for layer in (service.gee.get("layers") or [])
+                 if isinstance(layer, dict)}
+    if layer_id not in layer_ids:
+        raise HTTPException(404, f"这个 GEE 服务没有输出图层：{layer_id}")
+    cache_key = ("service", sid, service.rev)
+    tile_key = ("gee", sid, service.rev, layer_id, z, x, y)
+    return _gee_tile_response(tile_key, cache_key, service.gee, layer_id, z, x, y)
 
 
 @router.get("/api/preview")

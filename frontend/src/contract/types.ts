@@ -173,18 +173,41 @@ export interface LegendConfigDto {
   numbers: boolean                    // 是否把数值写出来
 }
 
-/** 服务来源：local = 目录真源发布出来的；external = 粘进来的 XYZ 模板（只读）。
+/** 服务来源：local = 目录真源发布出来的；external = 粘进来的 XYZ 模板（只读）；
+ *  gee = GEE 数据集 ID + 算子链的只读影像服务（配置在 `gee` 字段）。
  * 服务是入图的唯一入口——图层不持有文件路径，只持有 serviceId。
  * rev 只随渲染变（改名不动），瓦片 URL 带 rev 只为破浏览器缓存。
  */
+export interface GeeServiceLayerDto {
+  id: string
+  name: string
+  kind: 'visualize' | 'autovisualize'
+  /** 归一化后的波段 / 调色板（只给面板展示，真正参数在算子链里） */
+  bands?: string[]
+  palette?: string[]
+  /** visualize 的显式可视化参数；autovisualize 没有，运行时采样计算 */
+  vis_params?: Record<string, unknown>
+}
+
+export interface GeeServiceConfigDto {
+  dataset_id: string
+  dataset_type: 'image_collection' | 'image'
+  operators: Array<{ name: string; params: Record<string, unknown> }>
+  layers: GeeServiceLayerDto[]
+  /** filterBounds / clip 几何快照的 WGS84 四至，给 Leaflet 挡视野外瓦片与取景 */
+  bounds: [[number, number], [number, number]] | null
+}
+
 export interface ServiceDto {
   id: string
   name: string
-  source: 'local' | 'external'
+  source: 'local' | 'external' | 'gee'
   kind: ResourceKind | 'mosaic'   // raster = 瓦片服务；vector = 要素服务（无渲染）；mosaic = 多个 COG 拼的虚拟栅格
   path: string | null
   url: string | null
   render: Record<string, unknown> | null
+  /** 只有 source === 'gee' 才有 */
+  gee: GeeServiceConfigDto | null
   legend: LegendConfigDto
   mode: RenderMode | null
   rev: number
@@ -193,14 +216,27 @@ export interface ServiceDto {
   stale: boolean
 }
 
+export interface GeeServiceInfoDto {
+  service: ServiceDto
+  dataset_id: string
+  result_type: 'Image' | 'ImageCollection'
+  /** 最终 ee 对象的 getInfo() JSON，前端按 eerepr 对象树契约渲染 */
+  info: unknown
+}
+
 /** 地图上的一层：一个服务 = 一层（显示参数在这里，不在服务里）。
  *
  * 数组顺序 = 叠放顺序（0 在最下）。tiles 是"服务 + rev"派生出来的快照，
  * 服务改了渲染就重新生成；不要手改它，那是两套真值的开端。
  */
 export interface Layer {
-  id: string                   // = service.id
+  /** 本地/外部/矢量 = service.id；GEE 多图层服务 = `${service.id}:${sublayer}` */
+  id: string
   service: ServiceDto
+  /** GEE 服务输出图层 id（gee.layers[].id）；其它服务没有 */
+  sublayer?: string
+  /** GEE 输出图层名（列表里显示成「服务名 · 图层名」） */
+  sublayerName?: string
   kind: ResourceKind           // 外部服务一律 raster（瓦片）
   visible: boolean
   opacity: number              // 0–1
@@ -223,6 +259,8 @@ export interface Layer {
  */
 export interface MapLayerDto {
   service: string
+  /** GEE 服务输出图层 id；老/普通层不写 */
+  sublayer?: string
   visible: boolean
   opacity: number
   /** 图例显隐（按层）：缺省 = 继承服务 legend.visible，老文档没有这个字段就是这个意思 */
@@ -305,9 +343,11 @@ export interface SpaceDto {
  *  层已按快照过滤；之后工作区怎么改、服务怎么删，这一份都不动。 */
 export interface ShareLayerDto {
   service: string
+  /** GEE 输出图层 id；普通层为 null */
+  sublayer: string | null
   name: string
   kind: ResourceKind | 'mosaic'
-  source: 'local' | 'external'
+  source: 'local' | 'external' | 'gee'
   mode: RenderMode | null
   rev: number
   visible: boolean

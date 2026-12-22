@@ -1,6 +1,7 @@
 """地图与分享：文档 CRUD、只读投影、快照与预览取景。"""
 from __future__ import annotations
 
+import copy
 import time
 from pathlib import Path
 from typing import Any
@@ -72,6 +73,14 @@ def _shares_of_map(map_id: str) -> list[str]:
 
 def _layer_bounds(service) -> list[list[float]] | None:
     """给 Leaflet 的 bounds：视野外那几格不发请求。算不出来就 null，不拦渲染。"""
+    if service.source == "gee":
+        bounds = service.gee.get("bounds") if isinstance(service.gee, dict) else None
+        if (isinstance(bounds, (list, tuple)) and len(bounds) == 2
+                and all(isinstance(pair, (list, tuple)) and len(pair) == 2
+                        for pair in bounds)):
+            return [[float(bounds[0][0]), float(bounds[0][1])],
+                    [float(bounds[1][0]), float(bounds[1][1])]]
+        return None
     if service.path is None:
         return None
     try:
@@ -231,7 +240,7 @@ def _share_legend(service) -> dict[str, Any] | None:
     观看者要看到制图人看到的那份色带，所以不能由前端自己按 colormap 猜颜色；
     同时不把 spec 里别的（路径、统计、ovr）带出去——只读页用不上，也不该知道。
     """
-    if service.kind == "vector":
+    if service.kind == "vector" or service.source == "gee":
         return None
     try:
         path = _service_source(service)
@@ -243,13 +252,17 @@ def _share_legend(service) -> dict[str, Any] | None:
         return None                                # 色标算不出来不该让整张图打不开
 
 
-def _frozen_tiles(service, path: Path | None) -> dict[str, Any]:
-    """这一刻这一层怎么出图：真源 + 那份 render + rev。
+def _frozen_tiles(service, path: Path | None,
+                  sublayer: str | None = None) -> dict[str, Any]:
+    """这一刻这一层怎么出图：真源 + 那份 render + rev；GEE 层冻住整份算子链配置。
 
     render 存服务自己那份 config（服务发布时就落好了具体值，不会等于"看情况"）。
     快照之后服务改了渲染，观看者那屏**不动**——他要看的是作者拍的那一刻；
     想让别人看到新画法就重拍一次（同一个 token）。
     """
+    if service.source == "gee":
+        return {"kind": "gee", "gee": copy.deepcopy(service.gee or {}),
+                "sublayer": sublayer, "rev": service.rev}
     raw = service.render if isinstance(service.render, dict) else None
     return {"kind": service.kind,
             "path": path.as_posix() if path else None,
@@ -269,7 +282,14 @@ def _project_layer(service, item, *, tiles: str | None,
     legend = dict(service.legend or {})
     if item.legend_visible is not None:
         legend["visible"] = bool(item.legend_visible)
-    return {"service": service.id, "name": service.name, "kind": service.kind,
+    display_name = service.name
+    if item.sublayer and isinstance(service.gee, dict):
+        sub = next((layer for layer in (service.gee.get("layers") or [])
+                    if layer.get("id") == item.sublayer), None)
+        if sub and sub.get("name"):
+            display_name = f"{service.name} · {sub['name']}"
+    return {"service": service.id, "sublayer": item.sublayer,
+            "name": display_name, "kind": service.kind,
             "source": service.source, "mode": service.mode, "rev": service.rev,
             "visible": item.visible, "opacity": item.opacity,
             "legend": legend, "legend_spec": _share_legend(service),
@@ -289,8 +309,15 @@ def _project_layers(doc, *, tiles_for, features_for) -> tuple[list[dict[str, Any
         if service is None or service.stale or service.kind == "table":
             missing += 1
             continue
+        if service.source == "gee":
+            config = service.gee if isinstance(service.gee, dict) else {}
+            valid_ids = {layer.get("id") for layer in (config.get("layers") or [])
+                         if isinstance(layer, dict)}
+            if not item.sublayer or item.sublayer not in valid_ids:
+                missing += 1
+                continue
         layers.append(_project_layer(service, item,
-                                     tiles=tiles_for(service),
+                                     tiles=tiles_for(service, item.sublayer),
                                      features=features_for(service)))
     return layers, missing
 
@@ -308,10 +335,15 @@ def _project_charts(doc) -> list[dict[str, Any]]:
     return charts
 
 
-def _live_tiles(service) -> str | None:
-    """实时视图的瓦片：外部服务用它自己的模板（我们本来就不出图），本地走服务路由。"""
+def _live_tiles(service, sublayer: str | None = None) -> str | None:
+    """实时视图的瓦片：外部服务用它自己的模板（我们本来就不出图），本地/GEE 走服务路由。"""
     if service.kind == "vector":
         return None
+    if service.source == "gee":
+        if not sublayer:
+            return None
+        return (f"/api/services/{service.id}/layers/{sublayer}/tiles"
+                f"/{{z}}/{{x}}/{{y}}.png?rev={service.rev}")
     if service.source == "external" and service.url:
         return service.url
     return (f"/api/services/{service.id}/tiles/{{z}}/{{x}}/{{y}}.png"
@@ -338,9 +370,14 @@ def _build_snapshot(share) -> Snapshot:
 
     token = share.token
 
-    def tiles_for(service):
+    def tiles_for(service, sublayer: str | None = None):
         if service.kind == "vector":
             return None
+        if service.source == "gee":
+            if not sublayer:
+                return None
+            return (f"/api/share/{token}/tiles/{service.id}/{sublayer}"
+                    f"/{{z}}/{{x}}/{{y}}.png?rev={service.rev}")
         return (f"/api/share/{token}/tiles/{service.id}"
                 f"/{{z}}/{{x}}/{{y}}.png?rev={service.rev}")
 
@@ -354,6 +391,12 @@ def _build_snapshot(share) -> Snapshot:
     for item in doc.layers:
         service = state.SERVICES.get(item.service)
         if service is None or service.stale or service.kind == "table":
+            continue
+        if service.source == "gee":
+            if not item.sublayer:
+                continue
+            sources[f"{service.id}/{item.sublayer}"] = _frozen_tiles(
+                service, None, item.sublayer)
             continue
         local = service.source == "local" and service.path is not None
         sources[service.id] = _frozen_tiles(service, service.path if local else None)
@@ -428,9 +471,19 @@ def api_service_preview(sid: str) -> dict[str, Any]:
         raise HTTPException(409, "这个服务的真源不在了，先重新发布")
 
     view = _fit_view(_layer_bounds(service))
+    if service.source == "gee":
+        config = service.gee if isinstance(service.gee, dict) else {}
+        output_layers = [layer for layer in (config.get("layers") or [])
+                         if isinstance(layer, dict) and layer.get("id")]
+        if not output_layers:
+            raise HTTPException(422, "这个 GEE 服务只返回 getInfo 结果，没有可预览的瓦片图层")
+        doc_layers = tuple(MapLayer(sid, True, 1.0, None, layer["id"])
+                           for layer in output_layers)
+    else:
+        doc_layers = (MapLayer(sid, True, 1.0),)
     pseudo = MapDoc(
         id=f"preview:{sid}", name=service.name,
-        layers=(MapLayer(sid, True, 1.0),),
+        layers=doc_layers,
         view=parse_map_view(view),
         basemap="amap-img",
     )

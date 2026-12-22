@@ -32,13 +32,22 @@ export function useLayers() {
   /** 服务表变了之后收口：只留还活着的层，选中态若指着被删的层就清空 */
   const keep = (aliveIds: Iterable<string>) => {
     const alive = new Set(aliveIds)
+    const aliveLayerIds = new Set(
+      layers.filter((layer) => alive.has(layer.service.id)).map((layer) => layer.id))
     setLayers((current) => keepLayers(current, alive))
-    setActiveId((current) => (current && !alive.has(current) ? null : current))
+    setActiveId((current) => (current && !aliveLayerIds.has(current) ? null : current))
   }
 
   const remove = (id: string) => {
     setLayers((current) => current.filter((item) => item.id !== id))
     setActiveId((current) => (current === id ? null : current))
+  }
+
+  /** 删服务时把它名下的图层一起摘掉（GEE 服务可能占多个子图层） */
+  const removeByService = (serviceId: string) => {
+    setLayers((current) => current.filter((item) => item.service.id !== serviceId))
+    setActiveId((current) => (
+      current && (current === serviceId || current.startsWith(`${serviceId}:`)) ? null : current))
   }
 
   const clear = () => {
@@ -52,6 +61,6 @@ export function useLayers() {
 
   return {
     layers, setLayers, activeId, setActiveId,
-    add, toggle, setOpacity, move, reorder, keep, remove, clear, patch,
+    add, toggle, setOpacity, move, reorder, keep, remove, removeByService, clear, patch,
   }
 }

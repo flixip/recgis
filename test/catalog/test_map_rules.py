@@ -9,8 +9,9 @@ from minigis.catalog import MapError, MapLayer
 from minigis.catalog import map_rules
 
 
-def _service(kind: str, name: str = "svc", *, stale: bool = False, path: str | None = "/tmp/x"):
-    return SimpleNamespace(kind=kind, name=name, stale=stale,
+def _service(kind: str, name: str = "svc", *, stale: bool = False, path: str | None = "/tmp/x",
+             source: str = "local", gee: dict | None = None):
+    return SimpleNamespace(kind=kind, name=name, stale=stale, source=source, gee=gee,
                            path=SimpleNamespace(as_posix=lambda: path) if path else None)
 
 
@@ -33,6 +34,23 @@ def test_check_new_layers_accepts_live_and_rejects_missing_or_table():
 def test_check_new_layers_keeps_existing_layer_even_if_service_died():
     doc = _doc(layers=[MapLayer(service="gone")])
     map_rules.check_new_layers(doc, [MapLayer(service="gone")], {}.get)   # 不重查旧层
+
+
+def test_check_new_layers_gee_needs_valid_sublayer():
+    gee = _service("raster", "gee", source="gee",
+                   gee={"layers": [{"id": "layer-1"}, {"id": "layer-2"}]})
+    info_only = _service("raster", "gee-info", source="gee", gee={"layers": []})
+    get = {"g": gee, "i": info_only}.get
+    map_rules.check_new_layers(None, [MapLayer(service="g", sublayer="layer-2")], get)
+    with pytest.raises(MapError, match="只返回 getInfo"):
+        map_rules.check_new_layers(None, [MapLayer(service="i")], get)
+    with pytest.raises(MapError, match="输出图层"):
+        map_rules.check_new_layers(None, [MapLayer(service="g")], get)
+    with pytest.raises(MapError, match="没有输出图层"):
+        map_rules.check_new_layers(None, [MapLayer(service="g", sublayer="layer-9")], get)
+    with pytest.raises(MapError, match="只有 GEE 服务支持子图层"):
+        map_rules.check_new_layers(None, [MapLayer(service="r", sublayer="x")],
+                                   {"r": _service("raster")}.get)
 
 
 def test_chart_table_path_rules():

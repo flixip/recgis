@@ -20,15 +20,27 @@ def check_new_layers(doc: Any, layers: Iterable[Any], get_service: ServiceLookup
     一旦允许它进 layers，前端每处都要判断"这层是不是没有几何"，图表也会
     被绑到图层上——那正是"表不是地理数据"这条口径要避免的事。
     """
-    known = {layer.service for layer in (doc.layers if doc else ())}
+    known = {(layer.service, layer.sublayer) for layer in (doc.layers if doc else ())}
     for layer in layers:
-        if layer.service in known:
+        if (layer.service, layer.sublayer) in known:
             continue
         service = get_service(layer.service)
         if service is None:
             raise MapError(f"没有这个服务：{layer.service}（先发布，再放进地图）")
         if service.kind == "table":
             raise MapError(f"表不是图层：{service.name} 没有范围，不进地图（图表走另一条线）")
+        if service.source == "gee":
+            config = service.gee if isinstance(service.gee, dict) else {}
+            sublayers = [item.get("id") for item in (config.get("layers") or [])
+                         if isinstance(item, dict)]
+            if not sublayers:
+                raise MapError(f"「{service.name}」只返回 getInfo 结果，没有可上地图的图层")
+            if not layer.sublayer:
+                raise MapError(f"GEE 服务「{service.name}」入图要指定输出图层（sublayer）")
+            if layer.sublayer not in sublayers:
+                raise MapError(f"「{service.name}」没有输出图层：{layer.sublayer}")
+        elif layer.sublayer:
+            raise MapError("只有 GEE 服务支持子图层（sublayer）")
 
 
 def chart_table_path(chart: Any, get_service: ServiceLookup) -> str:

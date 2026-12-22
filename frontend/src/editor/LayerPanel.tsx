@@ -16,6 +16,7 @@
  */
 import { useState } from 'react'
 import { BASEMAPS, baseMapUrl } from '../domain/basemap'
+import { layerTitle } from '../domain/layers'
 import {
   ArrowDownIcon, ArrowUpIcon, ChevronIcon, EyeIcon, EyeOffIcon, LocateIcon, MoreIcon,
   RasterIcon, StackIcon, TableIcon, VectorIcon, XIcon,
@@ -210,12 +211,19 @@ export function LayerPanel(props: Props) {
                          }} />
                 ) : (
                   <span className="mgis-layer-name"
-                        title={`${layer.service.path ?? layer.service.url ?? layer.service.name}　双击改名`}
-                        onDoubleClick={() => { setEditing(layer.id); setDraft(layer.service.name) }}>
-                    {layer.service.name}
+                        title={layer.sublayer
+                          ? `${layerTitle(layer)}（GEE 输出图层）`
+                          : `${layer.service.path ?? layer.service.url ?? layer.service.name}　双击改名`}
+                        onDoubleClick={() => {
+                          if (layer.sublayer) return
+                          setEditing(layer.id)
+                          setDraft(layer.service.name)
+                        }}>
+                    {layerTitle(layer)}
                   </span>
                 )}
                 {layer.service.source === 'external' && <span className="mgis-layer-tag">外部</span>}
+                {layer.service.source === 'gee' && <span className="mgis-layer-tag">GEE</span>}
                 {layer.service.stale && <span className="mgis-layer-tag is-warn">失效</span>}
                 <span className={`mgis-layer-kind mgis-kind--${layer.kind}`}>{KIND_LABEL[layer.kind]}</span>
                 <span className="mgis-layer-ops">

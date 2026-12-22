@@ -6,7 +6,8 @@
 import type {
   BrowseDto, ChartDataDto, ChartSpecDto, ChartSuggestionDto, ClassifyDto, CogStateDto,
   ConversionDto, Counts, DeletionDto, ExpressionDto, GeeAuthJobDto, GeeConnectivityDto,
-  GeeCredentialDto, GeeDatasetIndexDto, GeeDatasetSearchDto, GeeDatasetType, GeeSessionDto,
+  GeeCredentialDto, GeeDatasetIndexDto, GeeDatasetSearchDto, GeeDatasetType,
+  GeeServiceConfigDto, GeeServiceInfoDto, GeeSessionDto,
   LegendConfigDto, LegendDto, MapDimension, MapDto, MapLayoutDto, MapsDto, MosaicDto, RampDto, RasterInfoDto,
   ServiceDto, ShareViewDto, SpaceDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto,
   ToolInfoDto,
@@ -123,6 +124,23 @@ export const api = {
   /** 瓦片模板：Leaflet 自己填 {z}/{x}/{y}，服务 id + rev 决定地址 */
   tileUrl: (serviceId: string, rev: number) =>
     `${BASE}/api/services/${encodeURIComponent(serviceId)}/tiles/{z}/{x}/{y}.png?rev=${rev}`,
+
+  /** GEE 服务单个输出图层的瓦片模板（一个服务可产出多个 visualize/autovisualize 图层） */
+  geeLayerTileUrl: (serviceId: string, layerId: string, rev: number) =>
+    `${BASE}/api/services/${encodeURIComponent(serviceId)}/layers/${encodeURIComponent(layerId)}`
+    + `/tiles/{z}/{x}/{y}.png?rev=${rev}`,
+
+  /** 发布 GEE 只读影像服务：数据集 ID + 算子链；后端校验类型并远程预热 mapid */
+  geeServiceCreate: (body: {
+    dataset_id: string
+    dataset_type: GeeServiceConfigDto['dataset_type']
+    operators: Array<{ name: string; params: Record<string, unknown> }>
+    name?: string
+  }) => request<ServiceDto>('/api/gee/services', json(body)),
+
+  /** GEE 服务最终 ee 对象的 getInfo() 结果：前端按 eerepr 对象树渲染 */
+  geeServiceInfo: (serviceId: string) =>
+    request<GeeServiceInfoDto>(`/api/services/${encodeURIComponent(serviceId)}/info`),
 
   /* -------------------------------------------------------- 地图与只读分享 */
 
@@ -303,4 +321,7 @@ export const api = {
     if (type) params.set('type', type)
     return request<GeeDatasetSearchDto>(`/api/gee/dataset-index/search?${params.toString()}`)
   },
+
+  /* -------------------------------------------------------------- GEE 只读影像服务 */
+  /* 算子链配置在弹窗里收集；发布、瓦片、getInfo 都走后端 GEE 会话。 */
 }

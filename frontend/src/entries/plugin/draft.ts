@@ -98,6 +98,7 @@ export function layerTemplate(service: ServiceDto, legend: LegendDto | null): Sh
   const local = service.source === 'local'
   return {
     service: service.id,
+    sublayer: null,
     name: service.name,
     kind: service.kind,
     source: service.source,

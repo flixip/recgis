@@ -140,7 +140,8 @@ export interface Draft {
 /** 工作台上的图层 → 文档里的层（只留引用，渲染参数归服务；图例显隐是这张图的选择） */
 export function refsOf(layers: Layer[]): MapLayerDto[] {
   return layers.map((layer) => ({
-    service: layer.id,
+    service: layer.service.id,
+    ...(layer.sublayer ? { sublayer: layer.sublayer } : {}),
     visible: layer.visible,
     opacity: layer.opacity,
     ...(typeof layer.legendVisible === 'boolean' ? { legend_visible: layer.legendVisible } : {}),
@@ -160,7 +161,7 @@ export function fingerprint(draft: Draft): string {
     draft.name,
     draft.dimension,
     draft.layers.map((item) => [
-      item.service, item.visible, Math.round(item.opacity * 1000),
+      item.service, item.sublayer ?? null, item.visible, Math.round(item.opacity * 1000),
       item.legend_visible ?? null,
     ]),
     draft.tables,

@@ -1059,14 +1059,23 @@ export function StartPage() {
           </div>
           <div className="bs-files">
             {services.map((service) => {
-              /* 外部服务没有本地文件：path 是 null，别拼进去 */
+              /* 外部服务 / GEE 服务没有本地文件：path 是 null，别拼进去 */
               const source = service.source === 'external'
-                ? '外部服务' : tail(service.path ?? '', 2)
+                ? '外部服务'
+                : service.source === 'gee'
+                  ? (service.gee && service.gee.layers.length > 0
+                    ? `GEE · ${service.gee.layers.length} 个输出图层`
+                    : 'GEE 结果服务')
+                  : tail(service.path ?? '', 2)
               const on = selectedService?.id === service.id
               return (
                 <button key={service.id} type="button"
                         className={`bs-file${on ? ' is-on' : ''}${service.stale ? ' is-stale' : ''}`}
-                        title={(service.source === 'external' ? service.url : service.path) ?? ''}
+                        title={(service.source === 'external'
+                          ? service.url
+                          : service.source === 'gee'
+                            ? `GEE 数据集：${service.gee?.dataset_id ?? ''}`
+                            : service.path) ?? ''}
                         aria-pressed={on}
                         onClick={() => setSelectedServiceId(service.id)}
                         onDoubleClick={() => setDetailServiceId(service.id)}>
@@ -1584,11 +1593,17 @@ export function StartPage() {
   )
 
   const detailPane = detailService ? (() => {
-    const renderValue = detailService.source === 'external'
-      ? '外部 XYZ 瓦片（只读）'
-      : detailService.mode ? (MODE_LABEL[detailService.mode] ?? detailService.mode)
-        : detailService.kind === 'vector' || detailService.kind === 'table'
-          ? '无（不走栅格渲染）' : '—'
+    const isGee = detailService.source === 'gee'
+    const geeLayerCount = detailService.gee?.layers.length ?? 0
+    const renderValue = isGee
+      ? (geeLayerCount > 0
+        ? `GEE 只读瓦片（${geeLayerCount} 个输出图层）`
+        : '无瓦片图层 · 点击查看 getInfo 结果树')
+      : detailService.source === 'external'
+        ? '外部 XYZ 瓦片（只读）'
+        : detailService.mode ? (MODE_LABEL[detailService.mode] ?? detailService.mode)
+          : detailService.kind === 'vector' || detailService.kind === 'table'
+            ? '无（不走栅格渲染）' : '—'
     return (
       <div className="bs-detail" role="dialog" aria-modal="true"
            aria-label={`服务详情：${detailService.name}`}>
@@ -1611,11 +1626,17 @@ export function StartPage() {
               <dt>类型</dt>
               <dd>{KIND_LABEL[detailService.kind]}（{detailService.kind}）</dd>
               <dt>来源</dt>
-              <dd>{detailService.source === 'external' ? '外部服务 · XYZ 模板' : '本地文件'}</dd>
-              <dt>{detailService.source === 'external' ? 'URL 模板' : '真源路径'}</dt>
               <dd>
-                <code>{detailService.source === 'external'
-                  ? (detailService.url ?? '—') : (detailService.path ?? '—')}</code>
+                {isGee
+                  ? 'GEE 只读影像服务 · 数据集 ID + 算子链'
+                  : detailService.source === 'external' ? '外部服务 · XYZ 模板' : '本地文件'}
+              </dd>
+              <dt>{isGee ? '数据集 ID' : detailService.source === 'external' ? 'URL 模板' : '真源路径'}</dt>
+              <dd>
+                <code>{isGee
+                  ? (detailService.gee?.dataset_id ?? '—')
+                  : detailService.source === 'external'
+                    ? (detailService.url ?? '—') : (detailService.path ?? '—')}</code>
               </dd>
               <dt>渲染</dt>
               <dd>{renderValue}</dd>
