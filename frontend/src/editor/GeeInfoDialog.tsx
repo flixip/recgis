@@ -249,6 +249,11 @@ function ReprNode({ value, keyPrefix = '', depth }: ReprNodeProps) {
   )
 }
 
+/** 共享的 eerepr 对象树渲染：独立服务 getInfo 弹窗与发布前「运行」结果共用。 */
+export function GeeReprTree({ value }: { value: unknown }) {
+  return <ReprNode value={value} depth={0} />
+}
+
 interface Props {
   service: ServiceDto
   onClose: () => void
@@ -349,7 +354,7 @@ export function GeeInfoDialog({ service, onClose, onGoStart }: Props) {
               <b>{data.result_type}</b>
             </div>
             <div className="mgis-gee-repr" aria-label="GEE getInfo 对象树">
-              <ReprNode value={data.info} depth={0} />
+              <GeeReprTree value={data.info} />
             </div>
           </>
         ) : null}

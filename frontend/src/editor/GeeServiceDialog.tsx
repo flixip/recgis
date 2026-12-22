@@ -12,13 +12,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../contract/api'
 import type {
-  GeeDatasetType, GeeSessionDto, Layer, ServiceDto,
+  GeeDatasetType, GeeRunResultDto, GeeSessionDto, Layer, ServiceDto,
 } from '../contract/types'
 import { layerTitle } from '../domain/layers'
 import {
   ArrowDownIcon, ArrowUpIcon, GlobeIcon, KeyIcon, PlusIcon, RefreshIcon, SearchIcon,
   TrashIcon,
 } from '../view/icons'
+import { GeeReprTree } from './GeeInfoDialog'
 import { Modal } from './Modal'
 
 type ChainType = 'ImageCollection' | 'Image'
@@ -560,6 +561,12 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   const [addOp, setAddOp] = useState<OpName | ''>('')
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [running, setRunning] = useState(false)
+  const [runError, setRunError] = useState<string | null>(null)
+  const [runResult, setRunResult] = useState<GeeRunResultDto | null>(null)
+  const [runSignature, setRunSignature] = useState<string | null>(null)
+  const [runDurationMs, setRunDurationMs] = useState<number | null>(null)
+  const runResultRef = useRef<HTMLDivElement>(null)
 
   const [session, setSession] = useState<GeeSessionDto | null>(null)
   const [sessionBusy, setSessionBusy] = useState(true)
@@ -605,6 +612,25 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   const validation = useMemo(
     () => validateChain(ops, vectors),
     [ops, vectors])
+
+  /** 当前前端链序列化后的指纹：运行结果回来时记下它，用来提示「配置已变更」 */
+  const currentSignature = useMemo(() => {
+    const payload = buildGeePayload(ops, vectors)
+    return payload ? JSON.stringify(payload) : ''
+  }, [ops, vectors])
+  const runStale = !!runResult && runSignature !== currentSignature
+
+  useEffect(() => {
+    setRunError(null)
+  }, [currentSignature])
+
+  useEffect(() => {
+    if (!runResult && !runError) return
+    const frame = window.requestAnimationFrame(() => {
+      runResultRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [runResult, runError])
 
   const activeUid = selectedUid && ops.some((item) => item.uid === selectedUid)
     ? selectedUid
@@ -708,7 +734,35 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
     .filter((name) => validation.layers.filter((item) => item.name === name).length > 1)
 
   const sessionReady = session?.state === 'ready'
-  const canPublish = sessionReady && !submitting && validation.valid
+  const busy = submitting || running
+  const canRun = sessionReady && !busy && validation.valid
+  const canPublish = sessionReady && !busy && validation.valid
+
+  const runPreview = useCallback(async () => {
+    if (!canRun) return
+    setRunning(true)
+    setRunError(null)
+    const startedAt = Date.now()
+    const signature = currentSignature
+    try {
+      const payload = buildGeePayload(ops, vectors)
+      if (!payload) {
+        setRunError('先添加数据源算子')
+        return
+      }
+      const result = await api.geeRun(payload)
+      setRunResult(result)
+      setRunSignature(signature)
+      setRunDurationMs(Math.max(0, Date.now() - startedAt))
+    } catch (error) {
+      setRunResult(null)
+      setRunSignature(null)
+      setRunDurationMs(null)
+      setRunError((error as Error).message || '运行失败')
+    } finally {
+      setRunning(false)
+    }
+  }, [canRun, currentSignature, ops, vectors])
 
   const submit = useCallback(async () => {
     if (!canPublish) return
@@ -735,7 +789,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   }, [canPublish, ops, onPublished, serviceName, vectors])
 
   const fieldProps = (inst: UIOp) => {
-    const disabled = submitting
+    const disabled = busy
     switch (inst.op) {
       case 'imageCollection':
         return (
@@ -980,18 +1034,18 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
             {meta.layer && <span className="mgis-gee-op-badge">出图层</span>}
             <span className="mgis-spacer" />
             <button type="button" className="mgis-icon-btn" title="上移一位"
-                    disabled={selectedIndex === 0 || submitting
+                    disabled={selectedIndex === 0 || busy
                       || (!meta.source && sourceIndex >= 0 && selectedIndex === sourceIndex + 1)}
                     onClick={() => moveOp(selectedIndex, -1)}>
               <ArrowUpIcon size={12} />
             </button>
             <button type="button" className="mgis-icon-btn" title="下移一位"
-                    disabled={meta.source || selectedIndex === ops.length - 1 || submitting}
+                    disabled={meta.source || selectedIndex === ops.length - 1 || busy}
                     onClick={() => moveOp(selectedIndex, 1)}>
               <ArrowDownIcon size={12} />
             </button>
             <button type="button" className="mgis-icon-btn is-danger" title="移除算子"
-                    disabled={submitting} onClick={() => removeOp(selectedOp.uid)}>
+                    disabled={busy} onClick={() => removeOp(selectedOp.uid)}>
               <TrashIcon size={12} />
             </button>
           </div>
@@ -1086,11 +1140,19 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
           <span className="mgis-gee-footnote">
             {validation.layers.length > 0
               ? `将产出 ${validation.layers.length} 个瓦片图层：${validation.layers.map((item) => item.name).join('、')}`
-              : '没有出图层算子：发布后点击服务查看 getInfo 结果树'}
+              : '没有出图层算子：运行或发布后点击服务查看 getInfo 结果树'}
           </span>
           <div className="mgis-gee-svc-actions">
             <button type="button" className="mgis-btn" onClick={onClose} disabled={submitting}>
               取消
+            </button>
+            <button type="button" className="mgis-btn" disabled={!canRun}
+                    onClick={() => void runPreview()}>
+              {running && <span className="mgis-gee-spinner is-small" aria-hidden="true" />}
+              <span>
+                {running ? '正在运行…'
+                  : (runResult || runError) ? '重新运行' : '运行'}
+              </span>
             </button>
             <button type="button" className="mgis-btn mgis-btn-primary"
                     disabled={!canPublish} onClick={() => void submit()}>
@@ -1108,7 +1170,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
               <div className="mgis-gee-svc-servicebar">
                 <label className="mgis-gee-field mgis-gee-svc-name">
                   <span>服务名称（可选）</span>
-                  <input className="mgis-input" value={serviceName} disabled={submitting}
+                  <input className="mgis-input" value={serviceName} disabled={busy}
                          placeholder="留空用数据集 ID"
                          onChange={(event) => setServiceName(event.target.value)} />
                 </label>
@@ -1163,7 +1225,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                   </div>
 
                   <div className="mgis-gee-addop">
-                    <select className="mgis-input" value={addOp} disabled={submitting}
+                    <select className="mgis-input" value={addOp} disabled={busy}
                             aria-label="选择要添加的算子"
                             onChange={(event) => setAddOp(event.target.value as OpName | '')}>
                       <option value="">选择算子…</option>
@@ -1176,7 +1238,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                         )
                       })}
                     </select>
-                    <button type="button" className="mgis-btn" disabled={!addOp || submitting}
+                    <button type="button" className="mgis-btn" disabled={!addOp || busy}
                             onClick={addOperator}>
                       <PlusIcon size={13} /><span>添加</span>
                     </button>
@@ -1211,13 +1273,80 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                   </span>
                 ) : validation.finalType ? (
                   <span>
-                    当前没有 visualize / autovisualize：发布后点击服务会请求最终 {validation.finalType} 的
+                    当前没有 visualize / autovisualize：运行或发布后点击服务会请求最终 {validation.finalType} 的
                     getInfo()，按可折叠对象树展示。
                   </span>
                 ) : (
                   <span>还没有可用的数据源：先添加影像集合或单景影像。</span>
                 )}
               </div>
+
+              {(runResult || runError || running) && (
+                <div ref={runResultRef}
+                     className={`mgis-gee-run-result${runStale ? ' is-stale' : ''}${running && runResult ? ' is-running' : ''}`}
+                     aria-live="polite">
+                  <div className="mgis-gee-run-head">
+                    <b>运行结果</b>
+                    {running ? (
+                      <span className="mgis-gee-run-meta">
+                        <span className="mgis-gee-spinner is-inline" aria-hidden="true" />
+                        正在向 GEE 求值…
+                      </span>
+                    ) : runError ? (
+                      <span className="mgis-gee-run-meta is-error">运行失败</span>
+                    ) : runResult ? (
+                      <span className="mgis-gee-run-meta">
+                        {runResult.layers.length > 0
+                          ? `${runResult.layers.length} 个图层预览`
+                          : `${runResult.result_type} · getInfo 对象树`}
+                        {runDurationMs !== null && ` · 用时 ${(runDurationMs / 1000).toFixed(1)}s`}
+                      </span>
+                    ) : null}
+                    {runStale && !running && (
+                      <span className="mgis-gee-run-stale">配置已变更，再运行一次更新结果</span>
+                    )}
+                  </div>
+                  {running && !runResult && (
+                    <div className="mgis-gee-run-loading">
+                      <span className="mgis-gee-spinner is-inline" aria-hidden="true" />
+                      <span>正在执行当前数据源与算子链，第一次求值可能要等几秒…</span>
+                    </div>
+                  )}
+                  {runError && (
+                    <div className="mgis-gee-svc-error" role="alert">
+                      <span>{runError}</span>
+                    </div>
+                  )}
+                  {runResult && runResult.layers.length > 0 && (
+                    <div className={`mgis-gee-run-layers${runStale ? ' is-stale' : ''}`}>
+                      {runResult.layers.map((layer) => (
+                        <figure key={layer.id} className="mgis-gee-run-layer">
+                          <div className="mgis-gee-run-thumb">
+                            <img src={layer.preview} alt={`${layer.name} 运行预览`} />
+                          </div>
+                          <figcaption>
+                            <b title={layer.name}>{layer.name}</b>
+                            <span>{layer.kind === 'visualize' ? '可视化' : '自动拉伸'}</span>
+                          </figcaption>
+                        </figure>
+                      ))}
+                    </div>
+                  )}
+                  {runResult && runResult.layers.length === 0 && (
+                    <div className={`mgis-gee-run-info${runStale ? ' is-stale' : ''}`}>
+                      <div className="mgis-gee-run-summary">
+                        <span>结果类型</span>
+                        <b>{runResult.result_type}</b>
+                        <span>按 eerepr 对象树展示，点节点可展开</span>
+                      </div>
+                      <div className="mgis-gee-repr mgis-gee-run-repr"
+                           aria-label="运行结果 getInfo 对象树">
+                        <GeeReprTree value={runResult.info} />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {submitError && (
                 <div className="mgis-gee-svc-error" role="alert">

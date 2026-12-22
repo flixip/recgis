@@ -139,6 +139,34 @@ def _enrich_geometries(operators: Any) -> Any:
 
 
 
+@router.post("/api/gee/run")
+def api_gee_run(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """发布前按当前数据源 + 算子链运行一次，返回图层预览或 getInfo 结果。
+
+    不创建服务、不落盘；GEE 惰性求值，每次请求都重新编译并求值，允许反复运行。
+    """
+    try:
+        operators = _enrich_geometries(body.get("operators"))
+        config = gee_operators.validate_service_config(
+            body.get("dataset_id"), body.get("dataset_type"), operators)
+    except gee_operators.GeeConfigError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except HTTPException:
+        raise
+    try:
+        gee_session.require_ee()
+    except gee_session.GeeSessionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    try:
+        return gee_runtime.run_preview(config)
+    except gee_session.GeeSessionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except gee_operators.GeeRuntimeError as exc:
+        raise HTTPException(422, gee_runtime.clean_error(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(422, f"GEE 运行失败：{gee_runtime.clean_error(exc)}") from exc
+
+
 @router.post("/api/gee/services")
 def api_gee_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     """用 GEE 数据集 ID + 算子链发布一个只读影像服务。

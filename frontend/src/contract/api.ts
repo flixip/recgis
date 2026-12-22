@@ -7,7 +7,7 @@ import type {
   BrowseDto, ChartDataDto, ChartSpecDto, ChartSuggestionDto, ClassifyDto, CogStateDto,
   ConversionDto, Counts, DeletionDto, ExpressionDto, GeeAuthJobDto, GeeConnectivityDto,
   GeeCredentialDto, GeeDatasetIndexDto, GeeDatasetSearchDto, GeeDatasetType,
-  GeeServiceConfigDto, GeeServiceInfoDto, GeeSessionDto,
+  GeeServiceConfigDto, GeeServiceInfoDto, GeeRunResultDto, GeeSessionDto,
   LegendConfigDto, LegendDto, MapDimension, MapDto, MapLayoutDto, MapsDto, MosaicDto, RampDto, RasterInfoDto,
   ServiceDto, ShareViewDto, SpaceDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto,
   ToolInfoDto,
@@ -137,6 +137,13 @@ export const api = {
     operators: Array<{ name: string; params: Record<string, unknown> }>
     name?: string
   }) => request<ServiceDto>('/api/gee/services', json(body)),
+
+  /** 发布前运行当前数据源 + 算子链看结果（不落盘服务，可反复运行） */
+  geeRun: (body: {
+    dataset_id: string
+    dataset_type: GeeServiceConfigDto['dataset_type']
+    operators: Array<{ name: string; params: Record<string, unknown> }>
+  }) => request<GeeRunResultDto>('/api/gee/run', json(body)),
 
   /** GEE 服务最终 ee 对象的 getInfo() 结果：前端按 eerepr 对象树渲染 */
   geeServiceInfo: (serviceId: string) =>

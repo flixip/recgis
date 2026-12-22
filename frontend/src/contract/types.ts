@@ -224,6 +224,25 @@ export interface GeeServiceInfoDto {
   info: unknown
 }
 
+export interface GeeRunLayerDto {
+  id: string
+  name: string
+  kind: 'visualize' | 'autovisualize'
+  bands: string[]
+  palette: string[]
+  /** GEE 缩略图转成的 data URL，发布前运行直接预览 */
+  preview: string
+}
+
+export interface GeeRunResultDto {
+  dataset_id: string
+  result_type: 'Image' | 'ImageCollection'
+  /** 出图层预览；没有出图层时为空数组，改看 info */
+  layers: GeeRunLayerDto[]
+  /** 没有出图层时的最终对象 getInfo() JSON；有出图层时为 null */
+  info: unknown
+}
+
 /** 地图上的一层：一个服务 = 一层（显示参数在这里，不在服务里）。
  *
  * 数组顺序 = 叠放顺序（0 在最下）。tiles 是"服务 + rev"派生出来的快照，

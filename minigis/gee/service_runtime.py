@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import re
@@ -432,6 +433,95 @@ def get_info(config: dict[str, Any], cache_key: tuple[Any, ...]) -> dict[str, An
         }
         _cache_put(_INFOS, key, result, _INFO_MAX)
         return dict(result)
+
+
+def _thumb_data_url(image: Any, vis: dict[str, Any],
+                    bounds: Any, layer_name: str) -> str:
+    """用 ee.Image.getThumbURL 求值出一张预览图，转成 data URL 给弹窗直接展示。"""
+    import requests  # noqa: PLC0415
+
+    params = dict(vis)
+    params["dimensions"] = 420
+    params["format"] = "png"
+    if (isinstance(bounds, list) and len(bounds) == 2
+            and all(isinstance(point, list) and len(point) == 2 for point in bounds)):
+        south, west = bounds[0]
+        north, east = bounds[1]
+        params["region"] = [float(west), float(south), float(east), float(north)]
+    try:
+        url = image.getThumbURL(params)
+    except Exception as exc:  # noqa: BLE001
+        raise GeeRuntimeError(
+            f"GEE 生成图层「{layer_name}」预览失败：{clean_error(exc)}") from exc
+    if not isinstance(url, str) or not url:
+        raise GeeRuntimeError(f"GEE 生成图层「{layer_name}」预览失败：没有返回缩略图地址")
+    try:
+        response = _http_session().get(url, timeout=90)
+    except requests.RequestException as exc:
+        raise GeeRuntimeError(
+            f"连不上 GEE 预览服务：{clean_error(exc)}") from exc
+    if response.status_code != 200 or not response.content:
+        raise GeeRuntimeError(
+            f"GEE 图层「{layer_name}」预览请求失败（HTTP {response.status_code}）")
+    media = response.headers.get("content-type") or "image/png"
+    encoded = base64.b64encode(response.content).decode("ascii")
+    return f"data:{media};base64,{encoded}"
+
+
+def run_preview(config: dict[str, Any]) -> dict[str, Any]:
+    """发布前按当前链直接求值一次，不落盘服务。
+
+    GEE 是惰性求值：每次调用都重新 compile_chain 再求值，所以参数改了以后
+    可以反复运行看到最新结果。有出图层算子时返回每个图层的缩略图；没有时
+    返回最终对象的 getInfo() JSON（与已发布服务的 info 视图同一契约）。
+    """
+    ee = _ee()
+    try:
+        obj, outputs = compile_chain(ee, config)
+    except GeeRuntimeError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise GeeRuntimeError(f"GEE 算子链构造失败：{clean_error(exc)}") from exc
+
+    result_type = final_type_of(config)
+    if not outputs:
+        try:
+            info = obj.getInfo()
+        except Exception as exc:  # noqa: BLE001
+            raise GeeRuntimeError(f"GEE getInfo 失败：{clean_error(exc)}") from exc
+        return {
+            "dataset_id": config.get("dataset_id"),
+            "result_type": result_type,
+            "layers": [],
+            "info": info,
+        }
+
+    layers: list[dict[str, Any]] = []
+    bounds = config.get("bounds")
+    for output in outputs:
+        layer = output["layer"]
+        image = output["image"]
+        layer_id = str(layer.get("id") or "")
+        layer_name = str(layer.get("name") or layer_id)
+        if layer.get("kind") == "visualize":
+            vis = dict(layer.get("vis_params") or {})
+        else:
+            vis = _auto_vis_params(ee, image, layer, config)
+        preview = _thumb_data_url(image, vis, bounds, layer_name)
+        layers.append({
+            "id": layer_id,
+            "name": layer_name,
+            "kind": layer.get("kind"),
+            "bands": list(layer.get("bands") or []),
+            "palette": list(layer.get("palette") or []),
+            "preview": preview,
+        })
+    return {
+        "dataset_id": config.get("dataset_id"),
+        "result_type": result_type,
+        "layers": layers,
+        "info": None,
+    }
 
 
 def layer_of(config: dict[str, Any], layer_id: str) -> dict[str, Any]:
