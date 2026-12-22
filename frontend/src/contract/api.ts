@@ -5,7 +5,8 @@
  */
 import type {
   BrowseDto, ChartDataDto, ChartSpecDto, ChartSuggestionDto, ClassifyDto, CogStateDto,
-  ConversionDto, Counts, DeletionDto, ExpressionDto,
+  ConversionDto, Counts, DeletionDto, ExpressionDto, GeeAuthJobDto, GeeConnectivityDto,
+  GeeCredentialDto, GeeSessionDto,
   LegendConfigDto, LegendDto, MapDimension, MapDto, MapLayoutDto, MapsDto, MosaicDto, RampDto, RasterInfoDto,
   ServiceDto, ShareViewDto, SpaceDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto,
   ToolInfoDto,
@@ -269,4 +270,26 @@ export const api = {
 
   toolJob: (jobId: string) =>
     request<{ job: ToolJobDto }>(`/api/tools/jobs/${encodeURIComponent(jobId)}`),
+
+  /* -------------------------------------------------------------- GEE 凭证 */
+  /* 开始页「GEE 凭证」：网络检查 / 凭据发现 / 浏览器授权。 */
+
+  geeConnectivity: () => request<GeeConnectivityDto>('/api/gee/connectivity'),
+
+  geeCredentials: () => request<GeeCredentialDto>('/api/gee/credentials'),
+
+  geeSaveProject: (project: string) =>
+    request<GeeCredentialDto>('/api/gee/project', json({ project })),
+
+  geeAuthStatus: () => request<GeeAuthJobDto>('/api/gee/auth'),
+
+  geeAuthStart: (force = false) =>
+    request<GeeAuthJobDto>('/api/gee/auth/start', json({ force })),
+
+  geeAuthCancel: () => request<GeeAuthJobDto>('/api/gee/auth/cancel', { method: 'POST' }),
+
+  geeSessionStatus: () => request<GeeSessionDto>('/api/gee/session'),
+
+  geeSessionInit: (force = false) =>
+    request<GeeSessionDto>('/api/gee/session/init', json({ force })),
 }

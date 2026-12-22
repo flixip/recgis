@@ -1,0 +1,1 @@
+"""GEE（Google Earth Engine）能力：连通性 / 凭据检查、OAuth 凭证获取、项目 ID 与延迟初始化会话。"""

@@ -1,7 +1,7 @@
 '''minigis 对外服务入口：装配 FastAPI app、异常处理与路由。
 
 具体路由按域拆在 `minigis.services.api` 下（catalog / maps / tiles / render /
-tools / data / pages），共用的渲染、瓦片、范围工具在 `api/common.py`，
+tools / gee / data / pages），共用的渲染、瓦片、范围工具在 `api/common.py`，
 领域校验规则在 `minigis.catalog.map_rules`。
 
 状态单例（CATALOG / SERVICES / MAPS / SHARES）实际住在 `api/state.py`；
@@ -28,6 +28,7 @@ from .api.maps_api import router as maps_router
 from .api.tiles_api import router as tiles_router
 from .api.render_api import router as render_router
 from .api.tools_api import router as tools_router
+from .api.gee_api import router as gee_router
 from .api.data_api import router as data_router
 from .api.pages import router as pages_router
 
@@ -81,6 +82,7 @@ app.include_router(maps_router)
 app.include_router(tiles_router)
 app.include_router(render_router)
 app.include_router(tools_router)
+app.include_router(gee_router)
 app.include_router(data_router)
 app.include_router(pages_router)
 

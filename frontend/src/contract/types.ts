@@ -664,3 +664,69 @@ export interface ToolInfoDto {
   title: string
   brief: string
 }
+
+/* ---------------------------------------------------------------- GEE 凭证 */
+/* 与 minigis/gee/credentials.py 的 DTO 对位。后端只输出遮蔽后的凭据摘要，
+   refresh_token / client_secret / private_key 不会过接口。 */
+
+export interface GeeConnectivityDto {
+  ok: boolean
+  reachable: boolean
+  status: number | null
+  latency_ms: number
+  endpoint: string
+  proxy: string | null
+  proxy_source: 'env' | 'system' | 'none'
+  error: string | null
+  checked_at: number
+}
+
+export type GeeCredentialStatus = 'ok' | 'incomplete' | 'unreadable' | 'missing'
+
+export interface GeeCredentialDto {
+  found: boolean
+  status: GeeCredentialStatus
+  source: string | null
+  source_label: string | null
+  path: string | null
+  updated_at: number
+  kind: string | null
+  project: string | null
+  project_source: string | null
+  client_id_masked: string | null
+  client_id_note: string | null
+  client_email_masked: string | null
+  has_refresh_token: boolean
+  has_private_key: boolean
+  scope_names: string[]
+  error: string | null
+  checked_paths: string[]
+  checked_online: boolean
+}
+
+export type GeeAuthState = 'idle' | 'running' | 'done' | 'error' | 'cancelled'
+
+export interface GeeAuthJobDto {
+  state: GeeAuthState
+  message: string
+  detail: string | null
+  auth_url: string | null
+  started_at: number | null
+  elapsed_ms: number
+  force: boolean
+}
+
+/* 与 minigis/gee/session.py 的 snapshot() 对位：后端进程里保留的 ee 会话。 */
+export type GeeSessionState = 'idle' | 'initializing' | 'ready' | 'error'
+
+export interface GeeSessionDto {
+  state: GeeSessionState
+  message: string
+  detail: string | null
+  project: string | null
+  started_at: number | null
+  elapsed_ms: number
+  initialized_at: number | null
+  ee_version: string | null
+  has_session: boolean
+}

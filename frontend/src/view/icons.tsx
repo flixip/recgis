@@ -89,6 +89,15 @@ export const GlobeIcon = ({ size = 14, className }: IconProps) => (
   </svg>
 )
 
+/** 钥匙：GEE 凭证入口 */
+export const KeyIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="8.1" cy="15.7" r="3.3" />
+    <path d="m10.6 13.2 8.2-8.2" />
+    <path d="m15.8 8 2.3 2.3M18.3 5.5l2.2 2.2" />
+  </svg>
+)
+
 export const PlusIcon = ({ size = 14, className }: IconProps) => (
   <svg {...base(size)} className={className}>
     <path d="M12 5v14M5 12h14" />

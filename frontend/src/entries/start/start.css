@@ -586,6 +586,291 @@ button.bs-file:hover { background: var(--mgis-surface-hover); }
 .bs-seg button.is-on,
 .bs-seg button.is-on:hover { background: var(--bs-on); color: var(--bs-on-fg); }
 
+/* --------------------------------------------------------------- GEE 凭证
+ * 开始页左栏底部的「GEE 凭证」进入：先网络检查，再本机凭据。
+ * 视觉沿用后台页的细线 + 留白：状态用一小块徽标，详情放一张浅边框卡片，
+ * 错误/成功用左侧 3px 色条提示，不做弹窗。 */
+.bs-gee-lead {
+  margin: 0 0 20px;
+  max-width: 72ch;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--bs-fg-3);
+}
+
+.bs-gee-sec { max-width: 820px; }
+
+.bs-gee-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.bs-gee-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--bs-fg);
+}
+
+.bs-gee-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.bs-gee-badge.is-ok {
+  color: var(--mgis-ok);
+  background: var(--mgis-ok-soft);
+  border-color: var(--mgis-ok-line);
+}
+.bs-gee-badge.is-warn {
+  color: var(--mgis-warn);
+  background: var(--mgis-warn-soft);
+  border-color: var(--mgis-warn-line);
+}
+.bs-gee-badge.is-bad {
+  color: var(--mgis-danger);
+  background: var(--mgis-danger-soft);
+  border-color: var(--mgis-danger-line);
+}
+.bs-gee-badge.is-muted {
+  color: var(--bs-fg-3);
+  background: transparent;
+  border-color: var(--bs-line);
+}
+
+.bs-gee-card {
+  max-width: 820px;
+  padding: 16px 18px;
+  background: var(--mgis-surface);
+  border: 1px solid var(--bs-line);
+  border-radius: var(--mgis-radius-md, 4px);
+}
+.bs-gee-card .bs-kv {
+  grid-template-columns: 84px minmax(0, 1fr);
+  gap: 9px 14px;
+  font-size: 13px;
+}
+.bs-gee-card code,
+.bs-gee-meta code,
+.bs-gee-paths code {
+  padding: 1px 5px;
+  background: var(--mgis-surface-chip);
+  border-radius: 3px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  color: var(--bs-fg-2);
+}
+
+/* 项目 ID 手填：有值时只读 + 「修改」；没有值时直接展开输入 */
+.bs-gee-project-view {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 24px;
+}
+.bs-gee-inline-btn {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--bs-blue);
+  cursor: default;
+}
+.bs-gee-inline-btn:hover:not(:disabled) { text-decoration: underline; }
+.bs-gee-inline-btn:disabled { color: var(--mgis-text-faint); }
+
+.bs-gee-project-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.bs-gee-project-warn {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--mgis-warn);
+}
+.bs-gee-project-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.bs-gee-project-input {
+  width: 290px;
+  max-width: 100%;
+}
+.bs-gee-project-error {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--mgis-danger);
+  word-break: break-word;
+}
+.bs-gee-project-hint {
+  max-width: 64ch;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--bs-fg-3);
+  word-break: break-word;
+}
+.bs-gee-project-box {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr);
+  gap: 6px 14px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--bs-line);
+}
+.bs-gee-project-label {
+  padding-top: 2px;
+  font-size: 13px;
+  color: var(--bs-fg-3);
+}
+.bs-gee-project-body { min-width: 0; }
+
+.bs-gee-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+  color: var(--bs-fg-2);
+}
+.bs-gee-meta {
+  margin-top: 5px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--bs-fg-3);
+  word-break: break-word;
+}
+.bs-gee-row .bs-gee-meta { margin-top: 0; }
+.bs-gee-meta.is-bad { color: var(--mgis-danger); }
+.bs-gee-meta.is-warn { color: var(--mgis-warn); }
+.bs-btn.is-primary .bs-spinner {
+  width: 12px;
+  height: 12px;
+  border-color: rgba(255, 255, 255, 0.35);
+  border-top-color: currentColor;
+}
+.bs-gee-inline-note {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--bs-fg-3);
+  word-break: break-word;
+}
+
+.bs-gee-empty-title {
+  margin-bottom: 3px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--bs-fg);
+}
+
+.bs-gee-scopes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bs-gee-scope {
+  display: inline-block;
+  padding: 1px 6px;
+  background: var(--mgis-surface-chip);
+  border-radius: 3px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 12px;
+  color: var(--bs-fg-2);
+}
+
+.bs-gee-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 14px;
+}
+
+.bs-gee-paths {
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--bs-fg-3);
+}
+.bs-gee-paths summary { cursor: default; }
+.bs-gee-paths ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.9; word-break: break-all; }
+
+/* 检查中转圈 / 检查失败 */
+@keyframes bs-spin { to { transform: rotate(360deg); } }
+.bs-spinner {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 2px solid var(--bs-line-2);
+  border-top-color: var(--bs-blue);
+  border-radius: 50%;
+  animation: bs-spin 0.8s linear infinite;
+}
+.bs-spinner.is-small { width: 14px; height: 14px; margin-top: 0; }
+.bs-gee-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 820px;
+  padding: 16px 18px;
+  background: var(--mgis-surface);
+  border: 1px solid var(--bs-line);
+  border-radius: var(--mgis-radius-md, 4px);
+}
+.bs-gee-state.is-error { border-left: 3px solid var(--mgis-danger); }
+.bs-gee-state-title { font-size: 14px; font-weight: 600; color: var(--bs-fg); }
+.bs-gee-state-hint { margin-top: 3px; font-size: 12px; line-height: 1.65; color: var(--bs-fg-3); word-break: break-word; }
+.bs-gee-state .bs-gee-actions { margin-top: 12px; }
+
+/* 授权作业条：转圈等待 / 成功 / 失败 */
+.bs-gee-auth {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  max-width: 820px;
+  margin-bottom: 18px;
+  padding: 11px 13px;
+  background: var(--mgis-surface);
+  border: 1px solid var(--bs-line);
+  border-left: 3px solid var(--bs-blue);
+  border-radius: 3px;
+  font-size: 13px;
+  color: var(--bs-fg-2);
+}
+.bs-gee-auth.is-ok { border-left-color: var(--mgis-ok); }
+.bs-gee-auth.is-error { border-left-color: var(--mgis-danger); }
+.bs-gee-auth-text { flex: 1; min-width: 220px; }
+.bs-gee-auth-meta { margin-top: 2px; font-size: 12px; color: var(--bs-fg-3); }
+.bs-gee-auth-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+.bs-gee-auth-detail {
+  flex-basis: 100%;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--bs-fg-3);
+  word-break: break-word;
+}
+.bs-gee-auth.is-error .bs-gee-auth-detail { color: var(--mgis-danger); }
+.bs-gee-link {
+  font-size: 12px;
+  color: var(--bs-blue);
+  text-decoration: none;
+}
+.bs-gee-link:hover { text-decoration: underline; }
+
 /* --------------------------------------------------------------- 提示条 */
 .bs-toast {
   position: fixed;
