@@ -2923,9 +2923,13 @@ body {
 }
 .mgis-gee-svc-body > * { flex: none; }
 .mgis-gee-svc-top { display: flex; flex-direction: column; gap: 8px; }
-.mgis-gee-svc-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) 220px;
-  gap: 12px; align-items: start;
+.mgis-gee-svc-servicebar {
+  display: flex; align-items: flex-end; gap: 12px; min-width: 0;
+}
+.mgis-gee-svc-servicebar .mgis-gee-svc-name { flex: 0 1 300px; }
+.mgis-gee-svc-hint {
+  flex: 1; min-width: 0; padding-bottom: 7px;
+  font-size: var(--mgis-fs-xs); line-height: 1.5; color: var(--mgis-text-faint);
 }
 .mgis-gee-field {
   min-width: 0; display: flex; flex-direction: column; gap: 4px;
@@ -2941,27 +2945,15 @@ body {
 .mgis-gee-field .mgis-input { width: 100%; box-sizing: border-box; }
 .mgis-gee-field .mgis-input:disabled { opacity: .6; }
 .mgis-gee-field.is-wide { grid-column: 1 / -1; }
+.mgis-gee-fieldrow {
+  grid-column: 1 / -1; display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px; gap: 10px 12px; align-items: start; min-width: 0;
+}
 .mgis-gee-svc-datasetline {
   display: flex; align-items: center; gap: 8px; min-width: 0;
 }
 .mgis-gee-svc-datasetline .mgis-gee-searchbox { min-width: 0; flex: 1; }
 .mgis-gee-svc-name .mgis-input { height: 32px; box-sizing: border-box; }
-.mgis-gee-svc-seg {
-  flex: none; display: inline-flex; overflow: hidden;
-  border: 1px solid var(--mgis-line-strong); border-radius: var(--mgis-radius-sm);
-  background: var(--mgis-surface-2);
-}
-.mgis-gee-svc-seg button {
-  border: 0; border-right: 1px solid var(--mgis-line-strong);
-  padding: 6px 10px; font: inherit; font-size: var(--mgis-fs-sm);
-  background: transparent; color: var(--mgis-text-mid); cursor: pointer; white-space: nowrap;
-}
-.mgis-gee-svc-seg button:last-child { border-right: 0; }
-.mgis-gee-svc-seg button:hover:not(:disabled) { background: var(--mgis-btn-hover); color: var(--mgis-text-strong); }
-.mgis-gee-svc-seg button.is-on {
-  background: var(--mgis-accent-soft); color: var(--mgis-accent); font-weight: 600;
-}
-.mgis-gee-svc-seg button:disabled { opacity: .55; cursor: default; }
 
 .mgis-gee-svc-chain {
   display: flex; flex-direction: column; gap: 8px; min-width: 0;
@@ -2984,6 +2976,7 @@ body {
   min-width: 0; border: 1px solid var(--mgis-line-strong); border-radius: var(--mgis-radius-sm);
   background: var(--mgis-surface);
 }
+.mgis-gee-op-table.is-compact { flex: 0 0 auto; min-height: 0; max-height: none; }
 .mgis-gee-op-table-head {
   position: sticky; top: 0; z-index: 1;
   display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center;
@@ -3075,6 +3068,11 @@ body {
   background: var(--mgis-warn-text-bg); color: var(--mgis-warn-text);
   border: 1px solid var(--mgis-warn-text-line);
 }
+.mgis-gee-op-badge.is-source {
+  background: var(--mgis-accent-soft); color: var(--mgis-accent);
+  border-color: var(--mgis-accent-soft-line);
+}
+.mgis-gee-op-row.is-source .mgis-gee-op-row-name { font-weight: 600; }
 .mgis-gee-op-head .mgis-icon-btn { width: 22px; height: 22px; }
 .mgis-gee-op-head .mgis-icon-btn:disabled { opacity: .35; cursor: default; }
 .mgis-gee-op-params {
@@ -3184,11 +3182,14 @@ body {
 .mgis-gee-info-error-hint { font-size: var(--mgis-fs-sm); }
 
 @container panel (max-width: 660px) {
-  .mgis-gee-svc-row { grid-template-columns: 1fr; }
+  .mgis-gee-svc-servicebar { flex-wrap: wrap; align-items: stretch; }
+  .mgis-gee-svc-servicebar .mgis-gee-svc-name { flex: 1 1 100%; }
+  .mgis-gee-svc-hint { padding-bottom: 0; }
   .mgis-gee-svc-split { grid-template-columns: 1fr; }
   .mgis-gee-op-table { max-height: 220px; }
   .mgis-gee-param-box { min-height: 220px; }
   .mgis-gee-op-params { grid-template-columns: 1fr; }
+  .mgis-gee-fieldrow { grid-template-columns: minmax(0, 1fr) 132px; }
   .mgis-gee-svc-datasetline { flex-wrap: wrap; }
   .mgis-gee-svc-footer { align-items: flex-start; flex-direction: column; }
   .mgis-gee-svc-actions { align-self: flex-end; }

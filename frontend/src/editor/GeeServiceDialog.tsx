@@ -1,10 +1,11 @@
-/** GEE 只读影像服务发布弹窗：数据集 ID + 可排序算子链。
+/** GEE 只读影像服务发布弹窗：数据源算子 + 可排序算子链。
  *
  *  这里只做「前端即时类型推导 + 参数完整度检查」；后端会再做一遍同样的校验，
  *  并在发布时把出图层链的 mapid 全部解一遍（失败以 422 回来，不留下坏服务）。
  *
  *  规则与 minigis/gee/operators.py 对位：
- *  - ImageCollection 输入必须且只能各出现一次 filterDate / filterBounds / limit（顺序不限）；
+ *  - 链首是数据源算子：影像集合（内置数据集 ID + 时间 / 空间 / 数量筛选，limit 默认 500）
+ *    或单景影像（数据集 ID）；发布时前端把它们展开回后端的 filterDate / filterBounds / limit；
  *  - 出图层算子 visualize / autovisualize 是旁路：输入必须是 Image，不改变后续链的图像；
  *  - 没有出图层算子时，发布后点击服务查看最终对象的 getInfo() 结果树。
  */
@@ -16,36 +17,35 @@ import type {
 import { layerTitle } from '../domain/layers'
 import {
   ArrowDownIcon, ArrowUpIcon, GlobeIcon, KeyIcon, PlusIcon, RefreshIcon, SearchIcon,
-  TrashIcon, VectorIcon,
+  TrashIcon,
 } from '../view/icons'
 import { Modal } from './Modal'
 
 type ChainType = 'ImageCollection' | 'Image'
+type SourceOpName = 'imageCollection' | 'image'
 type OpName =
-  | 'filterDate' | 'filterBounds' | 'limit' | 'filterMetadata' | 'select'
+  | SourceOpName
+  | 'filterMetadata' | 'select'
   | 'median' | 'max' | 'min' | 'first' | 'mean' | 'mosaic'
   | 'clip' | 'visualize' | 'autovisualize'
 
 interface OpMeta {
   label: string
-  input: ChainType | ChainType[]
+  input: ChainType | ChainType[] | null
   output: ChainType | 'SAME'
   summary: string
   layer?: boolean
+  source?: boolean
 }
 
 const OP_META: Record<OpName, OpMeta> = {
-  filterDate: {
-    label: '日期筛选', input: 'ImageCollection', output: 'ImageCollection',
-    summary: '按起止日期过滤（结束日期不含）',
+  imageCollection: {
+    label: '影像集合', input: null, output: 'ImageCollection', source: true,
+    summary: 'GEE 影像集数据源：数据集 ID + 时间 / 空间 / 数量筛选',
   },
-  filterBounds: {
-    label: '空间筛选', input: 'ImageCollection', output: 'ImageCollection',
-    summary: '用地图上的矢量范围过滤（点 / 线 / 面都可以）',
-  },
-  limit: {
-    label: '数量上限', input: 'ImageCollection', output: 'ImageCollection',
-    summary: '只取前 N 景，不排序',
+  image: {
+    label: '单景影像', input: null, output: 'Image', source: true,
+    summary: 'GEE 单景影像数据源（数据集 ID）',
   },
   filterMetadata: {
     label: '属性筛选', input: 'ImageCollection', output: 'ImageCollection',
@@ -81,7 +81,7 @@ const OP_META: Record<OpName, OpMeta> = {
   },
   clip: {
     label: '裁剪', input: 'Image', output: 'Image',
-    summary: '裁剪到面状范围（默认同 filterBounds）',
+    summary: '裁剪到面状范围（默认同影像集合范围）',
   },
   visualize: {
     label: '可视化', input: 'Image', output: 'SAME', layer: true,
@@ -94,12 +94,14 @@ const OP_META: Record<OpName, OpMeta> = {
 }
 
 const OP_ORDER: OpName[] = [
-  'filterDate', 'filterBounds', 'limit', 'filterMetadata', 'select',
+  'imageCollection', 'image', 'filterMetadata', 'select',
   'median', 'max', 'min', 'first', 'mean', 'mosaic',
   'clip', 'visualize', 'autovisualize',
 ]
 
-const REQUIRED_IC: OpName[] = ['filterDate', 'filterBounds', 'limit']
+const isSourceOp = (name: OpName): name is SourceOpName => (
+  name === 'imageCollection' || name === 'image'
+)
 
 const META_OPS: Array<{ value: string; label: string }> = [
   { value: 'equals', label: '等于 (==)' },
@@ -122,6 +124,7 @@ interface VectorChoice {
 interface UIOp {
   uid: string
   op: OpName
+  datasetId?: string
   start?: string
   end?: string
   vectorId?: string
@@ -140,19 +143,19 @@ interface UIOp {
 }
 
 interface StepInfo {
-  input: ChainType
+  input: ChainType | null
   output: ChainType
   allowed: boolean
   error: string
+  typeLabel: string
 }
 
 interface Validation {
   steps: StepInfo[]
   rowErrors: Record<string, string>
-  requiredMissing: OpName[]
-  requiredDuplicated: OpName[]
   layers: Array<{ name: string; kind: 'visualize' | 'autovisualize' }>
-  finalType: ChainType
+  finalType: ChainType | null
+  hasSource: boolean
   valid: boolean
 }
 
@@ -171,8 +174,14 @@ const nextUid = () => {
 }
 
 const INPUTS_OF = (meta: OpMeta): ChainType[] => (
-  Array.isArray(meta.input) ? meta.input : [meta.input]
+  meta.input === null ? [] : Array.isArray(meta.input) ? meta.input : [meta.input]
 )
+
+const opSignature = (meta: OpMeta): string => {
+  const input = meta.input === null ? '数据源' : INPUTS_OF(meta).join('/')
+  const output = meta.output === 'SAME' ? '原类型' : meta.output
+  return `${input} → ${output}`
+}
 
 const splitTokens = (raw: string): string[] => raw
   .split(/[,，;；\s]+/).map((item) => item.trim()).filter(Boolean)
@@ -221,20 +230,27 @@ function parseNumbers(raw: string, label: string): { ok: true; values: number[] 
   return { ok: true, values }
 }
 
-function makeOp(op: OpName, vectors: VectorChoice[], datasetType: 'image_collection' | 'image'): UIOp {
+function makeOp(
+  op: OpName,
+  vectors: VectorChoice[],
+  options: { datasetId?: string; sourceOp?: OpName | null } = {},
+): UIOp {
+  const { datasetId = '', sourceOp = null } = options
   const firstVector = vectors[0]?.id ?? ''
   const firstPolygon = vectors.find((item) => item.polygonOnly)?.id ?? ''
   const base: UIOp = { uid: nextUid(), op }
   switch (op) {
-    case 'filterDate': return { ...base, start: '', end: '' }
-    case 'filterBounds': return { ...base, vectorId: firstVector }
-    case 'limit': return { ...base, limit: '500' }
+    // 影像集合把数据集 ID 与时间 / 空间 / 数量三个必填筛选合成一个数据源算子（limit 默认 500）
+    case 'imageCollection': return {
+      ...base, datasetId, start: '', end: '', vectorId: firstVector, limit: '500',
+    }
+    case 'image': return { ...base, datasetId }
     case 'filterMetadata': return { ...base, prop: '', metaOp: 'equals', metaValue: '' }
     case 'select': return { ...base, bands: '' }
-    // 单景影像没有 filterBounds 算子（也不能有），clip 默认改走另选面图层，避免一加就报红
+    // 单景影像没有空间筛选可沿用，clip 默认改走另选面图层，避免一加就报红
     case 'clip': return {
       ...base,
-      clipMode: datasetType === 'image' ? 'custom' : 'same',
+      clipMode: sourceOp === 'imageCollection' ? 'same' : 'custom',
       clipVectorId: firstPolygon,
     }
     case 'visualize': return {
@@ -245,30 +261,32 @@ function makeOp(op: OpName, vectors: VectorChoice[], datasetType: 'image_collect
   }
 }
 
-function paramErrorOf(inst: UIOp, opIndex: number, vectors: VectorChoice[],
-                      fbOp: UIOp | undefined, byId: Map<string, VectorChoice>): string {
-  const label = OP_META[inst.op].label
+function paramErrorOf(inst: UIOp, vectors: VectorChoice[],
+                      icOp: UIOp | undefined, byId: Map<string, VectorChoice>): string {
   switch (inst.op) {
-    case 'filterDate': {
+    case 'imageCollection': {
+      if (!(inst.datasetId ?? '').trim()) {
+        return '填 GEE 数据集 ID，如 COPERNICUS/S2_SR_HARMONIZED'
+      }
       const start = (inst.start ?? '').trim()
       const end = (inst.end ?? '').trim()
       if (!start || !end) return '填开始日期和结束日期（结束日期不含）'
       if (start >= end) return '开始日期要早于结束日期（结束日期不含）'
-      return ''
-    }
-    case 'filterBounds': {
       if (vectors.length === 0) return '当前地图上没有矢量图层，先把点/线/面数据加入地图'
       const vector = inst.vectorId ? byId.get(inst.vectorId) : undefined
       if (!vector) return '选一个地图上的矢量图层作为空间范围'
       if (!vector.hasGeometry) return '所选矢量图层没有几何坐标'
-      return ''
-    }
-    case 'limit': {
       const raw = (inst.limit ?? '').trim()
       if (!/^[0-9]+$/.test(raw)) return 'limit 要是大于 0 的整数'
       const value = Number(raw)
       if (value <= 0) return 'limit 必须大于 0'
       if (value > 1_000_000) return 'limit 太大（最多 1000000）'
+      return ''
+    }
+    case 'image': {
+      if (!(inst.datasetId ?? '').trim()) {
+        return '填 GEE 数据集 ID，如 COPERNICUS/S2_SR_HARMONIZED'
+      }
       return ''
     }
     case 'filterMetadata': {
@@ -282,11 +300,11 @@ function paramErrorOf(inst: UIOp, opIndex: number, vectors: VectorChoice[],
     }
     case 'clip': {
       if ((inst.clipMode ?? 'same') === 'same') {
-        if (!fbOp) return '选了同 filterBounds，但链里还没有 filterBounds 算子'
-        const vector = fbOp.vectorId ? byId.get(fbOp.vectorId) : undefined
-        if (!vector) return '先为 filterBounds 选一个矢量图层，clip 才能沿用'
+        if (!icOp) return '选了同影像集合范围，但链里没有影像集合算子'
+        const vector = icOp.vectorId ? byId.get(icOp.vectorId) : undefined
+        if (!vector) return '先为影像集合选一个空间范围，clip 才能沿用'
         if (!vector.polygonOnly) {
-          return `clip 需要面/多面几何；当前 filterBounds 是${vector.kindLabel}，请改为另选面图层`
+          return `clip 需要面/多面几何；当前影像集合范围是${vector.kindLabel}，请改为另选面图层`
         }
         return ''
       }
@@ -338,37 +356,67 @@ function paramErrorOf(inst: UIOp, opIndex: number, vectors: VectorChoice[],
   }
 }
 
-function validateChain(datasetType: 'image_collection' | 'image', ops: UIOp[],
-                       vectors: VectorChoice[]): Validation {
+function validateChain(ops: UIOp[], vectors: VectorChoice[]): Validation {
   const byId = new Map(vectors.map((item) => [item.id, item]))
-  const fbOp = ops.find((item) => item.op === 'filterBounds')
-  const counts = new Map<string, number>()
-  ops.forEach((item) => counts.set(item.op, (counts.get(item.op) ?? 0) + 1))
+  const icOp = ops.find((item) => item.op === 'imageCollection')
 
-  let current: ChainType = datasetType === 'image_collection' ? 'ImageCollection' : 'Image'
+  let current: ChainType | null = null
+  let sourceCount = 0
   const steps: StepInfo[] = []
   const rowErrors: Record<string, string> = {}
   const layers: Validation['layers'] = []
 
   ops.forEach((inst, index) => {
     const meta = OP_META[inst.op]
-    const inputs = INPUTS_OF(meta)
-    const allowed = inputs.includes(current)
-    const typeError = allowed
-      ? ''
-      : `需要 ${inputs.join(' / ')} 输入，当前是 ${current}`
-    const paramError = paramErrorOf(inst, index, vectors, fbOp, byId)
+    let allowed = true
+    let typeError = ''
+    let output: ChainType
+    const inputBefore = current
+    if (meta.source) {
+      sourceCount += 1
+      const sourceOutput = meta.output as ChainType
+      if (index !== 0) {
+        allowed = false
+        typeError = '数据源算子只能放在算子链第一位'
+        output = current ?? sourceOutput
+      } else if (sourceCount > 1) {
+        allowed = false
+        typeError = '只能保留一个数据源算子'
+        output = sourceOutput
+      } else {
+        output = sourceOutput
+      }
+    } else {
+      const inputs = INPUTS_OF(meta)
+      if (!current) {
+        allowed = false
+        typeError = '前面还没有数据源算子，先添加影像集合或单景影像'
+        output = meta.output === 'SAME' ? 'Image' : meta.output
+      } else if (!inputs.includes(current)) {
+        allowed = false
+        typeError = `需要 ${inputs.join(' / ')} 输入，当前是 ${current}`
+        output = meta.output === 'SAME' ? current : meta.output
+      } else {
+        output = meta.output === 'SAME' ? current : meta.output
+      }
+    }
+    const paramError = paramErrorOf(inst, vectors, icOp, byId)
     const error = typeError || paramError
     rowErrors[inst.uid] = error
-    const output: ChainType = meta.output === 'SAME' ? current : meta.output
+    const typeLabel = meta.source
+      ? `数据源 → ${output}`
+      : inputBefore
+        ? `${inputBefore} → ${output}`
+        : `缺数据源 → ${output}`
     steps.push({
-      input: current,
-      output: allowed ? output : current,
+      input: meta.source ? null : inputBefore,
+      output,
       allowed,
       error,
+      typeLabel,
     })
     if (allowed) current = output
-    if (meta.layer) {
+    if (allowed && meta.layer) {
       layers.push({
         kind: inst.op as 'visualize' | 'autovisualize',
         name: (inst.layerName ?? '').trim()
@@ -377,77 +425,96 @@ function validateChain(datasetType: 'image_collection' | 'image', ops: UIOp[],
     }
   })
 
-  const requiredMissing = datasetType === 'image_collection'
-    ? REQUIRED_IC.filter((name) => (counts.get(name) ?? 0) === 0)
-    : []
-  const requiredDuplicated = datasetType === 'image_collection'
-    ? REQUIRED_IC.filter((name) => (counts.get(name) ?? 0) > 1)
-    : []
-  const valid = Object.values(rowErrors).every((message) => !message)
-    && requiredMissing.length === 0 && requiredDuplicated.length === 0
+  const valid = ops.length > 0 && sourceCount === 1
+    && Object.values(rowErrors).every((message) => !message)
   return {
     steps,
     rowErrors,
-    requiredMissing,
-    requiredDuplicated,
     layers,
     finalType: current,
+    hasSource: sourceCount === 1,
     valid,
   }
 }
 
-function buildApiOperators(ops: UIOp[], vectors: VectorChoice[]): Array<{ name: string; params: Record<string, unknown> }> {
+interface GeePayload {
+  dataset_id: string
+  dataset_type: 'image_collection' | 'image'
+  operators: Array<{ name: string; params: Record<string, unknown> }>
+}
+
+/** 前端链 → 后端契约：影像集合数据源展开成 filterDate / filterBounds / limit 三个算子 */
+function buildGeePayload(ops: UIOp[], vectors: VectorChoice[]): GeePayload | null {
+  const source = ops.find((item) => isSourceOp(item.op))
+  if (!source) return null
   const byId = new Map(vectors.map((item) => [item.id, item]))
-  return ops.map((inst) => {
+  const operators: GeePayload['operators'] = []
+  if (source.op === 'imageCollection') {
+    const vector = source.vectorId ? byId.get(source.vectorId) : undefined
+    operators.push(
+      { name: 'filterDate', params: { start: source.start ?? '', end: source.end ?? '' } },
+      {
+        name: 'filterBounds',
+        params: {
+          vector_service_id: source.vectorId ?? '',
+          vector_name: vector?.name ?? '',
+        },
+      },
+      { name: 'limit', params: { limit: Number(source.limit) } },
+    )
+  }
+  for (const inst of ops) {
+    if (isSourceOp(inst.op)) continue
     switch (inst.op) {
-      case 'filterDate':
-        return { name: inst.op, params: { start: inst.start ?? '', end: inst.end ?? '' } }
-      case 'filterBounds': {
-        const vector = inst.vectorId ? byId.get(inst.vectorId) : undefined
-        return {
-          name: inst.op,
-          params: { vector_service_id: inst.vectorId ?? '', vector_name: vector?.name ?? '' },
-        }
-      }
-      case 'limit':
-        return { name: inst.op, params: { limit: Number(inst.limit) } }
       case 'filterMetadata':
-        return {
+        operators.push({
           name: inst.op,
           params: { name: inst.prop ?? '', op: inst.metaOp ?? 'equals', value: inst.metaValue ?? '' },
-        }
+        })
+        break
       case 'select':
-        return { name: inst.op, params: { bands: inst.bands ?? '' } }
+        operators.push({ name: inst.op, params: { bands: inst.bands ?? '' } })
+        break
       case 'clip': {
         if ((inst.clipMode ?? 'same') === 'same') {
-          return { name: inst.op, params: { mode: 'same' } }
+          operators.push({ name: inst.op, params: { mode: 'same' } })
+        } else {
+          const vector = inst.clipVectorId ? byId.get(inst.clipVectorId) : undefined
+          operators.push({
+            name: inst.op,
+            params: {
+              mode: 'custom', vector_service_id: inst.clipVectorId ?? '',
+              vector_name: vector?.name ?? '',
+            },
+          })
         }
-        const vector = inst.clipVectorId ? byId.get(inst.clipVectorId) : undefined
-        return {
-          name: inst.op,
-          params: {
-            mode: 'custom', vector_service_id: inst.clipVectorId ?? '',
-            vector_name: vector?.name ?? '',
-          },
-        }
+        break
       }
       case 'visualize':
-        return {
+        operators.push({
           name: inst.op,
           params: {
             name: inst.layerName ?? '', bands: inst.bands ?? '', min: inst.min ?? '',
             max: inst.max ?? '', gamma: inst.gamma ?? '', palette: inst.palette ?? '',
           },
-        }
+        })
+        break
       case 'autovisualize':
-        return {
+        operators.push({
           name: inst.op,
           params: { name: inst.layerName ?? '', bands: inst.bands ?? '', palette: inst.palette ?? '' },
-        }
+        })
+        break
       default:
-        return { name: inst.op, params: {} }
+        operators.push({ name: inst.op, params: {} })
+        break
     }
-  })
+  }
+  return {
+    dataset_id: (source.datasetId ?? '').trim(),
+    dataset_type: source.op === 'imageCollection' ? 'image_collection' : 'image',
+    operators,
+  }
 }
 
 function VectorSelect(props: {
@@ -484,16 +551,11 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
       }
     }), [layers])
 
-  const startAsImage = initial?.datasetType === 'image'
-  const [datasetId, setDatasetId] = useState(initial?.datasetId ?? '')
-  const [datasetType, setDatasetType] = useState<'image_collection' | 'image'>(
-    startAsImage ? 'image' : 'image_collection')
+  const initialSourceOp: OpName = initial?.datasetType === 'image' ? 'image' : 'imageCollection'
   const [serviceName, setServiceName] = useState('')
-  const [ops, setOps] = useState<UIOp[]>(() => (
-    startAsImage
-      ? []
-      : REQUIRED_IC.map((name) => makeOp(name, vectors, 'image_collection'))
-  ))
+  const [ops, setOps] = useState<UIOp[]>(() => [
+    makeOp(initialSourceOp, vectors, { datasetId: initial?.datasetId ?? '' }),
+  ])
   const [selectedUid, setSelectedUid] = useState<string | null>(null)
   const [addOp, setAddOp] = useState<OpName | ''>('')
   const [submitting, setSubmitting] = useState(false)
@@ -504,6 +566,10 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   const [sessionError, setSessionError] = useState<string | null>(null)
   const [sessionTick, setSessionTick] = useState(0)
   const datasetRef = useRef<HTMLInputElement>(null)
+  const lastSourceId = useRef(initial?.datasetId ?? '')
+  const lastIcFilters = useRef({
+    start: '', end: '', vectorId: vectors[0]?.id ?? '', limit: '500',
+  })
 
   /* 打开弹窗先看 GEE 会话：未初始化就提示去开始页；正在初始化则 1s 轮询等它好 */
   useEffect(() => {
@@ -537,21 +603,22 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   }, [session?.state])
 
   const validation = useMemo(
-    () => validateChain(datasetType, ops, vectors),
-    [datasetType, ops, vectors])
+    () => validateChain(ops, vectors),
+    [ops, vectors])
 
   const activeUid = selectedUid && ops.some((item) => item.uid === selectedUid)
     ? selectedUid
     : (ops[0]?.uid ?? null)
+  const activeSource = ops.find((item) => isSourceOp(item.op)) ?? null
 
   const canAddMore = (name: OpName): string => {
-    const meta = OP_META[name]
-    if (!INPUTS_OF(meta).includes(validation.finalType)) {
-      return `需要 ${INPUTS_OF(meta).join(' / ')}`
+    if (isSourceOp(name)) {
+      return activeSource?.op === name ? '已添加' : ''
     }
-    if (datasetType === 'image_collection' && REQUIRED_IC.includes(name)
-        && ops.some((item) => item.op === name)) {
-      return '已添加'
+    if (!validation.finalType) return '先添加数据源'
+    const inputs = INPUTS_OF(OP_META[name])
+    if (!inputs.includes(validation.finalType)) {
+      return `需要 ${inputs.join(' / ')}`
     }
     return ''
   }
@@ -559,14 +626,42 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   const addOperator = () => {
     if (!addOp) return
     if (canAddMore(addOp)) return
-    const inst = makeOp(addOp, vectors, datasetType)
-    setOps((current) => [...current, inst])
-    setSelectedUid(inst.uid)
+    if (isSourceOp(addOp)) {
+      const inst = makeOp(addOp, vectors, {
+        datasetId: activeSource?.datasetId ?? lastSourceId.current,
+      })
+      if (addOp === 'imageCollection') {
+        const saved = lastIcFilters.current
+        inst.start = saved.start
+        inst.end = saved.end
+        inst.vectorId = vectors.some((item) => item.id === saved.vectorId)
+          ? saved.vectorId
+          : (vectors[0]?.id ?? '')
+        inst.limit = saved.limit || '500'
+      }
+      setOps((current) => [inst, ...current.filter((item) => !isSourceOp(item.op))])
+      setSelectedUid(inst.uid)
+    } else {
+      const inst = makeOp(addOp, vectors, { sourceOp: activeSource?.op ?? null })
+      setOps((current) => [...current, inst])
+      setSelectedUid(inst.uid)
+    }
     setAddOp('')
     setSubmitError(null)
   }
 
   const updateOp = (uid: string, patch: Partial<UIOp>) => {
+    if (patch.datasetId !== undefined) lastSourceId.current = patch.datasetId
+    const target = ops.find((item) => item.uid === uid)
+    if (target?.op === 'imageCollection') {
+      const next = { ...target, ...patch }
+      lastIcFilters.current = {
+        start: next.start ?? '',
+        end: next.end ?? '',
+        vectorId: next.vectorId ?? '',
+        limit: next.limit ?? '500',
+      }
+    }
     setOps((current) => current.map((item) => (item.uid === uid ? { ...item, ...patch } : item)))
     setSubmitError(null)
   }
@@ -574,10 +669,19 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   const moveOp = (index: number, delta: number) => {
     const target = index + delta
     if (target < 0 || target >= ops.length) return
+    const moving = ops[index]
+    const sourceIndex = ops.findIndex((item) => isSourceOp(item.op))
+    if (moving && isSourceOp(moving.op) && target !== 0) {
+      setSubmitError(null)
+      return
+    }
+    if (!moving || sourceIndex >= 0 && target <= sourceIndex && !isSourceOp(moving.op)) {
+      return
+    }
     setOps((current) => {
       const next = current.slice()
-      const [moving] = next.splice(index, 1)
-      next.splice(target, 0, moving)
+      const [item] = next.splice(index, 1)
+      next.splice(target, 0, item)
       return next
     })
     setSubmitError(null)
@@ -585,6 +689,8 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
 
   const removeOp = (uid: string) => {
     const index = ops.findIndex((item) => item.uid === uid)
+    const removed = index >= 0 ? ops[index] : null
+    if (removed && isSourceOp(removed.op)) lastSourceId.current = removed.datasetId ?? ''
     const next = ops.filter((item) => item.uid !== uid)
     setOps(next)
     if (activeUid === uid) {
@@ -594,47 +700,28 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
     setSubmitError(null)
   }
 
-  /** 影像集合自动带 3 个必选算子；切到单景影像时去掉它们，切回时自动补回 */
-  const changeDatasetType = (nextType: 'image_collection' | 'image') => {
-    if (nextType === datasetType || submitting) return
-    setSubmitError(null)
-    setAddOp('')
-    if (nextType === 'image') {
-      const nextOps = ops.filter((item) => !REQUIRED_IC.includes(item.op))
-      setDatasetType('image')
-      setOps(nextOps)
-      setSelectedUid(nextOps[0]?.uid ?? null)
-      return
-    }
-    const present = new Set(ops.map((item) => item.op))
-    const missing = REQUIRED_IC.filter((name) => !present.has(name))
-    if (missing.length === 0) {
-      setDatasetType('image_collection')
-      return
-    }
-    const added = missing.map((name) => makeOp(name, vectors, 'image_collection'))
-    setDatasetType('image_collection')
-    setOps([...added, ...ops])
-    setSelectedUid(added[0].uid)
-  }
-
   const duplicateNames = [...new Set(validation.layers.map((item) => item.name))]
     .filter((name) => validation.layers.filter((item) => item.name === name).length > 1)
 
+  const sourceCount = ops.filter((item) => isSourceOp(item.op)).length
   const sessionReady = session?.state === 'ready'
-  const canPublish = sessionReady && !submitting && datasetId.trim().length > 0
-    && validation.valid
+  const canPublish = sessionReady && !submitting && validation.valid
 
   const submit = useCallback(async () => {
     if (!canPublish) return
     setSubmitting(true)
     setSubmitError(null)
     try {
+      const payload = buildGeePayload(ops, vectors)
+      if (!payload) {
+        setSubmitError('先添加数据源算子')
+        return
+      }
       const service = await api.geeServiceCreate({
-        dataset_id: datasetId.trim(),
-        dataset_type: datasetType,
+        dataset_id: payload.dataset_id,
+        dataset_type: payload.dataset_type,
         name: serviceName.trim() || undefined,
-        operators: buildApiOperators(ops, vectors),
+        operators: payload.operators,
       })
       onPublished(service)
     } catch (error) {
@@ -642,14 +729,30 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
     } finally {
       setSubmitting(false)
     }
-  }, [canPublish, datasetId, datasetType, ops, onPublished, serviceName, vectors])
+  }, [canPublish, ops, onPublished, serviceName, vectors])
 
   const fieldProps = (inst: UIOp) => {
     const disabled = submitting
     switch (inst.op) {
-      case 'filterDate':
+      case 'imageCollection':
         return (
           <>
+            <label className="mgis-gee-field is-wide">
+              <span>数据集 ID</span>
+              <div className="mgis-gee-svc-datasetline">
+                <div className="mgis-gee-searchbox">
+                  <SearchIcon size={14} />
+                  <input ref={datasetRef} className="mgis-gee-input"
+                         value={inst.datasetId ?? ''} disabled={disabled}
+                         placeholder="如 COPERNICUS/S2_SR_HARMONIZED"
+                         aria-label="GEE 数据集 ID"
+                         onChange={(event) => updateOp(inst.uid, { datasetId: event.target.value })} />
+                </div>
+              </div>
+              {initial?.title && initial.datasetId === (inst.datasetId ?? '').trim() && (
+                <em>{initial.title}</em>
+              )}
+            </label>
             <label className="mgis-gee-field">
               <span>开始日期</span>
               <input className="mgis-input" type="date" value={inst.start ?? ''} disabled={disabled}
@@ -660,26 +763,42 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
               <input className="mgis-input" type="date" value={inst.end ?? ''} disabled={disabled}
                      onChange={(event) => updateOp(inst.uid, { end: event.target.value })} />
             </label>
+            <div className="mgis-gee-fieldrow">
+              <label className="mgis-gee-field">
+                <span>空间范围（地图上的矢量图层）</span>
+                <VectorSelect value={inst.vectorId ?? ''} choices={vectors} disabled={disabled}
+                              placeholder={vectors.length > 0 ? '选择矢量图层…' : '地图上还没有矢量图层'}
+                              onChange={(value) => updateOp(inst.uid, { vectorId: value })} />
+                <em>点 / 线 / 面都可以；选中时的几何会冻结进服务，之后改矢量文件不影响。</em>
+              </label>
+              <label className="mgis-gee-field">
+                <span>场景数量上限</span>
+                <input className="mgis-input" type="number" min={1} max={1000000} value={inst.limit ?? ''}
+                       disabled={disabled}
+                       onChange={(event) => updateOp(inst.uid, { limit: event.target.value })} />
+                <em>默认 500，不排序</em>
+              </label>
+            </div>
           </>
         )
-      case 'filterBounds':
+      case 'image':
         return (
           <label className="mgis-gee-field is-wide">
-            <span>空间范围（地图上的矢量图层）</span>
-            <VectorSelect value={inst.vectorId ?? ''} choices={vectors} disabled={disabled}
-                          placeholder={vectors.length > 0 ? '选择矢量图层…' : '地图上还没有矢量图层'}
-                          onChange={(value) => updateOp(inst.uid, { vectorId: value })} />
-            <em>点 / 线 / 面都可以；选中时的几何会冻结进服务，之后改矢量文件不影响。</em>
-          </label>
-        )
-      case 'limit':
-        return (
-          <label className="mgis-gee-field">
-            <span>场景数量上限</span>
-            <input className="mgis-input" type="number" min={1} max={1000000} value={inst.limit ?? ''}
-                   disabled={disabled}
-                   onChange={(event) => updateOp(inst.uid, { limit: event.target.value })} />
-            <em>按 GEE 默认顺序取前 N 景，不排序。</em>
+            <span>数据集 ID</span>
+            <div className="mgis-gee-svc-datasetline">
+              <div className="mgis-gee-searchbox">
+                <SearchIcon size={14} />
+                <input ref={datasetRef} className="mgis-gee-input"
+                       value={inst.datasetId ?? ''} disabled={disabled}
+                       placeholder="如 COPERNICUS/S2_SR_HARMONIZED"
+                       aria-label="GEE 数据集 ID"
+                       onChange={(event) => updateOp(inst.uid, { datasetId: event.target.value })} />
+              </div>
+            </div>
+            {initial?.title && initial.datasetId === (inst.datasetId ?? '').trim() && (
+              <em>{initial.title}</em>
+            )}
+            <em>单景 Image 数据源；后面可接波段选择、裁剪、可视化等算子。</em>
           </label>
         )
       case 'filterMetadata':
@@ -729,7 +848,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                       onChange={(event) => updateOp(inst.uid, {
                         clipMode: event.target.value as 'same' | 'custom',
                       })}>
-                <option value="same">同 filterBounds 范围</option>
+                <option value="same">同影像集合范围</option>
                 <option value="custom">另选面图层…</option>
               </select>
             </label>
@@ -808,7 +927,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
               <input className="mgis-input" value={inst.palette ?? ''} disabled={disabled}
                      placeholder="black, red, yellow, white"
                      onChange={(event) => updateOp(inst.uid, { palette: event.target.value })} />
-              <em>在 filterBounds（或 clip）范围内采样直方图，按每波段 2%–98% 分位自动定 min/max，不需要填拉伸。</em>
+              <em>在影像集合的空间范围（或 clip）内采样直方图，按每波段 2%–98% 分位自动定 min/max，不需要填拉伸。</em>
             </label>
           </>
         )
@@ -822,6 +941,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   const selectedMeta = selectedOp ? OP_META[selectedOp.op] : null
   const selectedStep = selectedIndex >= 0 ? validation.steps[selectedIndex] : null
   const selectedError = selectedOp ? (validation.rowErrors[selectedOp.uid] ?? '') : ''
+  const sourceIndex = ops.findIndex((item) => isSourceOp(item.op))
 
   /** 右侧参数区：只显示当前选中的算子；级联字段随右侧表单更新 */
   const renderParamPanel = () => {
@@ -842,8 +962,9 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
     const meta = selectedMeta
     const step = selectedStep
     const error = selectedError
-    const types = INPUTS_OF(meta)
-    const outputLabel = meta.output === 'SAME' ? step.input : meta.output
+    const signatureTitle = meta.source
+      ? `数据源 → 输出：${meta.output}`
+      : `输入：${INPUTS_OF(meta).join(' / ')} → 输出：${meta.output === 'SAME' ? '原类型' : meta.output}`
     const fields = fieldProps(selectedOp)
     return (
       <div className={`mgis-gee-param-box${error ? ' is-invalid' : ''}`}>
@@ -852,15 +973,17 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
             <span className="mgis-gee-op-idx">{selectedIndex + 1}</span>
             <b>{meta.label}</b>
             <span className="mgis-gee-op-gname">{selectedOp.op}</span>
+            {meta.source && <span className="mgis-gee-op-badge is-source">数据源</span>}
             {meta.layer && <span className="mgis-gee-op-badge">出图层</span>}
             <span className="mgis-spacer" />
             <button type="button" className="mgis-icon-btn" title="上移一位"
-                    disabled={selectedIndex === 0 || submitting}
+                    disabled={selectedIndex === 0 || submitting
+                      || (!meta.source && sourceIndex >= 0 && selectedIndex === sourceIndex + 1)}
                     onClick={() => moveOp(selectedIndex, -1)}>
               <ArrowUpIcon size={12} />
             </button>
             <button type="button" className="mgis-icon-btn" title="下移一位"
-                    disabled={selectedIndex === ops.length - 1 || submitting}
+                    disabled={meta.source || selectedIndex === ops.length - 1 || submitting}
                     onClick={() => moveOp(selectedIndex, 1)}>
               <ArrowDownIcon size={12} />
             </button>
@@ -871,8 +994,8 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
           </div>
           <div className="mgis-gee-param-sub">
             <span className={`mgis-gee-op-type${step.allowed ? '' : ' is-bad'}`}
-                  title={`输入：${types.join(' / ')} → 输出：${meta.output === 'SAME' ? '原类型' : meta.output}`}>
-              {step.input} → {outputLabel}
+                  title={signatureTitle}>
+              {step.typeLabel}
             </span>
             <span className="mgis-gee-param-desc">{meta.summary}</span>
           </div>
@@ -942,13 +1065,17 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   }
 
   const gate = renderSessionGate()
-  const isIc = datasetType === 'image_collection'
-  const missingLabels = validation.requiredMissing.map((name) => OP_META[name].label)
+  const isIc = activeSource?.op === 'imageCollection'
+  const sourceNotice = sourceCount === 0
+    ? '还缺数据源算子：请添加影像集合或单景影像。'
+    : sourceCount > 1
+      ? '只能保留一个数据源算子。'
+      : ''
 
   return (
     <Modal
       title="GEE 只读影像服务"
-      subtitle="数据集 ID + 算子链 · 输出瓦片图层或 getInfo 结果"
+      subtitle="数据源算子 + 算子链 · 输出瓦片图层或 getInfo 结果"
       width={780}
       onClose={onClose}
       footer={
@@ -975,45 +1102,16 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
         {gate ? gate : (
           <div className="mgis-gee-svc-body">
             <section className="mgis-gee-svc-top">
-              <div className="mgis-gee-svc-row">
-                <label className="mgis-gee-field mgis-gee-svc-dataset">
-                  <span>数据集 ID</span>
-                  <div className="mgis-gee-svc-datasetline">
-                    <div className="mgis-gee-searchbox">
-                      <SearchIcon size={14} />
-                      <input ref={datasetRef} className="mgis-gee-input" value={datasetId}
-                             disabled={submitting}
-                             placeholder="如 COPERNICUS/S2_SR_HARMONIZED"
-                             aria-label="GEE 数据集 ID"
-                             onChange={(event) => { setDatasetId(event.target.value); setSubmitError(null) }} />
-                    </div>
-                    <div className="mgis-gee-svc-seg" role="group" aria-label="数据集类型">
-                      <button type="button" disabled={submitting}
-                              className={datasetType === 'image_collection' ? 'is-on' : ''}
-                              aria-pressed={datasetType === 'image_collection'}
-                              title="卫星 / 产品影像集合，自动加入 filterDate、filterBounds、limit"
-                              onClick={() => changeDatasetType('image_collection')}>
-                        影像集合
-                      </button>
-                      <button type="button" disabled={submitting}
-                              className={datasetType === 'image' ? 'is-on' : ''}
-                              aria-pressed={datasetType === 'image'}
-                              title="单景 Image，只能接 Image 算子（select / clip / visualize…）"
-                              onClick={() => changeDatasetType('image')}>
-                        单景影像
-                      </button>
-                    </div>
-                  </div>
-                  {initial?.title && initial.datasetId === datasetId.trim() && (
-                    <em>{initial.title}</em>
-                  )}
-                </label>
+              <div className="mgis-gee-svc-servicebar">
                 <label className="mgis-gee-field mgis-gee-svc-name">
                   <span>服务名称（可选）</span>
                   <input className="mgis-input" value={serviceName} disabled={submitting}
                          placeholder="留空用数据集 ID"
                          onChange={(event) => setServiceName(event.target.value)} />
                 </label>
+                <span className="mgis-gee-svc-hint">
+                  数据源与筛选在算子链第一个「影像集合 / 单景影像」算子里配置
+                </span>
               </div>
             </section>
 
@@ -1023,18 +1121,19 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                   <div className="mgis-gee-svc-sectionhead">
                     <b>算子链</b>
                     <span>
-                      {isIc
-                        ? '按顺序执行 · 必选三项已自动加入'
-                        : '按顺序执行 · 出图层不改变后续图像'}
+                      {sourceCount === 0
+                        ? '按顺序执行 · 先添加数据源算子'
+                        : isIc
+                          ? '按顺序执行 · 影像集合已包含必填筛选'
+                          : '按顺序执行 · 出图层不改变后续图像'}
                     </span>
                   </div>
 
-                  <div className="mgis-gee-op-table" role="listbox" aria-label="算子链">
+                  <div className={`mgis-gee-op-table${ops.length <= 2 ? ' is-compact' : ''}`}
+                       role="listbox" aria-label="算子链">
                     {ops.length === 0 ? (
                       <div className="mgis-gee-ops-empty">
-                        {isIc
-                          ? '还没有算子：从下面添加 filterDate、filterBounds、limit 等算子。'
-                          : '还没有算子：从下面添加 select / clip / visualize / autovisualize。'}
+                        还没有算子：从下面添加数据源算子（影像集合 / 单景影像）开始。
                       </div>
                     ) : (
                       <>
@@ -1048,7 +1147,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                           return (
                             <button key={inst.uid} type="button" role="option" aria-selected={selected}
                                     title={error || meta.summary}
-                                    className={`mgis-gee-op-row${selected ? ' is-selected' : ''}${error ? ' is-invalid' : ''}`}
+                                    className={`mgis-gee-op-row${selected ? ' is-selected' : ''}${error ? ' is-invalid' : ''}${meta.source ? ' is-source' : ''}`}
                                     onClick={() => setSelectedUid(inst.uid)}>
                               <span className="mgis-gee-op-row-idx">{index + 1}</span>
                               <span className="mgis-gee-op-row-name">{meta.label}</span>
@@ -1067,11 +1166,10 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                       <option value="">选择算子…</option>
                       {OP_ORDER.map((name) => {
                         const meta = OP_META[name]
-                        const inputs = INPUTS_OF(meta)
                         const reason = canAddMore(name)
                         return (
                           <option key={name} value={name} disabled={!!reason}>
-                            {meta.label}（{inputs.join('/')} → {meta.output === 'SAME' ? '原类型' : meta.output}）
+                            {meta.label}（{opSignature(meta)}）
                             {reason ? ` · ${reason}` : ''}
                           </option>
                         )
@@ -1089,12 +1187,8 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                 </div>
               </div>
 
-              {(missingLabels.length > 0 || validation.requiredDuplicated.length > 0) && (
-                <div className="mgis-gee-notice is-warn">
-                  {missingLabels.length > 0 && `还缺必需算子：${missingLabels.join('、')}。`}
-                  {validation.requiredDuplicated.length > 0
-                    && `只能出现一次：${validation.requiredDuplicated.map((name) => OP_META[name].label).join('、')}。`}
-                </div>
+              {sourceNotice && (
+                <div className="mgis-gee-notice is-warn">{sourceNotice}</div>
               )}
 
               {duplicateNames.length > 0 && (
@@ -1114,11 +1208,13 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                       </em>
                     ))}
                   </span>
-                ) : (
+                ) : validation.finalType ? (
                   <span>
                     当前没有 visualize / autovisualize：发布后点击服务会请求最终 {validation.finalType} 的
                     getInfo()，按可折叠对象树展示。
                   </span>
+                ) : (
+                  <span>还没有可用的数据源：先添加影像集合或单景影像。</span>
                 )}
               </div>
 
