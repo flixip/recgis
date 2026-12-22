@@ -471,11 +471,29 @@ function VectorSelect(props: {
 }
 
 export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublished }: Props) {
+  const vectors = useMemo<VectorChoice[]>(() => layers
+    .filter((layer) => layer.kind === 'vector' && layer.feature)
+    .map((layer) => {
+      const info = geometryKindLabel(layer.feature)
+      return {
+        id: layer.service.id,
+        name: layerTitle(layer),
+        kindLabel: info.label,
+        polygonOnly: info.polygonOnly,
+        hasGeometry: info.hasGeometry,
+      }
+    }), [layers])
+
+  const startAsImage = initial?.datasetType === 'image'
   const [datasetId, setDatasetId] = useState(initial?.datasetId ?? '')
   const [datasetType, setDatasetType] = useState<'image_collection' | 'image'>(
-    initial?.datasetType === 'image' ? 'image' : 'image_collection')
+    startAsImage ? 'image' : 'image_collection')
   const [serviceName, setServiceName] = useState('')
-  const [ops, setOps] = useState<UIOp[]>([])
+  const [ops, setOps] = useState<UIOp[]>(() => (
+    startAsImage
+      ? []
+      : REQUIRED_IC.map((name) => makeOp(name, vectors, 'image_collection'))
+  ))
   const [selectedUid, setSelectedUid] = useState<string | null>(null)
   const [addOp, setAddOp] = useState<OpName | ''>('')
   const [submitting, setSubmitting] = useState(false)
@@ -518,22 +536,13 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
     if (session?.state === 'ready') datasetRef.current?.focus()
   }, [session?.state])
 
-  const vectors = useMemo<VectorChoice[]>(() => layers
-    .filter((layer) => layer.kind === 'vector' && layer.feature)
-    .map((layer) => {
-      const info = geometryKindLabel(layer.feature)
-      return {
-        id: layer.service.id,
-        name: layerTitle(layer),
-        kindLabel: info.label,
-        polygonOnly: info.polygonOnly,
-        hasGeometry: info.hasGeometry,
-      }
-    }), [layers])
-
   const validation = useMemo(
     () => validateChain(datasetType, ops, vectors),
     [datasetType, ops, vectors])
+
+  const activeUid = selectedUid && ops.some((item) => item.uid === selectedUid)
+    ? selectedUid
+    : (ops[0]?.uid ?? null)
 
   const canAddMore = (name: OpName): string => {
     const meta = OP_META[name]
@@ -578,11 +587,35 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
     const index = ops.findIndex((item) => item.uid === uid)
     const next = ops.filter((item) => item.uid !== uid)
     setOps(next)
-    if (selectedUid === uid) {
+    if (activeUid === uid) {
       const neighbor = next.length > 0 ? next[Math.min(Math.max(index, 0), next.length - 1)] : null
       setSelectedUid(neighbor?.uid ?? null)
     }
     setSubmitError(null)
+  }
+
+  /** 影像集合自动带 3 个必选算子；切到单景影像时去掉它们，切回时自动补回 */
+  const changeDatasetType = (nextType: 'image_collection' | 'image') => {
+    if (nextType === datasetType || submitting) return
+    setSubmitError(null)
+    setAddOp('')
+    if (nextType === 'image') {
+      const nextOps = ops.filter((item) => !REQUIRED_IC.includes(item.op))
+      setDatasetType('image')
+      setOps(nextOps)
+      setSelectedUid(nextOps[0]?.uid ?? null)
+      return
+    }
+    const present = new Set(ops.map((item) => item.op))
+    const missing = REQUIRED_IC.filter((name) => !present.has(name))
+    if (missing.length === 0) {
+      setDatasetType('image_collection')
+      return
+    }
+    const added = missing.map((name) => makeOp(name, vectors, 'image_collection'))
+    setDatasetType('image_collection')
+    setOps([...added, ...ops])
+    setSelectedUid(added[0].uid)
   }
 
   const duplicateNames = [...new Set(validation.layers.map((item) => item.name))]
@@ -784,7 +817,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
     }
   }
 
-  const selectedIndex = selectedUid ? ops.findIndex((item) => item.uid === selectedUid) : -1
+  const selectedIndex = activeUid ? ops.findIndex((item) => item.uid === activeUid) : -1
   const selectedOp = selectedIndex >= 0 ? ops[selectedIndex] : null
   const selectedMeta = selectedOp ? OP_META[selectedOp.op] : null
   const selectedStep = selectedIndex >= 0 ? validation.steps[selectedIndex] : null
@@ -799,7 +832,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
             <b>{ops.length > 0 ? '选一个算子填参数' : '还没有算子'}</b>
             <span>
               {ops.length > 0
-                ? '在左侧算子链点一个算子，它的参数会显示在这里。'
+                ? '在左侧算子链表点一个算子，它的参数会显示在这里。'
                 : '先在左侧添加算子；加完会在右侧显示参数。'}
             </span>
           </div>
@@ -814,37 +847,39 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
     const fields = fieldProps(selectedOp)
     return (
       <div className={`mgis-gee-param-box${error ? ' is-invalid' : ''}`}>
-        <div className="mgis-gee-op-head">
-          <span className="mgis-gee-op-idx">{selectedIndex + 1}</span>
-          <b>{meta.label}</b>
-          <span className="mgis-gee-op-gname">{selectedOp.op}</span>
-          <span className={`mgis-gee-op-type${step.allowed ? '' : ' is-bad'}`}>
-            {step.input} → {outputLabel}
-          </span>
-          {meta.layer && <span className="mgis-gee-op-badge">出图层</span>}
-          <span className="mgis-spacer" />
-          <button type="button" className="mgis-icon-btn" title="上移一位"
-                  disabled={selectedIndex === 0 || submitting}
-                  onClick={() => moveOp(selectedIndex, -1)}>
-            <ArrowUpIcon size={12} />
-          </button>
-          <button type="button" className="mgis-icon-btn" title="下移一位"
-                  disabled={selectedIndex === ops.length - 1 || submitting}
-                  onClick={() => moveOp(selectedIndex, 1)}>
-            <ArrowDownIcon size={12} />
-          </button>
-          <button type="button" className="mgis-icon-btn is-danger" title="移除算子"
-                  disabled={submitting} onClick={() => removeOp(selectedOp.uid)}>
-            <TrashIcon size={12} />
-          </button>
+        <div className="mgis-gee-param-head">
+          <div className="mgis-gee-op-head">
+            <span className="mgis-gee-op-idx">{selectedIndex + 1}</span>
+            <b>{meta.label}</b>
+            <span className="mgis-gee-op-gname">{selectedOp.op}</span>
+            {meta.layer && <span className="mgis-gee-op-badge">出图层</span>}
+            <span className="mgis-spacer" />
+            <button type="button" className="mgis-icon-btn" title="上移一位"
+                    disabled={selectedIndex === 0 || submitting}
+                    onClick={() => moveOp(selectedIndex, -1)}>
+              <ArrowUpIcon size={12} />
+            </button>
+            <button type="button" className="mgis-icon-btn" title="下移一位"
+                    disabled={selectedIndex === ops.length - 1 || submitting}
+                    onClick={() => moveOp(selectedIndex, 1)}>
+              <ArrowDownIcon size={12} />
+            </button>
+            <button type="button" className="mgis-icon-btn is-danger" title="移除算子"
+                    disabled={submitting} onClick={() => removeOp(selectedOp.uid)}>
+              <TrashIcon size={12} />
+            </button>
+          </div>
+          <div className="mgis-gee-param-sub">
+            <span className={`mgis-gee-op-type${step.allowed ? '' : ' is-bad'}`}
+                  title={`输入：${types.join(' / ')} → 输出：${meta.output === 'SAME' ? '原类型' : meta.output}`}>
+              {step.input} → {outputLabel}
+            </span>
+            <span className="mgis-gee-param-desc">{meta.summary}</span>
+          </div>
         </div>
-        <div className="mgis-gee-op-summary">
-          {meta.summary}
-          <span className="mgis-gee-op-sig">
-            输入：{types.join(' / ')} → 输出：{meta.output === 'SAME' ? '原类型' : meta.output}
-          </span>
-        </div>
-        {fields && <div className="mgis-gee-op-params">{fields}</div>}
+        {fields
+          ? <div className="mgis-gee-op-params">{fields}</div>
+          : <div className="mgis-gee-param-noopts">该算子没有可调参数，按顺序直接生效。</div>}
         {error && <div className="mgis-gee-op-error" role="alert">{error}</div>}
       </div>
     )
@@ -956,15 +991,15 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                       <button type="button" disabled={submitting}
                               className={datasetType === 'image_collection' ? 'is-on' : ''}
                               aria-pressed={datasetType === 'image_collection'}
-                              title="卫星 / 产品影像集合，必须含 filterDate、filterBounds、limit"
-                              onClick={() => { setDatasetType('image_collection'); setSubmitError(null) }}>
+                              title="卫星 / 产品影像集合，自动加入 filterDate、filterBounds、limit"
+                              onClick={() => changeDatasetType('image_collection')}>
                         影像集合
                       </button>
                       <button type="button" disabled={submitting}
                               className={datasetType === 'image' ? 'is-on' : ''}
                               aria-pressed={datasetType === 'image'}
                               title="单景 Image，只能接 Image 算子（select / clip / visualize…）"
-                              onClick={() => { setDatasetType('image'); setSubmitError(null) }}>
+                              onClick={() => changeDatasetType('image')}>
                         单景影像
                       </button>
                     </div>
@@ -987,23 +1022,43 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                 <div className="mgis-gee-svc-left">
                   <div className="mgis-gee-svc-sectionhead">
                     <b>算子链</b>
-                    <span>按从上到下的顺序执行；出图层算子不改变后续图像</span>
+                    <span>
+                      {isIc
+                        ? '按顺序执行 · 必选三项已自动加入'
+                        : '按顺序执行 · 出图层不改变后续图像'}
+                    </span>
                   </div>
-                  {isIc && (
-                    <div className={`mgis-gee-req${missingLabels.length === 0 ? ' is-ok' : ''}`}>
-                      <span>影像集合必需算子（顺序不限、各一次）：</span>
-                      {REQUIRED_IC.map((name) => {
-                        const count = ops.filter((item) => item.op === name).length
-                        const good = count === 1
-                        return (
-                          <span key={name} className={`mgis-gee-req-pill${good ? ' is-on' : ''}`}>
-                            {good ? '✓' : '·'} {OP_META[name].label}
-                            {count > 1 ? ` ×${count}` : ''}
-                          </span>
-                        )
-                      })}
-                    </div>
-                  )}
+
+                  <div className="mgis-gee-op-table" role="listbox" aria-label="算子链">
+                    {ops.length === 0 ? (
+                      <div className="mgis-gee-ops-empty">
+                        {isIc
+                          ? '还没有算子：从下面添加 filterDate、filterBounds、limit 等算子。'
+                          : '还没有算子：从下面添加 select / clip / visualize / autovisualize。'}
+                      </div>
+                    ) : (
+                      <>
+                        <div className="mgis-gee-op-table-head" aria-hidden="true">
+                          <span>#</span><span>算子</span><span />
+                        </div>
+                        {ops.map((inst, index) => {
+                          const meta = OP_META[inst.op]
+                          const error = validation.rowErrors[inst.uid]
+                          const selected = inst.uid === activeUid
+                          return (
+                            <button key={inst.uid} type="button" role="option" aria-selected={selected}
+                                    title={error || meta.summary}
+                                    className={`mgis-gee-op-row${selected ? ' is-selected' : ''}${error ? ' is-invalid' : ''}`}
+                                    onClick={() => setSelectedUid(inst.uid)}>
+                              <span className="mgis-gee-op-row-idx">{index + 1}</span>
+                              <span className="mgis-gee-op-row-name">{meta.label}</span>
+                              {error && <span className="mgis-gee-op-row-dot" aria-label="参数待补" />}
+                            </button>
+                          )
+                        })}
+                      </>
+                    )}
+                  </div>
 
                   <div className="mgis-gee-addop">
                     <select className="mgis-input" value={addOp} disabled={submitting}
@@ -1024,54 +1079,23 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                     </select>
                     <button type="button" className="mgis-btn" disabled={!addOp || submitting}
                             onClick={addOperator}>
-                      <PlusIcon size={13} /><span>添加算子</span>
+                      <PlusIcon size={13} /><span>添加</span>
                     </button>
                   </div>
-
-                  <div className="mgis-gee-op-table" role="listbox" aria-label="算子链">
-                    {ops.length === 0 ? (
-                      <div className="mgis-gee-ops-empty">
-                        {isIc
-                          ? '还没有算子：先加 filterDate、filterBounds、limit，再加合成 / 可视化算子。'
-                          : '还没有算子：添加 select / clip / visualize / autovisualize。'}
-                      </div>
-                    ) : (
-                      <>
-                        <div className="mgis-gee-op-table-head" aria-hidden="true">
-                          <span>#</span><span>算子</span><span />
-                        </div>
-                        {ops.map((inst, index) => {
-                          const meta = OP_META[inst.op]
-                          const error = validation.rowErrors[inst.uid]
-                          const selected = inst.uid === selectedUid
-                          return (
-                            <button key={inst.uid} type="button" role="option" aria-selected={selected}
-                                    title={error || meta.summary}
-                                    className={`mgis-gee-op-row${selected ? ' is-selected' : ''}${error ? ' is-invalid' : ''}`}
-                                    onClick={() => setSelectedUid(inst.uid)}>
-                              <span className="mgis-gee-op-row-idx">{index + 1}</span>
-                              <span className="mgis-gee-op-row-name">{meta.label}</span>
-                              {error && <span className="mgis-gee-op-row-dot" aria-label="参数待补" />}
-                            </button>
-                          )
-                        })}
-                      </>
-                    )}
-                  </div>
-
-                  {(missingLabels.length > 0 || validation.requiredDuplicated.length > 0) && (
-                    <div className="mgis-gee-notice is-warn">
-                      {missingLabels.length > 0 && `还缺必需算子：${missingLabels.join('、')}。`}
-                      {validation.requiredDuplicated.length > 0
-                        && `只能出现一次：${validation.requiredDuplicated.map((name) => OP_META[name].label).join('、')}。`}
-                    </div>
-                  )}
                 </div>
 
                 <div className="mgis-gee-svc-right">
                   {renderParamPanel()}
                 </div>
               </div>
+
+              {(missingLabels.length > 0 || validation.requiredDuplicated.length > 0) && (
+                <div className="mgis-gee-notice is-warn">
+                  {missingLabels.length > 0 && `还缺必需算子：${missingLabels.join('、')}。`}
+                  {validation.requiredDuplicated.length > 0
+                    && `只能出现一次：${validation.requiredDuplicated.map((name) => OP_META[name].label).join('、')}。`}
+                </div>
+              )}
 
               {duplicateNames.length > 0 && (
                 <div className="mgis-gee-notice is-warn">
