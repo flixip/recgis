@@ -1,10 +1,10 @@
 # 路线 TODO
 
-更新时间：2026-12-23
+更新时间：2026-12-24
 
 主线：以 v1 可发布状态为起点，先对外改名 `recgis`，再引入 GEE 影像数据源，最后接入 myprd 的网格 / 数据集 / 训练能力。主包保持轻量，重依赖可选、隔离。
 
-## 一期：改名 `recgis`（只改外包装，暂不重新发包）
+## 一期：改名 `recgis`（外包装已切换，安装包另行构建）
 
 范围：只改对外产品名与可见品牌；内部 `minigis` 标识保持不动，避免数据迁移和连锁修改。
 
@@ -13,7 +13,7 @@
 - [x] 安装脚本切到 `recgis`：默认安装目录 `Program Files\recgis`、快捷方式、卸载项、输出 `release/recgis_1.0.0_x64-setup.exe`
 - [x] 桌面窗口标题与后端启动失败页文案改为 `recgis`
 - [x] 浏览器调试确认：开始页 / 工作台已实测标题与品牌为 `recgis`；分享页 / 插件页标题与品牌已随前端构建更新（待有分享 token 时顺手复看）
-- [ ] 下次需要发包时再执行完整桌面打包（前端构建 + PyInstaller 冻结 + cargo release + NSIS）；本期不重新发包
+- [x] 完成一次完整桌面打包（前端构建 + PyInstaller 冻结 + cargo release + NSIS），输出 `release/recgis_1.0.0_x64-setup.exe`；后端冻结新增 GEE 依赖（earthengine-api / geedim / aiohttp / fsspec 等），桌面启动窗口改为按显示器工作区与缩放比取约 3:2、四周留边并居中
 
 内部保持 `minigis` 不动的部分：
 

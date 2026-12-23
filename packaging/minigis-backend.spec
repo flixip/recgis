@@ -70,6 +70,25 @@ hiddenimports = [
     "numexpr",
     "affine",
     "tqdm",
+    # GEE 可选能力（earthengine-api / geedim 延迟导入）：打包时一并带上，
+    # 并通过 hiddenimports 确保函数内延迟导入也被收集。
+    "ee",
+    "ee.data",
+    "ee.image",
+    "ee.imagecollection",
+    "ee.geometry",
+    "ee.featurecollection",
+    "geedim",
+    "geedim.utils",
+    "geedim.image",
+    "geedim.download",
+    "aiohttp",
+    "fsspec",
+    "fsspec.core",
+    "fsspec.implementations.local",
+    "tabulate",
+    "google.auth.transport.requests",
+    "googleapiclient.discovery",
 ]
 
 a = Analysis(
@@ -94,12 +113,12 @@ a = Analysis(
               "opentelemetry.sdk", "opentelemetry.exporter", "grpc",
               # 扫描字节码时被顺带发现的可选子系统，后端完全用不到；
               # 其中 conda 的 zmq 会让 PyInstaller 的隔离分析子进程直接崩掉。
-              "zmq", "cryptography", "bcrypt", "psutil", "pygments",
+              "zmq", "bcrypt", "psutil", "pygments",
               "bokeh", "altair", "holoviews", "datashader", "selenium",
-              "playwright", "boto3", "botocore", "s3fs", "aiohttp",
+              "playwright", "boto3", "botocore", "s3fs",
               # pandas 的可选加速/IO 后端：不排除会卷进 pyarrow、sqlalchemy、
               # folium、psycopg2、lxml 等整棵依赖树，安装包白胖几十上百 MB。
-              "pyarrow", "fsspec", "lxml", "sqlalchemy", "psycopg2",
+              "pyarrow", "lxml", "sqlalchemy", "psycopg2",
               "folium", "branca", "xyzservices", "tables", "bs4"],
     noarchive=False,
 )

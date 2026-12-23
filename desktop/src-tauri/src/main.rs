@@ -18,6 +18,32 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// 后端进程句柄：窗口关闭时一起结束，免得留下一个占着端口的孤儿进程。
 struct BackendProcess(Mutex<Option<Child>>);
 
+/// 启动窗口按显示器工作区留边计算，而不是固定逻辑像素。
+/// 固定 1440×900 在 125% / 150% 缩放下会放大到接近满屏；这里用工作区的逻辑尺寸，
+/// 取 3:2 左右的长宽比并只占约九成工作区，四周留出余地。
+const INITIAL_ASPECT: f64 = 1.5;
+const INITIAL_WORK_AREA_FILL: f64 = 0.9;
+const INITIAL_MAX_WIDTH: f64 = 1500.0;
+const INITIAL_MAX_HEIGHT: f64 = 1000.0;
+
+fn initial_window_size(avail_width: f64, avail_height: f64) -> (f64, f64) {
+    if avail_width <= 0.0 || avail_height <= 0.0 {
+        return (INITIAL_MAX_WIDTH, INITIAL_MAX_HEIGHT);
+    }
+    let max_width = avail_width * INITIAL_WORK_AREA_FILL;
+    let max_height = avail_height * INITIAL_WORK_AREA_FILL;
+    let width = max_width
+        .min(max_height * INITIAL_ASPECT)
+        .min(INITIAL_MAX_WIDTH);
+    let height = (width / INITIAL_ASPECT).min(INITIAL_MAX_HEIGHT);
+    (width, height)
+}
+
+/// 最小尺寸不能超过按工作区算出的启动尺寸，否则高缩放小屏上创建窗口时又会被钳回近满屏。
+fn initial_min_size(window_width: f64, window_height: f64) -> (f64, f64) {
+    (1024.0_f64.min(window_width), 640.0_f64.min(window_height))
+}
+
 fn free_port() -> u16 {
     TcpListener::bind(("127.0.0.1", 0))
         .and_then(|listener| listener.local_addr())
@@ -203,26 +229,68 @@ fn main() {
         .manage(BackendProcess(Mutex::new(backend_child)))
         .invoke_handler(tauri::generate_handler![open_external])
         .setup(move |app| {
+            // (work_x, work_y, work_w, work_h, scale)：窗口建好后按物理像素在工作区内居中，
+            // 避免高缩放下的 `.center()` 按逻辑/物理混算把窗口偏向一侧。
+            let mut work_area: Option<(i32, i32, u32, u32, f64)> = None;
             let builder = if backend_error.is_none() {
                 let url: Url = format!("http://127.0.0.1:{gis_port}/")
                     .parse()
                     .map_err(|err| format!("无效的本地地址：{err}"))?;
-                let _ = &setup_log;
+                let (window_width, window_height) = app
+                    .primary_monitor()
+                    .ok()
+                    .flatten()
+                    .map(|monitor| {
+                        let work = monitor.work_area();
+                        let scale = monitor.scale_factor().max(1.0);
+                        work_area = Some((
+                            work.position.x,
+                            work.position.y,
+                            work.size.width,
+                            work.size.height,
+                            scale,
+                        ));
+                        initial_window_size(
+                            work.size.width as f64 / scale,
+                            work.size.height as f64 / scale,
+                        )
+                    })
+                    .unwrap_or((INITIAL_MAX_WIDTH, INITIAL_MAX_HEIGHT));
+                let (min_width, min_height) =
+                    initial_min_size(window_width, window_height);
+                log_line(
+                    &setup_log,
+                    &format!("[desktop] window={window_width:.0}x{window_height:.0} min={min_width:.0}x{min_height:.0}"),
+                );
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                     .title("recgis")
                     /* 系统原生标题栏去掉，窗口按钮由工作台自己的标题栏提供，
                        免得两条标题栏叠在一起 */
                     .decorations(false)
-                    .inner_size(1440.0, 900.0)
-                    .min_inner_size(1024.0, 640.0)
+                    .inner_size(window_width, window_height)
+                    .min_inner_size(min_width, min_height)
                     .center()
             } else {
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .title("recgis")
-                    .inner_size(720.0, 420.0)
+                    .inner_size(720.0, 480.0)
                     .center()
             };
-            builder.build()?;
+            let window = builder.build()?;
+            if let Some((work_x, work_y, work_w, work_h, _scale)) = work_area {
+                if let Ok(outer) = window.outer_size() {
+                    let px = work_x + ((work_w as i32 - outer.width as i32).max(0)) / 2;
+                    let py = work_y + ((work_h as i32 - outer.height as i32).max(0)) / 2;
+                    let _ = window.set_position(tauri::PhysicalPosition::new(px, py));
+                    log_line(
+                        &setup_log,
+                        &format!(
+                            "[desktop] position=({px},{py}) outer={}x{} work=({work_x},{work_y},{work_w},{work_h})",
+                            outer.width, outer.height
+                        ),
+                    );
+                }
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -242,4 +310,43 @@ fn main() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn initial_window_keeps_aspect_and_margin() {
+        let (width, height) = initial_window_size(1920.0, 1040.0);
+        assert!((width / height - INITIAL_ASPECT).abs() < 1e-6);
+        assert!(width < 1920.0 * 0.8);
+        assert!(height < 1040.0 * 0.95);
+    }
+
+    #[test]
+    fn initial_window_uses_work_area_not_fixed_logical_pixels() {
+        // 1920×1080 @125% 缩放：工作区约 1536×826 逻辑像素；旧固定 1440×900 会撑满高度。
+        let (width, height) = initial_window_size(1536.0, 826.0);
+        assert!(width <= 1536.0 * INITIAL_WORK_AREA_FILL + 1e-6);
+        assert!(height <= 826.0 * INITIAL_WORK_AREA_FILL + 1e-6);
+        assert!(height < 826.0 * 0.95);
+        assert!((width / height - INITIAL_ASPECT).abs() < 1e-6);
+    }
+
+    #[test]
+    fn initial_window_caps_on_large_screen() {
+        let (width, height) = initial_window_size(2560.0, 1400.0);
+        assert_eq!((width, height), (INITIAL_MAX_WIDTH, INITIAL_MAX_HEIGHT));
+    }
+
+    #[test]
+    fn initial_window_fits_small_high_dpi_work_area() {
+        // 1280×720 @150% 缩放：工作区约 853×480 逻辑像素，最小尺寸也要跟着收。
+        let (width, height) = initial_window_size(853.0, 480.0);
+        assert!(width <= 853.0 * INITIAL_WORK_AREA_FILL + 1e-6);
+        assert!(height <= 480.0 * INITIAL_WORK_AREA_FILL + 1e-6);
+        let (min_width, min_height) = initial_min_size(width, height);
+        assert_eq!((min_width, min_height), (width, height));
+    }
 }
