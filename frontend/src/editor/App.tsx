@@ -5,6 +5,7 @@ import { api } from '../contract/api'
 import { BASEMAPS } from '../domain/basemap'
 import { isDownloadActive } from '../domain/geeDownload'
 import { LAYER_COLORS, legendVisibleOf } from '../domain/layers'
+import { defaultVectorStyle, styleOfLayer } from '../domain/vectorStyle'
 import { TABLE_LIMIT } from '../domain/table'
 import { MapCanvas } from '../view/MapCanvas'
 import { mapEngineOf } from '../view/map/engine'
@@ -40,7 +41,6 @@ import { InfoDialog } from './info/InfoDialog'
 import { ServiceDialog, type ServiceTab } from './info/ServiceDialog'
 import { VectorEditHud } from './VectorEditHud'
 import { VectorSaveDialog } from './VectorSaveDialog'
-import { VectorStylePanel } from './VectorStylePanel'
 import { SpatialAnalysisDialog } from './SpatialAnalysisDialog'
 import { SpatialIndexDialog } from './SpatialIndexDialog'
 import { SpatialQueryDialog, type VectorTarget } from './SpatialQueryDialog'
@@ -108,6 +108,7 @@ async function layersOf(
     if (!def) throw new Error('GEE 矢量资产服务没有输出图层')
     const dto = await api.serviceFeatures(service.id)
     const bounds = def.bounds ?? gee.bounds
+    const style = service.vector_style ?? undefined
     return {
       layers: [{
         id: layerIdOf(service.id, def.id),
@@ -120,7 +121,8 @@ async function layersOf(
         spec: null,
         feature: dto.geojson,
         tiles: '',
-        color: LAYER_COLORS[0],
+        color: style?.line.color ?? LAYER_COLORS[0],
+        ...(style ? { vectorStyle: style } : {}),
         ...(bounds ? { bounds } : {}),
       }],
       note: dto.truncated
@@ -179,8 +181,15 @@ async function layersOf(
   if (service.kind === 'vector') {
     const dto = await api.vector(service.path as string)
     const { returned, truncated } = dto.features
+    const style = service.vector_style ?? undefined
     return {
-      layers: [{ ...bare, kind: 'vector', feature: dto.features.geojson }],
+      layers: [{
+        ...bare,
+        kind: 'vector',
+        feature: dto.features.geojson,
+        color: style?.line.color ?? bare.color,
+        ...(style ? { vectorStyle: style } : {}),
+      }],
       note: truncated
         ? `已加入地图：只画了前 ${returned} 个要素（共 ${dto.state.features} 个）`
         : `已加入地图：${returned} 个要素（${dto.state.geometry ?? '未知几何'}）`,
@@ -204,6 +213,27 @@ const TOOL_HINTS: Partial<Record<EditTool, string>> = {
   line: '绘折线：单击加顶点 · 双击或 Enter 完成 · Backspace 撤回 · Esc 取消',
   polygon: '绘面：单击加顶点（至少 3 个）· 双击或 Enter 闭合 · Backspace 撤回 · Esc 取消',
 }
+
+function layerLabel(layer: Layer): string {
+  return layer.sublayerName ? `${layer.service.name} · ${layer.sublayerName}` : layer.service.name
+}
+
+const copyVectorStyle = (style: VectorStyle): VectorStyle => ({
+  point: { ...style.point },
+  line: { ...style.line },
+  polygon: { ...style.polygon },
+})
+
+const sameVectorStyle = (a: VectorStyle, b: VectorStyle): boolean => (
+  a.point.shape === b.point.shape && a.point.size === b.point.size
+  && a.point.color === b.point.color && a.point.fill === b.point.fill
+  && a.point.opacity === b.point.opacity
+  && a.line.color === b.line.color && a.line.width === b.line.width
+  && a.line.dash === b.line.dash && a.line.opacity === b.line.opacity
+  && a.polygon.color === b.polygon.color && a.polygon.fill === b.polygon.fill
+  && a.polygon.width === b.polygon.width && a.polygon.opacity === b.polygon.opacity
+  && a.polygon.fillOpacity === b.polygon.fillOpacity
+)
 
 export function App() {
   const { notice, notify, clear: clearNotice } = useNotice()
@@ -271,7 +301,7 @@ export function App() {
             opacity: ref.opacity,
             ...(typeof ref.legend_visible === 'boolean'
               ? { legendVisible: ref.legend_visible } : {}),
-            color: LAYER_COLORS[built.length % LAYER_COLORS.length],
+            color: layer.vectorStyle ? layer.color : LAYER_COLORS[built.length % LAYER_COLORS.length],
           })
         }
       } catch {
@@ -435,8 +465,26 @@ export function App() {
 
   /* ---------------- 矢量编辑 / 空间工具 ---------------- */
   const vectorEditor = useVectorEditor()
+  /** 正在符号化的目标：只认「图上数据」里选中的矢量图层（草稿不参与），
+   *  saved = 服务里存的样式（取消/切层时还原到这里），draft = 当前页签里改到一半的预览 */
+  const [styleSession, setStyleSession] = useState<{
+    layerId: string
+    serviceId: string
+    saved: VectorStyle
+    draft: VectorStyle
+  } | null>(null)
+  const [styleSaving, setStyleSaving] = useState(false)
+  /** 符号化要求先选中一个矢量图层；选中别的（栅格/底图/取消选择）时上下文页签自动收起 */
+  const selectedVectorLayer = useMemo(() => (
+    layers.find((layer) => layer.id === activeId && layer.kind === 'vector') ?? null
+  ), [layers, activeId])
+  const styleSessionOnTarget = !!styleSession && selectedVectorLayer?.id === styleSession.layerId
+  const styleOpen = styleSessionOnTarget
+  // 按钮能不能点只看「有没有选中矢量图层」；页签是否展开才看 styleOpen / styleSession
+  const styleTarget = selectedVectorLayer ? layerLabel(selectedVectorLayer) : null
+  const styleDraft = styleOpen && styleSession ? styleSession.draft : null
+  const styleDirty = !!styleSession && !sameVectorStyle(styleSession.draft, styleSession.saved)
   const [editTool, setEditTool] = useState<EditTool>('pan')
-  const [styleOpen, setStyleOpen] = useState(false)
   const [vectorSaveRequest, setVectorSaveRequest] = useState<{
     geojson: FeatureCollection
     defaultName: string
@@ -699,12 +747,108 @@ export function App() {
     vectorEditor.removeDraftFeature(draftId)
   }
 
-  const onStyleLayer = (layerId: string, next: VectorStyle) => {
-    patchLayer(layerId, (layer) => ({
+  const restoreLayerStyle = useCallback((layerId: string, style: VectorStyle) => {
+    setLayers((current) => current.map((layer) => (
+      layer.id === layerId
+        ? { ...layer, color: style.line.color, vectorStyle: copyVectorStyle(style) }
+        : layer
+    )))
+  }, [setLayers])
+
+  // 符号化页签跟着「选中的矢量图层」走：选中别的矢量层就自动换目标（旧层撤回未保存预览）；
+  // 选中非矢量层或取消选择时收起页签，地图恢复服务里存着的样式
+  useEffect(() => {
+    if (!styleSession) return
+    const selected = layers.find((layer) => layer.id === activeId)
+    if (!selected || selected.kind !== 'vector') {
+      restoreLayerStyle(styleSession.layerId, styleSession.saved)
+      setStyleSession(null)
+      return
+    }
+    if (selected.id === styleSession.layerId) return
+    restoreLayerStyle(styleSession.layerId, styleSession.saved)
+    const saved = copyVectorStyle(styleOfLayer(selected))
+    setStyleSession({
+      layerId: selected.id,
+      serviceId: selected.service.id,
+      saved,
+      draft: copyVectorStyle(saved),
+    })
+  }, [activeId, layers, styleSession, restoreLayerStyle])
+
+  const toggleStyle = () => {
+    if (styleSession) {
+      restoreLayerStyle(styleSession.layerId, styleSession.saved)
+      setStyleSession(null)
+      return
+    }
+    const layer = layers.find((item) => item.id === activeId && item.kind === 'vector')
+    if (!layer) {
+      notify({ kind: 'error', text: '先在「图上数据」里选中一个矢量图层，符号化才可选' })
+      return
+    }
+    const saved = copyVectorStyle(styleOfLayer(layer))
+    setStyleSession({
+      layerId: layer.id,
+      serviceId: layer.service.id,
+      saved,
+      draft: copyVectorStyle(saved),
+    })
+  }
+
+  const changeStyleDraft = (next: VectorStyle) => {
+    if (!styleSession) return
+    setStyleSession({ ...styleSession, draft: next })
+    // 先就地预览（改一个滑杆地图马上变）；点保存才写回服务
+    patchLayer(styleSession.layerId, (layer) => ({
       ...layer,
       color: next.line.color,
       vectorStyle: next,
     }))
+  }
+
+  const resetStyleDraft = () => {
+    if (!styleSession) return
+    changeStyleDraft(defaultVectorStyle(styleSession.draft.line.color))
+  }
+
+  const saveStyleToService = async () => {
+    const session = styleSession
+    if (!session || styleSaving) return
+    const service = services.find((item) => item.id === session.serviceId)
+    if (!service || service.kind !== 'vector') {
+      notify({ kind: 'error', text: '这个图层对应的矢量服务已经不在服务表里了' })
+      return
+    }
+    setStyleSaving(true)
+    try {
+      const updated = await api.updateService(service.id, { vector_style: session.draft })
+      const persisted = updated.vector_style ? copyVectorStyle(updated.vector_style) : copyVectorStyle(session.draft)
+      setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+      setLayers((current) => current.map((layer) => (
+        layer.service.id === updated.id
+          ? {
+            ...layer, service: updated,
+            ...(updated.vector_style
+              ? { vectorStyle: copyVectorStyle(persisted), color: persisted.line.color }
+              : {}),
+          }
+          : layer
+      )))
+      setStyleSession((current) => (
+        current && current.layerId === session.layerId && current.serviceId === updated.id
+          ? { ...current, saved: copyVectorStyle(persisted), draft: copyVectorStyle(persisted) }
+          : current
+      ))
+      setServiceOpen((current) => (
+        current && current.service.id === updated.id ? { ...current, service: updated } : current
+      ))
+      notify({ kind: 'ok', text: `已把「${updated.name}」的符号化保存到服务，入图和分享页都按这套画` })
+    } catch (error) {
+      notify({ kind: 'error', text: (error as Error).message })
+    } finally {
+      setStyleSaving(false)
+    }
   }
 
   const showAnalysisOnMap = (result: SpatialAnalysisDto) => {
@@ -759,10 +903,12 @@ export function App() {
         return
       }
       prepared.forEach((layer, index) => {
+        const override = request?.style && layer.kind === 'vector' ? request.style : undefined
         addLayer({
           ...layer,
-          color: LAYER_COLORS[(layers.length + index) % LAYER_COLORS.length],
-          ...(request?.style && layer.kind === 'vector' ? { vectorStyle: request.style } : {}),
+          color: override?.line.color ?? layer.vectorStyle?.line.color
+            ?? LAYER_COLORS[(layers.length + index) % LAYER_COLORS.length],
+          ...(override ? { vectorStyle: override } : {}),
         })
       })
       setFit({ id: prepared[0].id, key: Date.now() })
@@ -910,7 +1056,8 @@ export function App() {
     prepared.forEach((layer, index) => {
       addLayer({
         ...layer,
-        color: LAYER_COLORS[(layers.length + index) % LAYER_COLORS.length],
+        color: layer.vectorStyle?.line.color
+          ?? LAYER_COLORS[(layers.length + index) % LAYER_COLORS.length],
       })
     })
     setFit({ id: prepared[0].id, key: Date.now() })
@@ -952,7 +1099,7 @@ export function App() {
             id: layer.id,
             visible: layer.visible,
             opacity: layer.opacity,
-            color: layer.color,
+            color: candidate.vectorStyle?.line.color ?? layer.color,
             ...(typeof layer.legendVisible === 'boolean'
               ? { legendVisible: layer.legendVisible } : {}),
           })
@@ -960,7 +1107,10 @@ export function App() {
         for (const item of prepared) {
           const key = item.sublayer ?? ''
           if (seen.has(key)) continue
-          next.push({ ...item, color: LAYER_COLORS[next.length % LAYER_COLORS.length] })
+          next.push({
+            ...item,
+            color: item.vectorStyle?.line.color ?? LAYER_COLORS[next.length % LAYER_COLORS.length],
+          })
         }
         return next
       })
@@ -1091,6 +1241,29 @@ export function App() {
   /** 服务详情里改完渲染：服务表换成新对象，已在图上的那层换瓦片与图例 */
   const onServiceSaved = async (updated: ServiceDto) => {
     setServiceOpen((current) => ({ service: updated, tab: current?.tab }))
+    if (updated.kind === 'vector') {
+      // 矢量服务：可视化页保存的是符号化 + 图例，直接把新样式同步到图上所有同服务图层，
+      // 已经开着「符号化」页签的话，草稿也回到服务刚存下的那一份（不再另去请求栅格 spec）
+      const style = updated.vector_style ? copyVectorStyle(updated.vector_style) : null
+      setServices((current) => current.map((item) => (item.id === updated.id ? updated : item)))
+      setLayers((current) => current.map((layer) => (
+        layer.service.id === updated.id
+          ? {
+            ...layer, service: updated,
+            vectorStyle: style ?? undefined,
+            ...(style ? { color: style.line.color } : {}),
+          }
+          : layer
+      )))
+      if (style) {
+        setStyleSession((current) => (
+          current && current.serviceId === updated.id
+            ? { ...current, saved: copyVectorStyle(style), draft: copyVectorStyle(style) }
+            : current
+        ))
+      }
+      return
+    }
     const onMap = layers.some((layer) => layer.service.id === updated.id)
     applyServiceUpdate(updated)
     if (!onMap || updated.source === 'gee') return
@@ -1581,7 +1754,14 @@ export function App() {
                 onSaveDraft: openSaveDraft,
                 onClearDraft: clearDraft,
                 styleOpen,
-                onStyle: () => setStyleOpen((value) => !value),
+                onStyle: toggleStyle,
+                styleTarget,
+                style: styleDraft,
+                styleDirty,
+                styleSaving,
+                onStyleChange: changeStyleDraft,
+                onStyleReset: resetStyleDraft,
+                onStyleSave: () => void saveStyleToService(),
                 onQuery: openSpatialQuery,
                 onAnalysis: () => setAnalysisOpen(true),
                 onIndex: () => setIndexOpen(true),
@@ -1767,18 +1947,6 @@ export function App() {
             canDeleteSelected={vectorEditor.selected.layerId === DRAFT_LAYER_ID}
             onDeleteSelected={deleteSelectedDraft}
             onClearSelection={() => vectorEditor.setSelected(null)}
-          />
-        )}
-
-        {mode === 'map' && styleOpen && (
-          <VectorStylePanel
-            layers={layers}
-            activeId={activeId}
-            draftCount={vectorEditor.total}
-            draftStyle={vectorEditor.draftStyle}
-            onDraftStyle={vectorEditor.setDraftStyle}
-            onLayerStyle={onStyleLayer}
-            onClose={() => setStyleOpen(false)}
           />
         )}
 

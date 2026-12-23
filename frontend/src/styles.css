@@ -3644,82 +3644,110 @@ body {
 }
 .mgis-select-actions { display: flex; justify-content: flex-end; }
 
-/* 符号化浮层：靠左、在缩放控件下方，内部滚动 */
-.mgis-style-panel {
-  position: absolute;
-  top: 70px;
-  left: 12px;
-  z-index: 1029;
-  width: 274px;
-  max-width: calc(100% - 24px);
-  max-height: calc(100% - 86px);
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px 11px 9px;
-  background: var(--mgis-surface);
-  border: 1px solid var(--mgis-line-strong);
-  border-radius: var(--mgis-radius);
-  box-shadow: var(--mgis-shadow);
-  color: var(--mgis-text);
+/* 功能区「符号化」上下文页签：点 / 线 / 面三组紧凑字段 + 最右「保存到服务」 */
+.mgis-rbtn.is-primary {
+  color: #fff; background: var(--mgis-accent); border-color: transparent;
+  min-width: 56px;
 }
-.mgis-style-head { display: flex; align-items: center; justify-content: space-between; }
-.mgis-style-head b { font-size: var(--mgis-fs); color: var(--mgis-text-strong); }
-.mgis-style-x {
-  width: 22px; height: 22px; padding: 0; border: 0;
-  border-radius: var(--mgis-radius-xs); background: transparent;
-  color: var(--mgis-text-faint); font-size: 16px; line-height: 1; cursor: pointer;
+.mgis-rbtn.is-primary:hover {
+  color: #fff; background: color-mix(in srgb, var(--mgis-accent) 86%, #000);
 }
-.mgis-style-x:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
-.mgis-style-target { display: flex; align-items: center; gap: 8px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid); }
-.mgis-style-target > span { flex: none; }
-.mgis-style-target .mgis-input { flex: 1; min-width: 0; height: 26px; font-size: var(--mgis-fs-xs); }
-.mgis-style-scroll {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 2px;
+.mgis-rbtn.is-primary:disabled { color: #fff; opacity: .42; cursor: not-allowed; }
+.mgis-rbtn:disabled:not(.is-primary) { opacity: .45; cursor: not-allowed; }
+.mgis-rbtn:disabled:not(.is-primary):hover { background: none; color: var(--mgis-text-mid); }
+.mgis-rspacer { flex: 1 1 8px; min-width: 8px; }
+.mgis-ribbon-tools.is-style { overflow-x: auto; overflow-y: hidden; padding-bottom: 2px; }
+
+.mgis-sym-fields {
+  display: flex; flex-wrap: wrap; align-content: center; align-items: center;
+  gap: 3px 8px; padding: 0 5px; max-height: 42px; flex: none;
 }
-.mgis-style-sec {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 8px 9px;
-  border: 1px solid var(--mgis-line);
-  border-radius: var(--mgis-radius-sm);
+.mgis-sym-field {
+  display: inline-flex; align-items: center; gap: 4px; min-width: 0;
+  font-size: 10px; line-height: 1.2; color: var(--mgis-text-mid); cursor: default;
+}
+.mgis-sym-label { flex: none; color: var(--mgis-text-mid); white-space: nowrap; }
+.mgis-sym-ctl { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.mgis-sym-ctl input[type="range"] {
+  width: 56px; height: 16px; margin: 0; accent-color: var(--mgis-accent);
+}
+.mgis-sym-ctl em {
+  flex: none; width: 29px; text-align: right; font-style: normal; font-size: 10px;
+  color: var(--mgis-text-weak); font-variant-numeric: tabular-nums;
+}
+.mgis-sym-ctl input[type="color"] {
+  width: 24px; height: 18px; padding: 0; cursor: pointer;
+  border: 1px solid var(--mgis-line-strong); border-radius: var(--mgis-radius-xs);
+  background: none;
+}
+.mgis-sym-select {
+  height: 21px; max-width: 58px; padding: 0 2px; cursor: pointer;
+  font-family: inherit; font-size: 10px; color: var(--mgis-text);
+  background: var(--mgis-surface); border: 1px solid var(--mgis-line-soft);
+  border-radius: var(--mgis-radius-xs);
+}
+.mgis-sym-fields--point { max-width: 246px; }
+.mgis-sym-fields--line { max-width: 264px; }
+.mgis-sym-fields--polygon { max-width: 286px; }
+
+/* 服务详情 → 可视化（矢量）：主位是点/线/面符号化，图例收进底部折叠块 */
+.mgis-vec-vis { gap: 12px; }
+.mgis-vec-vis-head { display: flex; flex-direction: column; gap: 2px; }
+.mgis-vec-vis-head b { font-size: var(--mgis-fs-lg); color: var(--mgis-text-strong); }
+.mgis-vec-vis-head span { font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
+.mgis-vec-style-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(228px, 1fr));
+  gap: 10px; align-items: start;
+}
+.mgis-vec-style-card {
+  display: flex; flex-direction: column; gap: 9px; padding: 10px 11px 11px;
+  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
   background: var(--mgis-surface-2, var(--mgis-surface));
 }
-.mgis-style-sec > header {
+.mgis-vec-style-card > header {
   display: flex; align-items: center; gap: 6px;
-  font-size: var(--mgis-fs-xs); font-weight: 600; color: var(--mgis-text-title);
+  font-size: var(--mgis-fs-sm); font-weight: 600; color: var(--mgis-text-title);
 }
-.mgis-style-sec > header i {
-  width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--mgis-line-strong);
+.mgis-vec-style-card > header i {
+  width: 10px; height: 10px; border-radius: 3px; border: 1.5px solid var(--mgis-line-strong);
 }
-.mgis-style-row {
-  display: flex; align-items: center; gap: 7px;
-  font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid);
+.mgis-vec-style-card .mgis-sym-fields {
+  display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap;
+  gap: 8px; padding: 0; max-width: none; max-height: none;
 }
-.mgis-style-row > span:first-child { flex: none; width: 38px; }
-.mgis-style-row > input[type="range"] { flex: 1; min-width: 0; accent-color: var(--mgis-accent); height: 16px; }
-.mgis-style-row > em { flex: none; width: 34px; text-align: right; font-style: normal; color: var(--mgis-text-weak); font-variant-numeric: tabular-nums; }
-.mgis-style-row .mgis-input { flex: 1; min-width: 0; height: 25px; font-size: var(--mgis-fs-xs); }
-.mgis-style-row > input[type="color"] {
-  flex: none; width: 28px; height: 22px; padding: 0;
-  border: 1px solid var(--mgis-line-strong); border-radius: var(--mgis-radius-xs);
-  background: none; cursor: pointer;
-}
-.mgis-style-sub { flex: none !important; width: auto !important; color: var(--mgis-text-faint); }
-.mgis-style-reset { align-self: flex-start; font-size: var(--mgis-fs-xs); }
-.mgis-style-empty {
-  padding: 12px 8px;
+.mgis-vec-style-card .mgis-sym-field {
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
   font-size: var(--mgis-fs-xs);
-  line-height: 1.65;
-  color: var(--mgis-text-weak);
 }
+.mgis-vec-style-card .mgis-sym-ctl { display: flex; align-items: center; gap: 8px; width: 100%; }
+.mgis-vec-style-card .mgis-sym-ctl input[type="range"] { flex: 1; width: auto; min-width: 0; height: 18px; }
+.mgis-vec-style-card .mgis-sym-ctl em { width: 38px; font-size: var(--mgis-fs-xs); }
+.mgis-vec-style-card .mgis-sym-ctl input[type="color"] {
+  width: 100%; height: 28px; border-radius: var(--mgis-radius-sm);
+}
+.mgis-vec-style-card .mgis-sym-select {
+  width: 100%; max-width: none; height: 28px; padding: 0 6px; font-size: var(--mgis-fs-sm);
+}
+.mgis-vec-legend {
+  border: 1px dashed var(--mgis-line); border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface-2, var(--mgis-surface));
+}
+.mgis-vec-legend > summary {
+  display: flex; align-items: baseline; gap: 8px; padding: 8px 10px;
+  cursor: pointer; list-style: none;
+  font-size: var(--mgis-fs-sm); font-weight: 600; color: var(--mgis-text-title);
+}
+.mgis-vec-legend > summary::-webkit-details-marker { display: none; }
+.mgis-vec-legend > summary::before {
+  content: '▸'; flex: none; font-size: 11px; color: var(--mgis-text-weak);
+}
+.mgis-vec-legend[open] > summary::before { content: '▾'; }
+.mgis-vec-legend > summary em {
+  font-style: normal; font-weight: 400; font-size: var(--mgis-fs-xs);
+  color: var(--mgis-text-faint);
+}
+.mgis-vec-legend-body { padding: 0 10px 10px; }
+.mgis-vec-legend-body .mgis-legend-block { background: var(--mgis-surface); }
 
 /* 保存矢量弹窗：目录区复用「添加数据」的双栏结构，底部只留一行文件名与保存操作 */
 .mgis-vec-save-foot {
@@ -3743,8 +3771,14 @@ body {
 .mgis-vec-save-line > .mgis-btn { flex: none; white-space: nowrap; }
 .mgis-vec-save-where { direction: ltr; text-align: left; }
 
-/* 空间查询 / 分析 / 索引弹窗 */
-.mgis-spatial { gap: 10px; }
+/* 空间查询 / 分析 / 索引弹窗：主体自己留内边距、超长能滚（标题栏与底栏已有内边距，
+   中间这截以前没接 padding，标签和说明直接贴到边框上） */
+.mgis-spatial {
+  gap: 10px;
+  padding: 12px 14px 14px;
+  overflow-y: auto;
+}
+.mgis-spatial > .mgis-modal-error { margin: 0; }
 .mgis-spatial-empty {
   padding: 22px 14px;
   text-align: center;

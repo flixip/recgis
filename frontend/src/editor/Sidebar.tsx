@@ -20,7 +20,8 @@ import {
   SunIcon, TableIcon, ToolIcon, TrashIcon, XIcon,
 } from '../view/icons'
 import type { EditTool } from '../view/map/types'
-import type { MapDimension } from '../contract/types'
+import type { MapDimension, VectorStyle } from '../contract/types'
+import { LineStyleFields, PointStyleFields, PolygonStyleFields } from './VectorStyleFields'
 import type { Theme } from '../theme'
 import { BASEMAPS } from '../domain/basemap'
 import {
@@ -66,7 +67,7 @@ export type CatalogTab = Tab
  *  「文件」不在里面：它不是页签，是一整页后台页（新建/打开/保存/共享那里都有）。
  *  控件开关（目录/图层/图例/缩放）还在，只是从"横栏上一排"挪到「视图」页签里——
  *  打开窗格是"视图"的事，不是"开始"的事。 */
-type RibbonTab = 'home' | 'data' | 'edit' | 'analysis' | 'view' | 'share'
+type RibbonTab = 'home' | 'data' | 'edit' | 'analysis' | 'view' | 'share' | 'style'
 
 const RIBBON_TABS: { id: RibbonTab; label: string; hint: string }[] = [
   { id: 'home', label: '开始', hint: '地图文件、共享、外观' },
@@ -135,14 +136,18 @@ function RButton(props: {
   title?: string
   on?: boolean
   sel?: boolean
+  /** 主操作（如符号化最右的「保存」）：铺主色底，一眼能找到 */
+  primary?: boolean
   disabled?: boolean
   /** 它底下挂着一块展开的东西：按下去的 pointerdown 别再冒到 document，
    *  否则"点一下关掉再点一下打开"会互相抵消，永远关不上 */
   hold?: boolean
   onClick: () => void
 }) {
-  const classes = ['mgis-rbtn', props.on ? 'is-on' : '', props.sel ? 'is-sel' : '']
-    .filter(Boolean).join(' ')
+  const classes = [
+    'mgis-rbtn', props.on ? 'is-on' : '', props.sel ? 'is-sel' : '',
+    props.primary ? 'is-primary' : '',
+  ].filter(Boolean).join(' ')
   return (
     <button className={classes}
             title={props.title ?? props.label}
@@ -258,6 +263,15 @@ export function NavBar(props: {
     onClearDraft: () => void
     styleOpen: boolean
     onStyle: () => void
+    /** 当前被符号化的矢量图层名（没选中矢量图层时为 null；按钮此时禁用） */
+    styleTarget: string | null
+    /** 正在编辑的符号样式草稿（没有矢量图层选中时为 null） */
+    style: VectorStyle | null
+    styleDirty: boolean
+    styleSaving: boolean
+    onStyleChange: (next: VectorStyle) => void
+    onStyleReset: () => void
+    onStyleSave: () => void
     onQuery: () => void
     onAnalysis: () => void
     onIndex: () => void
@@ -286,6 +300,17 @@ export function NavBar(props: {
   /** 分享页签里正在摆的那件控件（决定「控件位置」在调谁） */
   const [sharePick, setSharePick] = useState<ShareWidgetKey>('zoom')
   const activeTab: RibbonTab = props.mode === 'share' ? 'share' : tab
+  /** 符号化是 Word 那种“选中对象才冒出来的上下文页签”：只在主图、开着符号化且
+      当前确实选中了一个矢量图层时出现；没选中矢量图层时「符号化」按钮本身是禁用的 */
+  const styleTabOn = props.mode === 'map' && props.edit.styleOpen
+    && !!props.edit.styleTarget && !!props.edit.style
+
+  useEffect(() => {
+    if (styleTabOn) setTab('style')
+  }, [styleTabOn])
+  useEffect(() => {
+    if (!styleTabOn && tab === 'style') setTab('edit')
+  }, [styleTabOn, tab])
 
   /** 功能区底下那块小表单：现在只有两处会掉——「添加数据」是接文件夹，「添加服务」是
    *  粘 XYZ 模板。同时只开一个，点外面 / Esc 都收 */
@@ -395,22 +420,36 @@ export function NavBar(props: {
                     title="分享页：观众看到的那一屏，控件在这摆">
               分享
             </button>
-          ) : RIBBON_TABS.map((item) => (
-            <button key={item.id}
-                    className={`mgis-rtab${tab === item.id ? ' is-on' : ''}`}
-                    aria-current={tab === item.id ? 'page' : undefined}
-                    title={item.hint}
-                    onClick={() => setTab(item.id)}>{item.label}</button>
-          ))}
+          ) : (
+            <>
+              {RIBBON_TABS.map((item) => (
+                <button key={item.id}
+                        className={`mgis-rtab${tab === item.id ? ' is-on' : ''}`}
+                        aria-current={tab === item.id ? 'page' : undefined}
+                        title={item.hint}
+                        onClick={() => setTab(item.id)}>{item.label}</button>
+              ))}
+              {styleTabOn && (
+                <button className={`mgis-rtab mgis-rtab--temp${tab === 'style' ? ' is-on' : ''}`}
+                        aria-current={tab === 'style' ? 'page' : undefined}
+                        title={`符号化：正在调整「${props.edit.styleTarget}」的点 / 线 / 面样式`}
+                        onClick={() => setTab('style')}>
+                  符号化
+                </button>
+              )}
+            </>
+          )}
           <span className="mgis-spacer" />
           <span className="mgis-ribbon-note">
             {props.mode === 'share'
               ? '分享页 · 观众看到的就是这一屏'
-              : map.draft ? '草稿：存一次才有文件' : map.dirty ? '有改动没写回磁盘' : '与磁盘一致'}
+              : activeTab === 'style' && props.edit.styleTarget
+                ? `符号化 · ${props.edit.styleTarget}${props.edit.styleDirty ? ' · 有改动未保存到服务' : ''}`
+                : map.draft ? '草稿：存一次才有文件' : map.dirty ? '有改动没写回磁盘' : '与磁盘一致'}
           </span>
         </div>
 
-        <div className="mgis-ribbon-tools">
+        <div className={`mgis-ribbon-tools${activeTab === 'style' ? ' is-style' : ''}`}>
           {activeTab === 'home' && (
             <>
               <RGroup name="地图">
@@ -600,7 +639,10 @@ export function NavBar(props: {
                          onClick={props.edit.onSnap} />
                 <RButton icon={<PaletteIcon size={17} />} label="符号化"
                          on={props.edit.styleOpen}
-                         title="调整当前矢量图层或草稿的点/线/面符号样式"
+                         disabled={!props.edit.styleTarget}
+                         title={props.edit.styleTarget
+                           ? `符号化「${props.edit.styleTarget}」：在顶部「符号化」页签调点 / 线 / 面样式，保存后写入服务`
+                           : '先在「图上数据」里选中一个矢量图层，符号化才可选'}
                          onClick={props.edit.onStyle} />
               </RGroup>
               <span className="mgis-rsep" />
@@ -614,6 +656,41 @@ export function NavBar(props: {
                 <RButton icon={<StackIcon size={17} />} label="空间索引"
                          title="查看或重建矢量源的空间索引"
                          onClick={props.edit.onIndex} />
+              </RGroup>
+            </>
+          )}
+
+          {activeTab === 'style' && props.edit.style && props.edit.styleTarget && (
+            <>
+              <RGroup name="点">
+                <PointStyleFields style={props.edit.style} onChange={props.edit.onStyleChange}
+                                  disabled={props.edit.styleSaving} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="线">
+                <LineStyleFields style={props.edit.style} onChange={props.edit.onStyleChange}
+                                 disabled={props.edit.styleSaving} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="面">
+                <PolygonStyleFields style={props.edit.style} onChange={props.edit.onStyleChange}
+                                    disabled={props.edit.styleSaving} />
+              </RGroup>
+              <span className="mgis-rspacer" />
+              <span className="mgis-rsep" />
+              <RGroup name="保存到服务">
+                <RButton icon={<RefreshIcon size={17} />} label="恢复默认"
+                         title="把点 / 线 / 面恢复默认样式；还要点「保存」才会写入服务"
+                         disabled={props.edit.styleSaving}
+                         onClick={props.edit.onStyleReset} />
+                <RButton icon={<SaveIcon size={17} />}
+                         label={props.edit.styleSaving ? '保存中…' : '保存'}
+                         primary
+                         disabled={!props.edit.styleDirty || props.edit.styleSaving}
+                         title={props.edit.styleDirty
+                           ? `把符号化写入服务「${props.edit.styleTarget}」：以后入图和分享页都按这一套画`
+                           : '样式和服务上存的一样，没有改动'}
+                         onClick={props.edit.onStyleSave} />
               </RGroup>
             </>
           )}

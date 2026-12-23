@@ -108,6 +108,7 @@ export function layerTemplate(service: ServiceDto, legend: LegendDto | null): Sh
     opacity: 1,
     legend: service.legend,
     legend_spec: legend,
+    vector_style: service.vector_style ?? null,
     // 范围只用来"视野外那几格不发请求"，算不出来就别拦着出图（和实时投影一致）
     bounds: null,
     tiles: service.kind === 'vector'

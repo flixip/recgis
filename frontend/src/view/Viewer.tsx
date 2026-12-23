@@ -125,7 +125,7 @@ export function Viewer({
       dto,
       visible: dto.visible,
       opacity: dto.opacity,
-      color: LAYER_COLORS[index % LAYER_COLORS.length],
+      color: dto.vector_style?.line.color ?? LAYER_COLORS[index % LAYER_COLORS.length],
     })))
     setSelected((current) => (current && view.layers.some((layer) => rowKey(layer) === current)
       ? current
@@ -166,6 +166,7 @@ export function Viewer({
     tiles: row.dto.tiles ? api.absolute(row.dto.tiles) : undefined,
     bounds: row.dto.bounds,
     color: row.color,
+    vectorStyle: row.dto.vector_style ?? undefined,
     feature: features[rowKey(row.dto)] ?? null,
     service: { name: row.dto.name, source: row.dto.source },
   })), [rows, features])

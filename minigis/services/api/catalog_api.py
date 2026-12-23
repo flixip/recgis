@@ -262,7 +262,7 @@ def api_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
                 raise HTTPException(422, "表服务没有渲染参数（表格不上地图，只当属性表与图表的源）")
             render_raw = None
         elif body.get("render"):
-            raise HTTPException(422, "矢量服务没有渲染参数（描边/填充是图层的事）")
+            raise HTTPException(422, "矢量服务没有栅格渲染参数（点/线的符号样式走 vector_style）")
         else:
             render_raw = body.get("render")
     else:
@@ -283,7 +283,7 @@ def api_service_update(sid: str, body: dict[str, Any] = Body(...)) -> dict[str, 
         raise HTTPException(422, "外部服务没有渲染参数可改（URL 就是它的全部事实）")
     if "render" in body and service.source == "local":
         if service.kind not in ("raster", "mosaic"):
-            raise HTTPException(422, "这个服务没有渲染参数（矢量、表都不上地图渲染那一套）")
+            raise HTTPException(422, "这个服务没有栅格渲染参数（矢量符号样式走 vector_style）")
         raw = body.get("render")
         if raw is None:
             # 传 null = 回到推荐档：也是当场算成具体值，不存"回头看"的空档
@@ -295,12 +295,18 @@ def api_service_update(sid: str, body: dict[str, Any] = Body(...)) -> dict[str, 
         if source is not None:
             _bands_ok(source, raw)
         render_raw = raw
+    vector_style_raw = UNSET
+    if "vector_style" in body:
+        if service.kind != "vector":
+            raise HTTPException(422, "只有矢量服务能保存符号化样式（点 / 线 / 面）")
+        vector_style_raw = body.get("vector_style")
     try:
         changed = state.SERVICES.update(
             sid,
             render_raw=render_raw,
             name=body["name"] if "name" in body else UNSET,
             legend_raw=body["legend"] if "legend" in body else UNSET,
+            vector_style_raw=vector_style_raw,
         )
     except KeyError:
         raise HTTPException(404, "服务不存在（可能已被删除）") from None

@@ -124,6 +124,49 @@ def test_stale_when_source_gone(store, tif):
     assert store.get(service.id).stale is True
 
 
+VECTOR_STYLE = {
+    "point": {"shape": "square", "size": 10, "color": "#E8590C", "fill": "#FFD43B", "opacity": 0.8},
+    "line": {"color": "#7048E8", "width": 3.5, "dash": "dashed", "opacity": 0.9},
+    "polygon": {"color": "#0C8599", "fill": "#A5D8FF", "width": 2, "opacity": 1,
+                "fillOpacity": 0.3},
+}
+
+
+def test_vector_style_persists_without_bumping_rev(store, tmp_path):
+    path = tmp_path / "parcels.geojson"
+    path.write_text('{"type":"FeatureCollection","features":[]}', encoding="utf-8")
+    service = store.create(path=path)
+    assert service.kind == "vector" and service.vector_style is None
+
+    updated = store.update(service.id, vector_style_raw=VECTOR_STYLE)
+    assert updated.rev == service.rev == 1          # 符号化不影响瓦片缓存
+    assert updated.vector_style["point"]["shape"] == "square"
+    assert updated.vector_style["point"]["color"] == "#e8590c"   # 颜色归一成小写
+    assert updated.vector_style["line"]["width"] == 3.5
+
+    reloaded = ServiceStore(store.path).get(service.id)
+    assert reloaded is not None and reloaded.vector_style == updated.vector_style
+
+    cleared = store.update(service.id, vector_style_raw=None)
+    assert cleared.vector_style is None and cleared.rev == 1
+
+
+def test_vector_style_rejects_bad_values_and_non_vector_services(store, tif, tmp_path):
+    path = tmp_path / "parcels.geojson"
+    path.write_text('{"type":"FeatureCollection","features":[]}', encoding="utf-8")
+    vector = store.create(path=path)
+
+    bad = json.loads(json.dumps(VECTOR_STYLE))
+    bad["point"]["size"] = 99
+    with pytest.raises(ServiceError, match="点大小"):
+        store.update(vector.id, vector_style_raw=bad)
+    assert store.get(vector.id).vector_style is None   # 报错的那份没写进文件
+
+    raster = store.create(path=tif, render_raw={"mode": "continuous", "bidx": [1]})
+    with pytest.raises(ServiceError, match="只有矢量服务"):
+        store.update(raster.id, vector_style_raw=VECTOR_STYLE)
+
+
 def test_broken_row_does_not_kill_the_table(store, tif):
     service = store.create(path=tif)
     raw = json.loads(store.path.read_text(encoding="utf-8"))

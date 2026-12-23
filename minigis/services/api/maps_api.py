@@ -319,6 +319,7 @@ def _project_layer(service, item, *, tiles: str | None,
             "source": service.source, "mode": service.mode, "rev": service.rev,
             "visible": item.visible, "opacity": item.opacity,
             "legend": legend, "legend_spec": _share_legend(service),
+            "vector_style": copy.deepcopy(service.vector_style),
             "bounds": _layer_bounds(service, item.sublayer),
             "tiles": tiles, "features": features}
 

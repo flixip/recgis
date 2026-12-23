@@ -13,7 +13,7 @@ import type {
   ServiceDto, ShareViewDto, SpaceDto, SpatialAnalysisDto, SpatialAnalysisOp, SpatialIndexDto,
   SpatialQueryDto, SpatialSourceDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto,
   ToolInfoDto,
-  ToolJobDto, VectorDto, VectorInfoDto, VectorSaveDto, VectorStateDto, ViewDto,
+  ToolJobDto, VectorDto, VectorInfoDto, VectorSaveDto, VectorStateDto, VectorStyleDto, ViewDto,
 } from './types'
 
 /** 服务地址：构建期定的默认值，运行期还能被 setBase 改（插件页从 ?base= 拿）。 */
@@ -254,10 +254,11 @@ export const api = {
   publishUrl: (url: string, name?: string) =>
     request<ServiceDto>('/api/services', json({ url, name })),
 
-  /** 改服务：render 传了才 bump rev；legend 只动图例（不 bump rev）；name 只改名 */
+  /** 改服务：render 传了才 bump rev；legend / vector_style 只动展示参数（不 bump rev）；name 只改名 */
   updateService: (id: string, patch: {
     render?: Record<string, unknown> | null
     legend?: Partial<LegendConfigDto>
+    vector_style?: VectorStyleDto | null
     name?: string
   }) =>
     request<ServiceDto>(`/api/services/${encodeURIComponent(id)}`,

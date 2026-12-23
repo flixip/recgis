@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from minigis.catalog import legend
+from minigis.catalog import vector_style as vector_style_mod
 from minigis.catalog.scan import Rule
 from minigis import render
 
@@ -53,7 +54,7 @@ class Service:
     id: str
     name: str
     source: Source
-    kind: str = "raster"                  # raster | vector（矢量服务没有渲染参数）
+    kind: str = "raster"                  # raster | vector | mosaic | table
     path: Path | None = None          # local 才有
     url: str | None = None            # external 才有（含 {z}/{x}/{y} 的模板）
     render: dict[str, Any] | None = None   # local 栅格才有；None = 服务端推荐档
@@ -62,6 +63,8 @@ class Service:
     # gee 才有：发布/重新发布时冻结的一次运行记录（完整 getInfo + 各层波段/范围）
     gee_run: dict[str, Any] | None = None
     legend: dict[str, Any] = field(default_factory=legend.default_legend)
+    # 矢量服务的点/线/面符号化；None = 还没保存过，前端按图层默认样式画
+    vector_style: dict[str, Any] | None = None
     rev: int = 1
     created_at: float = 0.0
     updated_at: float = 0.0
@@ -92,6 +95,7 @@ class Service:
                                  for layer in run_layers}}
                             if isinstance(self.gee_run, dict) else None),
                 "legend": self.legend,
+                "vector_style": copy.deepcopy(self.vector_style),
                 "rev": self.rev, "created_at": self.created_at,
                 "updated_at": self.updated_at, "stale": self.stale}
 
@@ -123,6 +127,16 @@ def _safe_legend(raw: Any) -> dict[str, Any]:
         return legend.check_legend(raw)
     except legend.LegendError:
         return legend.default_legend()
+
+
+def _safe_vector_style(raw: Any) -> dict[str, Any] | None:
+    """读盘时的矢量符号化：没有或坏了就退回 None（按图层默认样式画）。"""
+    if raw is None:
+        return None
+    try:
+        return vector_style_mod.check_vector_style(raw)
+    except vector_style_mod.VectorStyleError:
+        return None
 
 
 class ServiceStore:
@@ -166,6 +180,7 @@ class ServiceStore:
                         gee_run=(row.get("gee_run")
                                  if isinstance(row.get("gee_run"), dict) else None),
                         legend=_safe_legend(row.get("legend")),
+                        vector_style=_safe_vector_style(row.get("vector_style")),
                         rev=int(row.get("rev") or 1),
                         created_at=float(row.get("created_at") or 0),
                         updated_at=float(row.get("updated_at") or 0),
@@ -288,7 +303,7 @@ class ServiceStore:
             return service
 
     def update(self, sid: str, *, render_raw: Any = _UNSET, name: Any = _UNSET,
-               legend_raw: Any = _UNSET) -> Service:
+               legend_raw: Any = _UNSET, vector_style_raw: Any = _UNSET) -> Service:
         with self._lock:
             items = self._load()
             service = items.get(sid)
@@ -298,6 +313,8 @@ class ServiceStore:
                 raise ServiceError("外部服务没有渲染参数可改（URL 就是它的全部事实）")
             if service.source == "gee" and render_raw is not _UNSET:
                 raise ServiceError("GEE 服务的渲染由算子链决定，没有可改的渲染参数")
+            if vector_style_raw is not _UNSET and service.kind != "vector":
+                raise ServiceError("只有矢量服务有符号化样式（点 / 线 / 面）")
 
             changed = service
             if name is not _UNSET and name is not None:
@@ -317,6 +334,16 @@ class ServiceStore:
                     raise ServiceError(str(exc)) from exc
                 if config_legend != changed.legend:
                     changed = replace(changed, legend=config_legend)
+            if vector_style_raw is not _UNSET:
+                # 符号化和图例一样是展示参数，不动矢量瓦片缓存，不升 rev
+                style = None
+                if vector_style_raw is not None:
+                    try:
+                        style = vector_style_mod.check_vector_style(vector_style_raw)
+                    except vector_style_mod.VectorStyleError as exc:
+                        raise ServiceError(str(exc)) from exc
+                if style != changed.vector_style:
+                    changed = replace(changed, vector_style=style)
             if changed == service:
                 return service
             changed = replace(changed, updated_at=time.time())

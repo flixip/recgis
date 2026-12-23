@@ -226,7 +226,7 @@ export interface ServiceDto {
   id: string
   name: string
   source: 'local' | 'external' | 'gee'
-  kind: ResourceKind | 'mosaic'   // raster = 瓦片服务；vector = 要素服务（无渲染）；mosaic = 多个 COG 拼的虚拟栅格
+  kind: ResourceKind | 'mosaic'   // raster = 瓦片服务；vector = 要素服务（无栅格渲染，符号化走 vector_style）；mosaic = 多个 COG 拼的虚拟栅格
   path: string | null
   url: string | null
   render: Record<string, unknown> | null
@@ -235,6 +235,8 @@ export interface ServiceDto {
   /** GEE 发布时冻结的运行记录摘要；后续查看 getInfo、下载选波段/范围复用 */
   gee_run: GeeRunSummaryDto | null
   legend: LegendConfigDto
+  /** 矢量服务保存过的点/线/面符号化；缺省/老服务为 null，按图层默认样式画 */
+  vector_style?: VectorStyleDto | null
   mode: RenderMode | null
   rev: number
   created_at: number
@@ -334,7 +336,7 @@ export interface GeeDownloadJobDto {
   finished_at: number | null
 }
 
-/** 矢量符号化：点/线/面各自一套样式（只影响显示，不写回服务/工程）。 */
+/** 矢量符号化：点/线/面各自一套样式；保存在服务上，入图、分享与详情弹窗共用。 */
 export interface VectorStyleDto {
   point: {
     shape: 'circle' | 'square' | 'triangle' | 'diamond'
@@ -497,6 +499,8 @@ export interface ShareLayerDto {
   legend: LegendConfigDto
   /** 色标本身（连续/分级/逐值）：与工作台同一份，前端不自己按 colormap 猜 */
   legend_spec: LegendDto | null
+  /** 矢量服务保存过的点/线/面符号化；老快照没有就按默认样式画 */
+  vector_style?: VectorStyleDto | null
   bounds: [[number, number], [number, number]] | null
 }
 

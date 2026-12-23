@@ -2,22 +2,23 @@
  *
  * 和 InfoDialog 的分工：那边是"看一个真源"（只有属性，没有渲染），
  * 这边是"看一个服务"——General 与属性表都从真源继承，只有可视化页是服务自己的东西。
- * 所以栅格服务三页里属性表没有、可视化有；矢量服务的可视化里只有图例（没有渲染表单）。
+ * 所以栅格服务三页里属性表没有、可视化有；矢量服务的可视化以点/线/面符号化为主，
+ * 图例收在底下的折叠块里（矢量本质就是点线面的可视化）。
  *
- * 可视化的写入口只有一个：底部的「应用」。渲染参数和图例一起发 PATCH，rev 只在
- * 渲染真的变了时才涨（图例影响的是说明牌，不是瓦片）。
+ * 可视化的写入口只有一个：底部的「应用」。渲染参数、矢量符号化与图例一起发 PATCH，
+ * rev 只在栅格渲染真的变了时才涨（图例/符号化影响的是显示，不是瓦片）。
  */
 import { useEffect, useState } from 'react'
 import { api } from '../../contract/api'
 import type {
   ChartDto, ChartSlotDto, ChartSpecDto, LegendConfigDto, RasterInfoDto, ServiceDto, SpecDto,
-  TableDto, TablePageDto, TableStateDto, VectorInfoDto,
+  TableDto, TablePageDto, TableStateDto, VectorInfoDto, VectorStyle,
 } from '../../contract/types'
 import { TABLE_LIMIT } from '../../domain/table'
 import { Modal } from '../Modal'
 import { AttributeTab } from '../../view/info/AttributeTab'
 import { ChartTab } from './ChartTab'
-import { LegendOnlyForm } from '../legend/LegendOnlyForm'
+import { VectorVisualForm } from './VectorVisualForm'
 import { RasterGeneral } from '../../view/info/RasterGeneral'
 import { Row, Section } from '../../view/info/parts'
 import { RenderEditor } from './RenderEditor'
@@ -123,19 +124,32 @@ export function ServiceDialog({
     }
   }
 
-  /** 可视化页唯一的写入口：渲染（矢量没有）与图例一次发出去，rev 只跟渲染走 */
-  const saveService = async (config: Record<string, unknown> | null, legend: LegendConfigDto) => {
+  /** 可视化页唯一的写入口：渲染（矢量没有）、符号化与图例一次发出去，rev 只跟栅格渲染走 */
+  const saveService = async (
+    config: Record<string, unknown> | null,
+    legend: LegendConfigDto,
+    vectorStyle?: VectorStyle,
+  ) => {
     setSaving(true)
     setError(null)
     try {
       const updated = await api.updateService(
-        service.id, isVector ? { legend } : { render: config, legend })
+        service.id,
+        isVector
+          ? { legend, vector_style: vectorStyle ?? service.vector_style ?? null }
+          : { render: config, legend })
       if (!isVector) setSpec(await api.serviceSpec(updated.id))
       onSaved(updated)
       const sameLegend = JSON.stringify(updated.legend) === JSON.stringify(service.legend)
+      const sameStyle = JSON.stringify(updated.vector_style ?? null)
+        === JSON.stringify(service.vector_style ?? null)
       setNotice(updated.rev !== service.rev
         ? '渲染已更新，图上按新参数重画'
-        : sameLegend ? '表单和服务上存的一样，没改动' : '图例已更新，图上按新名字/位置重摆')
+        : isVector
+          ? (sameLegend && sameStyle
+            ? '表单和服务上存的一样，没改动'
+            : '矢量符号化 / 图例已更新，图上与分享页按新样式显示')
+          : sameLegend ? '表单和服务上存的一样，没改动' : '图例已更新，图上按新名字/位置重摆')
     } catch (failure) {
       setError((failure as Error).message)
       setNotice(null)          // 失败就别留着上一次的成功提示
@@ -168,6 +182,7 @@ export function ServiceDialog({
     <Modal
       title={<>{service.name}</>}
       subtitle={subtitle}
+      width={isVector ? 880 : undefined}
       onClose={onClose}
       footer={
         <>
@@ -227,17 +242,15 @@ export function ServiceDialog({
           ) : isVector ? (
             <>
               {notice && <div className="mgis-note mgis-note--ok">{notice}</div>}
-              <LegendOnlyForm
-                key={JSON.stringify(service.legend)}
+              <VectorVisualForm
+                key={`${JSON.stringify(service.vector_style ?? null)}-${JSON.stringify(service.legend)}`}
+                style={service.vector_style ?? null}
                 legend={service.legend}
                 serviceName={service.name}
                 saving={saving}
                 error={error}
-                onSave={(next) => void saveService(null, next)}
+                onSave={(style, legend) => void saveService(null, legend, style)}
               />
-              <div className="mgis-note">
-                矢量的描边/填充是图层的事（图层管理器里改颜色），服务这边只管图例怎么摆。
-              </div>
             </>
           ) : spec ? (
             <>

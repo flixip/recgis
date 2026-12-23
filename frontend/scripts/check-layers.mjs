@@ -32,8 +32,9 @@ const PLUGIN_ENTRY = 'entries/plugin/main.tsx'
 const PLUGIN_IMPORT_ALLOW = new Set([
   'editor/info/RenderEditor.tsx',
   'editor/info/RampPicker.tsx',
+  'editor/info/VectorVisualForm.tsx',
+  'editor/VectorStyleFields.tsx',
   'editor/legend/LegendFields.tsx',
-  'editor/legend/LegendOnlyForm.tsx',
   'editor/legend/LegendPreview.tsx',
 ])
 

@@ -327,6 +327,36 @@ def test_publish_refuses_unready_and_accepts_vector(root, services, make_geojson
     assert missing.status_code == 422
 
 
+def test_vector_style_patch_is_stored_and_projected(root, services, make_geojson):
+    sid = client.post(
+        "/api/services", json={"path": str(make_geojson("cat/style.geojson", count=1))},
+    ).json()["id"]
+    style = {
+        "point": {"shape": "diamond", "size": 12, "color": "#17a06d", "fill": "#ffd43b",
+                  "opacity": 0.9},
+        "line": {"color": "#e8590c", "width": 4, "dash": "dotted", "opacity": 0.85},
+        "polygon": {"color": "#7048e8", "fill": "#a5d8ff", "width": 1.5, "opacity": 1,
+                    "fillOpacity": 0.35},
+    }
+    patched = client.patch(f"/api/services/{sid}", json={"vector_style": style})
+    assert patched.status_code == 200
+    body = patched.json()
+    assert body["rev"] == 1 and body["vector_style"]["point"]["shape"] == "diamond"
+    assert body["vector_style"]["line"]["dash"] == "dotted"
+
+    preview = client.get(f"/api/services/{sid}/preview").json()
+    assert preview["layers"][0]["vector_style"] == body["vector_style"]
+
+    bad = client.patch(f"/api/services/{sid}", json={"vector_style": {
+        **style, "line": {**style["line"], "width": 999},
+    }})
+    assert bad.status_code == 422 and "线宽" in bad.json()["detail"]
+
+    raster = client.post("/api/services", json={"path": str(root / "cat" / "a.tif")}).json()
+    refused = client.patch(f"/api/services/{raster['id']}", json={"vector_style": style})
+    assert refused.status_code == 422 and "只有矢量服务" in refused.json()["detail"]
+
+
 def test_patch_bumps_rev_and_guards_bands(root, services):
     path = str(root / "cat" / "a.tif")
     sid = client.post("/api/services", json={"path": path}).json()["id"]

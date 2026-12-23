@@ -14,11 +14,11 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../../contract/api'
 import type {
   CogStateDto, LegendConfigDto, RasterInfoDto, ServiceDto, SpecDto, TableStateDto,
-  VectorInfoDto, ViewDto,
+  VectorInfoDto, VectorStyle, ViewDto,
 } from '../../contract/types'
 import { TABLE_LIMIT } from '../../domain/table'
 import { RenderEditor } from '../../editor/info/RenderEditor'
-import { LegendOnlyForm } from '../../editor/legend/LegendOnlyForm'
+import { VectorVisualForm } from '../../editor/info/VectorVisualForm'
 import { AttributeTab } from '../../view/info/AttributeTab'
 import type { PageLike } from '../../view/info/AttributeTab'
 import { RasterGeneral } from '../../view/info/RasterGeneral'
@@ -355,7 +355,7 @@ function AttrsTab({ target, service }: { target: Target; service: ServiceDto | n
  *
  * 插件里唯一"改画法"的地方：形态（RGB / 连续 / 唯一值 / 分级）、波段、拉伸、色带、
  * 分级断点、图例，一次「应用」= 一次 PATCH；服务 rev 涨了，图就按新参数重画。
- * 矢量的画法在图层上（描边/填充），服务这边只有图例（`LegendOnlyForm`）。
+ * 矢量的点/线/面符号化也是服务的可视化内容（`VectorVisualForm`，和工作台共用）。
  * 文件（还没发布）没有渲染档可存：只报服务端推荐档，发布按钮在 general 页。
  */
 function VisualTab({ target, service, onChanged }: {
@@ -393,8 +393,12 @@ function VisualTab({ target, service, onChanged }: {
     return () => { alive = false }
   }, [target, service, path, kind])
 
-  /** 唯一的写入口：渲染与图例一起发（矢量的 render 不传），rev 只跟渲染走 */
-  async function save(config: Record<string, unknown> | null, legend: LegendConfigDto) {
+  /** 唯一的写入口：渲染（矢量没有）、符号化与图例一起发，rev 只跟栅格渲染走 */
+  async function save(
+    config: Record<string, unknown> | null,
+    legend: LegendConfigDto,
+    vectorStyle?: VectorStyle,
+  ) {
     if (!service) return
     setSaving(true)
     setError(null)
@@ -402,7 +406,9 @@ function VisualTab({ target, service, onChanged }: {
     try {
       const updated = await api.updateService(
         service.id,
-        kind === 'vector' ? { legend } : { render: config, legend },
+        kind === 'vector'
+          ? { legend, vector_style: vectorStyle ?? service.vector_style ?? null }
+          : { render: config, legend },
       )
       if (kind !== 'vector') setSpec(await api.serviceSpec(updated.id))
       setNotice(updated.rev !== service.rev
@@ -424,22 +430,22 @@ function VisualTab({ target, service, onChanged }: {
     if (!editable || !service) {
       return (
         <div className="mgis-pl-fields">
-          <p className="mgis-pl-hint">矢量不上渲染档：按要素直接画，颜色跟图层面板走。发布成服务后才能改图例。</p>
+          <p className="mgis-pl-hint">矢量不上渲染档：按要素直接画。发布成服务后才能改符号化与图例。</p>
         </div>
       )
     }
     return (
       <div className="mgis-pl-fields">
         {notice && <p className="mgis-pl-note is-ok">{notice}</p>}
-        <LegendOnlyForm
-          key={JSON.stringify(service.legend)}
+        <VectorVisualForm
+          key={`${JSON.stringify(service.vector_style ?? null)}-${JSON.stringify(service.legend)}`}
+          style={service.vector_style ?? null}
           legend={service.legend ?? DEFAULT_LEGEND}
           serviceName={service.name}
           saving={saving}
           error={error}
-          onSave={(legend) => { void save(null, legend) }}
+          onSave={(style, legend) => { void save(null, legend, style) }}
         />
-        <p className="mgis-pl-hint">矢量的描边/填充是图层的事；服务这边只管图例怎么摆。</p>
       </div>
     )
   }

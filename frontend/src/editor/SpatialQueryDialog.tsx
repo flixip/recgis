@@ -123,7 +123,7 @@ export function SpatialQueryDialog({
               </div>
               <div className="mgis-spatial-note">
                 {PREDICATES.find((item) => item.id === predicate)?.hint}
-                {' · '}发起查询后可以关闭弹窗，地图上的命中高亮会保留，可在编辑提示条里清除。
+                {' · '}发起查询后可以关闭弹窗，地图上的命中高亮会保留，切换条件或重新查询时自动清除。
               </div>
             </div>
 
