@@ -1,4 +1,7 @@
-/** GEE 影像下载：选已发布服务 + 输出图层，填分辨率/坐标系/文件名，后台 geedim 分块下载。
+/** GEE 影像下载：选已发布服务 + 输出图层，再单独选下载波段（默认全选），后台 geedim 分块下载。
+ *
+ * 地图上的 visualize / autovisualize 只决定「显示用的几个波段」；下载的始终是该出图层
+ * 对应的多波段源影像，默认全部波段、可再勾选子集，二者不要混为一谈。
  *
  * 硬性体验：下载面板可随时关闭，右下角保留一个缩略进度 tip；进度靠轮询
  * `/api/gee/downloads/current`，组件本身不持有下载状态（App 统一管，面板关了 tip 还能用）。
@@ -6,7 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../contract/api'
 import type {
-  GeeDownloadJobDto, GeeServiceLayerDto, GeeSessionDto, ServiceDto,
+  GeeDownloadJobDto, GeeLayerBandsDto, GeeServiceLayerDto, GeeSessionDto, ServiceDto,
 } from '../contract/types'
 import { Modal } from './Modal'
 import { DownloadIcon, GlobeIcon, KeyIcon, RefreshIcon, XIcon } from '../view/icons'
@@ -84,7 +87,10 @@ function JobProgress({ job }: { job: GeeDownloadJobDto }) {
       </div>
       <div className="mgis-dl-job-meta">
         <span>{stage}</span>
-        <span>{job.service_name} · {job.layer_name}</span>
+        <span title={job.bands.length ? job.bands.join('、') : '源影像全部波段'}>
+          {job.service_name} · {job.layer_name}
+          {job.bands.length ? ` · ${job.bands.length} 个波段` : ' · 全部波段'}
+        </span>
       </div>
       {job.status === 'done' && (
         <div className="mgis-dl-path" title={job.path}>{job.path}</div>
@@ -145,6 +151,7 @@ interface DownloadPayload {
   scale?: number
   crs?: string
   filename?: string
+  bands?: string[]
 }
 
 export function GeeDownloadDialog({
@@ -187,6 +194,13 @@ export function GeeDownloadDialog({
   const [sessionBusy, setSessionBusy] = useState(true)
   const [sessionError, setSessionError] = useState<string | null>(null)
   const [sessionTick, setSessionTick] = useState(0)
+
+  // 源影像波段清单（默认全选）；null = 全部波段，数组 = 只下这些波段
+  const [bandInfo, setBandInfo] = useState<GeeLayerBandsDto | null>(null)
+  const [chosenBands, setChosenBands] = useState<string[] | null>(null)
+  const [bandsBusy, setBandsBusy] = useState(false)
+  const [bandsError, setBandsError] = useState<string | null>(null)
+  const [bandsTick, setBandsTick] = useState(0)
 
   // 服务列表异步到达 / 被删后，兜底选到第一个可用服务
   useEffect(() => {
@@ -239,15 +253,64 @@ export function GeeDownloadDialog({
     }
   }, [sessionTick])
 
+  const serviceReady = session?.state === 'ready'
+  const serviceKey = service?.id ?? ''
+  const layerKey = layer?.id ?? ''
+
+  // 切换服务 / 输出图层或会话就绪后，读取该出图层对应源影像的波段列表
+  useEffect(() => {
+    if (!serviceReady || !serviceKey || !layerKey) {
+      setBandInfo(null)
+      setChosenBands(null)
+      setBandsBusy(false)
+      setBandsError(null)
+      return
+    }
+    let cancelled = false
+    setBandInfo(null)
+    setChosenBands(null)
+    setBandsBusy(true)
+    setBandsError(null)
+    api.geeLayerBands(serviceKey, layerKey)
+      .then((info) => {
+        if (cancelled) return
+        setBandInfo(info)
+        setBandsBusy(false)
+      })
+      .catch((err) => {
+        if (cancelled) return
+        setBandsBusy(false)
+        setBandsError((err as Error).message)
+      })
+    return () => { cancelled = true }
+  }, [serviceReady, serviceKey, layerKey, bandsTick])
+
+  const allBands = bandInfo?.bands ?? []
+  const selectedCount = chosenBands === null ? allBands.length : chosenBands.length
+  const bandsValid = chosenBands === null || chosenBands.length > 0
+  const displayBands = bandInfo?.display_bands ?? []
+  const bandsLoading = serviceReady && bandsBusy
+
+  const toggleBand = (name: string) => {
+    if (!bandInfo || activeJob) return
+    const current = chosenBands === null ? [...bandInfo.bands] : [...chosenBands]
+    const index = current.indexOf(name)
+    if (index >= 0) current.splice(index, 1)
+    else current.push(name)
+    // 勾选顺序就是下载后的波段顺序；全部选满时收敛回「全部波段」
+    setChosenBands(current.length === bandInfo.bands.length ? null : current)
+    setError(null)
+  }
+
   const scaleNum = Number(scaleText)
   const scaleValid = scaleText.trim() !== '' && Number.isFinite(scaleNum)
     && scaleNum >= 0.1 && scaleNum <= 100000
   const crsValid = crs.trim().length > 0
   const estimate = bounds && scaleValid ? estimatePixels(bounds, scaleNum) : null
   const defaultName = service && layer ? `${service.name}_${layer.name}.tif` : 'gee_image.tif'
-  const sessionReady = session?.state === 'ready'
+  const sessionReady = serviceReady
   const canStart = !!service && !!layer && !!bounds && scaleValid && crsValid
-    && sessionReady && !activeJob && !submitting
+    && sessionReady && !bandsLoading && bandsValid && !activeJob && !submitting
 
   const selectService = (nextId: string) => {
     const next = geeServices.find((item) => item.id === nextId)
@@ -267,6 +330,7 @@ export function GeeDownloadDialog({
         scale: scaleNum,
         crs: crs.trim(),
         filename: filename.trim() || undefined,
+        bands: chosenBands === null ? undefined : chosenBands,
       })
     } catch (err) {
       setError((err as Error).message)
@@ -331,7 +395,7 @@ export function GeeDownloadDialog({
   return (
     <Modal
       title="下载 GEE 影像"
-      subtitle="从已发布 GEE 服务下载原始影像（GeoTIFF）到当前目录"
+      subtitle="从已发布 GEE 服务下载多波段源影像（GeoTIFF）；地图显示波段与下载波段分开选"
       width={580}
       onClose={onClose}
       footer={(
@@ -339,7 +403,7 @@ export function GeeDownloadDialog({
           <span className="mgis-gee-footnote">
             {activeJob
               ? '关闭面板不会中断下载，右下角保留缩略进度'
-              : '按图层自身范围取景；关闭面板后可在右下角看进度'}
+              : '按源影像自身范围取景；关闭面板后可在右下角看进度'}
           </span>
           <div className="mgis-gee-svc-actions">
             <button type="button" className="mgis-btn" onClick={onClose}>
@@ -379,22 +443,113 @@ export function GeeDownloadDialog({
                           onChange={(event) => selectService(event.target.value)}>
                     {geeServices.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.name}（{item.gee?.layers.length ?? 0} 个输出图层）
+                        {item.name}（{item.gee?.layers.length ?? 0} 个显示层）
                       </option>
                     ))}
                   </select>
                 </label>
                 <label className="mgis-gee-field">
-                  <span>输出图层（下载该出图层处的原始多波段影像）</span>
+                  <span>下载哪一版影像（按显示层定位对应的多波段源影像）</span>
                   <select className="mgis-input" value={layer?.id ?? ''} disabled={!!activeJob}
                           onChange={(event) => { setLayerId(event.target.value); setError(null) }}>
                     {layers.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.name} · {item.kind === 'visualize' ? '可视化' : '自动拉伸'}
+                        {item.name} · {item.kind === 'visualize' ? '可视化' : '自动拉伸'}（显示层）
                       </option>
                     ))}
                   </select>
                 </label>
+
+                <div className="mgis-dl-bands-field">
+                  <div className="mgis-dl-bands-head">
+                    <span>
+                      下载波段
+                      <em>默认全选；可取消勾选，只下需要的波段</em>
+                    </span>
+                    {bandInfo && allBands.length > 0 && (
+                      <span className="mgis-dl-bands-tools">
+                        <b>{selectedCount}/{allBands.length} 个</b>
+                        {selectedCount > 0 && (
+                          <button type="button" className="mgis-dl-link"
+                                  disabled={!!activeJob}
+                                  onClick={() => { setChosenBands([]); setError(null) }}>
+                            清空
+                          </button>
+                        )}
+                        {chosenBands !== null && (
+                          <button type="button" className="mgis-dl-link"
+                                  disabled={!!activeJob}
+                                  onClick={() => { setChosenBands(null); setError(null) }}>
+                            全选
+                          </button>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                  {bandsLoading && (
+                    <div className="mgis-dl-bands-state" role="status">
+                      <span className="mgis-dl-spinner" aria-hidden="true" />
+                      <span>正在读取源影像的波段列表…</span>
+                    </div>
+                  )}
+                  {!bandsLoading && bandsError && (
+                    <div className="mgis-dl-bands-state is-error" role="alert">
+                      <span>读取波段列表失败：{bandsError}</span>
+                      <button type="button" className="mgis-btn"
+                              onClick={() => setBandsTick((n) => n + 1)}>
+                        <RefreshIcon size={12} /><span>重试</span>
+                      </button>
+                    </div>
+                  )}
+                  {!bandsLoading && bandInfo && allBands.length > 0 && (
+                    <div className="mgis-dl-band-grid" role="group" aria-label="下载波段">
+                      {allBands.map((name) => {
+                        const on = chosenBands === null || chosenBands.includes(name)
+                        return (
+                          <button type="button" key={name}
+                                  className={`mgis-dl-band${on ? ' is-on' : ''}`}
+                                  aria-pressed={on} disabled={!!activeJob}
+                                  onClick={() => toggleBand(name)}>
+                            {name}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
+                  {!bandsLoading && bandInfo && allBands.length === 0 && (
+                    <div className="mgis-dl-bands-note is-warn">
+                      没读到可用波段；可直接按源影像原样下载，失败时会在下方给出 GEE 原因。
+                    </div>
+                  )}
+                  {!bandsLoading && !bandsError && bandInfo && allBands.length > 0 && (
+                    <div className="mgis-dl-bands-note">
+                      {displayBands.length > 0 && (
+                        <>地图显示波段：<b>{displayBands.join('、')}</b>（只影响地图预览，不限制下载）；</>
+                      )}
+                      当前将下载：
+                      {chosenBands !== null && chosenBands.length === 0
+                        ? <b>未选波段</b>
+                        : (
+                          <b>
+                            {chosenBands === null
+                              ? `全部 ${allBands.length} 个波段`
+                              : `${chosenBands.length} 个波段（${chosenBands.join('、')}）`}
+                          </b>
+                        )}
+                    </div>
+                  )}
+                  {!bandsLoading && chosenBands !== null && chosenBands.length === 0 && (
+                    <div className="mgis-dl-bands-note is-warn" role="alert">
+                      至少选择 1 个波段；或点右上角「全选」恢复全部波段。
+                    </div>
+                  )}
+                  {!bandsLoading && bandsError && chosenBands === null && (
+                    <div className="mgis-dl-bands-note">
+                      仍可直接下载：不传波段时后端会下载源影像全部波段。
+                    </div>
+                  )}
+                </div>
+
                 <div className="mgis-gee-fieldrow mgis-dl-row">
                   <label className="mgis-gee-field">
                     <span>分辨率（米 / 像元）</span>
@@ -425,6 +580,16 @@ export function GeeDownloadDialog({
                       S {formatNum(bounds[0][0])} / W {formatNum(bounds[0][1])}
                       {' → '}
                       N {formatNum(bounds[1][0])} / E {formatNum(bounds[1][1])}
+                    </b>
+                  </div>
+                  <div className="mgis-dl-info-row">
+                    <span>下载内容</span>
+                    <b>
+                      {chosenBands === null
+                        ? (bandInfo ? `源影像全部 ${allBands.length} 个波段` : '源影像全部波段')
+                        : chosenBands.length === 0
+                          ? '未选波段'
+                          : `${chosenBands.length} 个波段（${chosenBands.join('、')}）`}
                     </b>
                   </div>
                   <div className="mgis-dl-info-row">

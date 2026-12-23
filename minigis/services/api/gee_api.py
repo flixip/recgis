@@ -264,6 +264,29 @@ def api_gee_service_info(sid: str) -> dict[str, Any]:
     return {"service": service.to_dict(), **data}
 
 
+@router.get("/api/gee/services/{sid}/layers/{layer_id}/bands")
+def api_gee_layer_bands(sid: str, layer_id: str) -> dict[str, Any]:
+    """输出图层对应多波段源影像的波段清单：下载弹窗默认全选，可再勾选子集。"""
+    service = state.SERVICES.get(sid)
+    if service is None:
+        raise HTTPException(404, "服务不存在")
+    if service.source != "gee" or not isinstance(service.gee, dict):
+        raise HTTPException(400, "这个服务不是 GEE 服务")
+    layers = [layer for layer in (service.gee.get("layers") or []) if isinstance(layer, dict)]
+    if not any(str(layer.get("id") or "") == layer_id for layer in layers):
+        raise HTTPException(404, "输出图层不存在")
+    try:
+        gee_session.require_ee()
+    except gee_session.GeeSessionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    try:
+        return gee_runtime.layer_bands(service.gee, layer_id)
+    except gee_session.GeeSessionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except gee_operators.GeeRuntimeError as exc:
+        raise HTTPException(422, gee_runtime.clean_error(exc)) from exc
+
+
 @router.get("/api/gee/downloads/current")
 def api_gee_download_current() -> dict[str, Any]:
     """当前 / 最近一次 GEE 影像下载作业；前端轮询这个接口推进度。"""
@@ -301,6 +324,7 @@ def api_gee_download_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         # 参数先校验一遍，避免作业排进去之后才失败
         gee_download.normalize_scale(body.get("scale"))
         gee_download.normalize_crs(body.get("crs"))
+        gee_download.normalize_bands(body.get("bands"))
     except gee_download.DownloadError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -325,6 +349,7 @@ def api_gee_download_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
             scale=body.get("scale"),
             crs=body.get("crs"),
             filename=body.get("filename"),
+            bands=body.get("bands"),
         )
     except gee_download.DownloadBusyError as exc:
         raise HTTPException(409, str(exc)) from exc

@@ -245,6 +245,15 @@ export interface GeeRunResultDto {
   info: unknown
 }
 
+/** GEE 出图层对应多波段源影像的波段清单 + 地图当前显示波段 */
+export interface GeeLayerBandsDto {
+  layer_id: string
+  /** 源影像的全部波段名（下载弹窗默认全选） */
+  bands: string[]
+  /** 地图可视化实际使用的波段（只影响显示，不影响下载） */
+  display_bands: string[]
+}
+
 export type GeeDownloadStatus =
   | 'queued'
   | 'preparing'
@@ -264,6 +273,8 @@ export interface GeeDownloadJobDto {
   path: string
   scale: number
   crs: string
+  /** 下载的波段；空数组 = 源影像全部波段 */
+  bands: string[]
   status: GeeDownloadStatus
   /** 0–100 整数；准备 / 瓦片 / 收尾分阶段推进 */
   progress: number

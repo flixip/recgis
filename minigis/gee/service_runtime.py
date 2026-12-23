@@ -584,3 +584,25 @@ def run_preview(config: dict[str, Any]) -> dict[str, Any]:
 
 def layer_of(config: dict[str, Any], layer_id: str) -> dict[str, Any]:
     return layer_config_of(config, layer_id)
+
+
+def layer_bands(config: dict[str, Any], layer_id: str) -> dict[str, Any]:
+    """输出图层对应多波段源影像的波段清单 + 地图显示波段（显示不影响下载）。"""
+    layer = layer_of(config, layer_id)
+    ee = _ee()
+    try:
+        _obj, outputs = compile_chain(ee, config)
+        output = next(
+            (item for item in outputs if str(item["layer"].get("id")) == layer_id), None)
+        if output is None:
+            raise GeeRuntimeError(f"服务里找不到输出图层「{layer_id}」")
+        raw = output["image"].bandNames().getInfo()
+        bands = [str(name) for name in raw] if isinstance(raw, list) else []
+    except GeeRuntimeError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise GeeRuntimeError(f"GEE 读取波段列表失败：{clean_error(exc)}") from exc
+    configured = layer.get("bands")
+    display = ([str(name) for name in configured]
+               if isinstance(configured, list) and configured else bands[:3])
+    return {"layer_id": layer_id, "bands": bands, "display_bands": display}

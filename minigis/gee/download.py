@@ -106,6 +106,33 @@ def normalize_crs(raw: Any) -> str:
     return crs
 
 
+def normalize_bands(raw: Any) -> list[str]:
+    """下载波段列表；空表示「全部波段」。
+
+    接受字符串（逗号 / 空格分隔）或字符串列表；去掉空白与重复项但保留顺序。
+    这里只做形状校验，波段名是否存在于影像里由后台作业结合 ee.Image 校验。
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        parts = re.split(r"[,\s]+", raw.strip()) if raw.strip() else []
+    elif isinstance(raw, (list, tuple)):
+        parts = [str(item).strip() for item in raw]
+    else:
+        raise DownloadError("下载波段格式不正确（需要波段名列表）")
+    out: list[str] = []
+    for part in parts:
+        if not part:
+            continue
+        if len(part) > 120:
+            raise DownloadError(f"波段名过长：{part[:20]}…")
+        if part not in out:
+            out.append(part)
+    if len(out) > 512:
+        raise DownloadError("一次最多选择 512 个波段")
+    return out
+
+
 def region_from_bounds(bounds: Any) -> list[float]:
     """服务里存的图层范围 [[south, west], [north, east]] -> [west, south, east, north]。"""
     try:
@@ -237,6 +264,7 @@ class _Job:
     scale: float
     crs: str
     config: dict[str, Any] = field(repr=False)
+    bands: list[str] = field(default_factory=list, repr=False)
     status: str = "queued"
     progress: int = 0
     tiles_done: int = 0
@@ -258,6 +286,7 @@ class _Job:
             "path": str(self.path),
             "scale": self.scale,
             "crs": self.crs,
+            "bands": list(self.bands),
             "status": self.status,
             "progress": self.progress,
             "tiles_done": self.tiles_done,
@@ -286,6 +315,16 @@ def run_geedim_job(job: _Job, on_event: ProgressFn) -> None:
     if output is None:
         raise DownloadError(f"服务里找不到输出图层「{job.layer_name}」")
     image = output["image"]
+    if job.bands:
+        available_raw = image.bandNames().getInfo() or []
+        available = [str(name) for name in available_raw] if isinstance(available_raw, list) else []
+        missing = [name for name in job.bands if name not in available]
+        if missing:
+            shown = "、".join(missing[:8]) + ("…" if len(missing) > 8 else "")
+            avail_shown = "、".join(available[:20]) + ("…" if len(available) > 20 else "")
+            raise DownloadError(
+                f"所选波段不存在：{shown}；可用波段：{avail_shown or '（无）'}")
+        image = image.select(list(job.bands))
     bounds = output["layer"].get("bounds") or job.config.get("bounds")
     west, south, east, north = region_from_bounds(bounds)
     region = ee.Geometry.Rectangle(
@@ -341,9 +380,11 @@ class DownloadManager:
         scale: Any = None,
         crs: Any = None,
         filename: Any = None,
+        bands: Any = None,
     ) -> dict[str, Any]:
         scale_value = normalize_scale(scale)
         crs_value = normalize_crs(crs)
+        bands_value = normalize_bands(bands)
         default_stem = f"{service_name}_{layer_name}"
         filename_value = normalize_filename(filename, default_stem)
 
@@ -374,6 +415,7 @@ class DownloadManager:
                 scale=scale_value,
                 crs=crs_value,
                 config=copy.deepcopy(config),
+                bands=bands_value,
             )
             self._active = job
             self._latest = job

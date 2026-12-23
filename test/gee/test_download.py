@@ -39,10 +39,12 @@ def test_download_manager_success_progress_and_unique_name(tmp_path):
     first = manager.start(
         service_id="s1", service_name="S2", layer_id="layer-1", layer_name="自动拉伸 1",
         config=_config(), root=work, scale=50, crs="EPSG:4326",
+        bands=["B4", "B3", "B2", "B4"],
     )
     manager.wait_idle()
     done = manager.current()
     assert done["id"] == first["id"]
+    assert done["bands"] == ["B4", "B3", "B2"]
     assert done["status"] == "done"
     assert done["progress"] == 100
     assert (done["tiles_done"], done["tiles_total"]) == (2, 2)
@@ -59,6 +61,7 @@ def test_download_manager_success_progress_and_unique_name(tmp_path):
     )
     manager.wait_idle()
     assert manager.current()["filename"] == "S2_自动拉伸 1_2.tif"
+    assert manager.current()["bands"] == []
     assert (work / "S2_自动拉伸 1.tif").exists()
 
 
@@ -124,6 +127,12 @@ def test_download_param_normalization():
     assert gee_download.normalize_crs(" EPSG:32649 ") == "EPSG:32649"
     with pytest.raises(gee_download.DownloadError):
         gee_download.normalize_crs("EPSG:4326\nbad")
+    assert gee_download.normalize_bands(None) == []
+    assert gee_download.normalize_bands("") == []
+    assert gee_download.normalize_bands("B4, B3  B2,B4") == ["B4", "B3", "B2"]
+    assert gee_download.normalize_bands([" B8 ", "", "B8", "B4"]) == ["B8", "B4"]
+    with pytest.raises(gee_download.DownloadError):
+        gee_download.normalize_bands({"bands": ["B4"]})
 
 
 def test_api_download_start_and_current(tmp_path, monkeypatch):
@@ -146,6 +155,7 @@ def test_api_download_start_and_current(tmp_path, monkeypatch):
 
     started = gee_api.api_gee_download_start({
         "service_id": service.id, "scale": 30, "crs": "EPSG:32649", "filename": "自定义",
+        "bands": ["B4", "B3", "B2"],
     })
     manager.wait_idle()
     current = gee_api.api_gee_download_current()["job"]
@@ -153,6 +163,7 @@ def test_api_download_start_and_current(tmp_path, monkeypatch):
     assert current["status"] == "done"
     assert current["scale"] == 30.0
     assert current["crs"] == "EPSG:32649"
+    assert current["bands"] == ["B4", "B3", "B2"]
     assert current["filename"] == "自定义.tif"
     assert (work / "自定义.tif").read_bytes() == b"tif-bytes"
 
@@ -183,3 +194,29 @@ def test_api_download_validation_errors(tmp_path, monkeypatch):
     with pytest.raises(HTTPException) as caught:
         gee_api.api_gee_download_start({"service_id": service.id, "layer_id": "nope"})
     assert caught.value.status_code == 422
+
+    with pytest.raises(HTTPException) as caught:
+        gee_api.api_gee_download_start({"service_id": service.id, "bands": "x" * 121})
+    assert caught.value.status_code == 422
+
+
+def test_api_layer_bands_returns_source_and_display_bands(tmp_path, monkeypatch):
+    store = ServiceStore(tmp_path / "services.json")
+    service = store.create_gee(_config(), name="S2")
+    monkeypatch.setattr(state, "SERVICES", store)
+    monkeypatch.setattr(gee_api.gee_session, "require_ee", lambda: None)
+    monkeypatch.setattr(
+        gee_api.gee_runtime, "layer_bands",
+        lambda config, layer_id: {
+            "layer_id": layer_id,
+            "bands": ["B1", "B2", "B3", "B4"],
+            "display_bands": ["B1", "B2", "B3"],
+        },
+    )
+    result = gee_api.api_gee_layer_bands(service.id, "layer-1")
+    assert result["bands"] == ["B1", "B2", "B3", "B4"]
+    assert result["display_bands"] == ["B1", "B2", "B3"]
+
+    with pytest.raises(HTTPException) as caught:
+        gee_api.api_gee_layer_bands(service.id, "nope")
+    assert caught.value.status_code == 404
