@@ -9,143 +9,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../contract/api'
 import type {
-  GeeDownloadJobDto, GeeLayerBandsDto, GeeServiceLayerDto, ServiceDto,
+  GeeDownloadJobDto, GeeLayerBandsDto, ServiceDto,
 } from '../contract/types'
+import {
+  describeChosenBands, estimatePixels, formatNum, isDownloadActive, layerBounds,
+} from '../domain/geeDownload'
 import { useGeeSessionPoll } from '../domain/geeSession'
+import { JobProgress } from './gee/GeeDownloadStatus'
 import { GeeSessionGate } from './gee/GeeSessionGate'
 import { Modal } from './Modal'
-import { DownloadIcon, RefreshIcon, XIcon } from '../view/icons'
-
-const STATUS_TEXT: Record<GeeDownloadJobDto['status'], string> = {
-  queued: '排队中…',
-  preparing: '正在解析影像与投影…',
-  downloading: '正在下载瓦片…',
-  finalizing: '正在写入 GeoTIFF…',
-  done: '已完成',
-  error: '下载失败',
-}
-
-export function isDownloadActive(job: GeeDownloadJobDto | null): boolean {
-  return job !== null && job.status !== 'done' && job.status !== 'error'
-}
-
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
-}
-
-function formatNum(value: number, digits = 4): string {
-  return Number.isFinite(value) ? value.toFixed(digits) : '?'
-}
-
-/** 粗估像元尺寸：只用于让用户对下载量有概念，实际由 geedim 按 CRS 精确计算 */
-function estimatePixels(
-  bounds: [[number, number], [number, number]],
-  scale: number,
-): { w: number; h: number } | null {
-  const [[south, west], [north, east]] = bounds
-  if (!(scale > 0) || !(west < east && south < north)) return null
-  const midLat = ((south + north) / 2) * Math.PI / 180
-  const widthM = Math.abs(east - west) * 111320 * Math.max(0.01, Math.cos(midLat))
-  const heightM = Math.abs(north - south) * 110540
-  return {
-    w: Math.max(1, Math.round(widthM / scale)),
-    h: Math.max(1, Math.round(heightM / scale)),
-  }
-}
-
-function layerBounds(
-  layer: GeeServiceLayerDto,
-  service: ServiceDto,
-): [[number, number], [number, number]] | null {
-  return layer.bounds ?? service.gee?.bounds ?? null
-}
-
-function JobProgress({ job }: { job: GeeDownloadJobDto }) {
-  const pct = Math.max(0, Math.min(100, Math.round(job.progress)))
-  const active = isDownloadActive(job)
-  let stage = STATUS_TEXT[job.status]
-  if (job.status === 'downloading' && job.tiles_total > 0) {
-    stage = `正在下载瓦片 ${job.tiles_done}/${job.tiles_total}`
-  } else if (job.status === 'done') {
-    stage = `已完成 · ${formatBytes(job.bytes)}`
-  } else if (job.status === 'error') {
-    stage = job.error ?? '下载失败'
-  }
-  return (
-    <div className={`mgis-dl-job is-${job.status}`} aria-live="polite">
-      <div className="mgis-dl-job-head">
-        <span className="mgis-dl-job-title">
-          {active && <span className="mgis-dl-spinner" aria-hidden="true" />}
-          <b>{job.filename}</b>
-        </span>
-        <span className="mgis-dl-job-pct">{pct}%</span>
-      </div>
-      <div className="mgis-dl-track" role="progressbar" aria-valuemin={0} aria-valuemax={100}
-           aria-valuenow={pct}>
-        <i className="mgis-dl-fill" style={{ width: `${pct}%` }} />
-      </div>
-      <div className="mgis-dl-job-meta">
-        <span>{stage}</span>
-        <span title={job.bands.length ? job.bands.join('、') : '源影像全部波段'}>
-          {job.service_name} · {job.layer_name}
-          {job.bands.length ? ` · ${job.bands.length} 个波段` : ' · 全部波段'}
-        </span>
-      </div>
-      {job.status === 'done' && (
-        <div className="mgis-dl-path" title={job.path}>{job.path}</div>
-      )}
-      {job.status === 'error' && (
-        <div className="mgis-dl-job-error" role="alert">{job.error ?? '下载失败'}</div>
-      )}
-    </div>
-  )
-}
-
-/** 面板关闭后右下角的缩略进度 tip：点一下重新打开面板 */
-export function GeeDownloadTip({
-  job, onOpen, onDismiss,
-}: {
-  job: GeeDownloadJobDto
-  onOpen: () => void
-  onDismiss: () => void
-}) {
-  const pct = Math.max(0, Math.min(100, Math.round(job.progress)))
-  const active = isDownloadActive(job)
-  let sub = STATUS_TEXT[job.status]
-  if (job.status === 'downloading' && job.tiles_total > 0) {
-    sub = `瓦片 ${job.tiles_done}/${job.tiles_total}`
-  } else if (job.status === 'done') {
-    sub = `已保存 · ${formatBytes(job.bytes)}`
-  } else if (job.status === 'error') {
-    sub = job.error ?? '下载失败'
-  }
-  return (
-    <div className={`mgis-dl-tip is-${job.status}`} role="status"
-         onClick={onOpen} title="点击打开下载面板">
-      <div className="mgis-dl-tip-head">
-        <span className="mgis-dl-tip-icon" aria-hidden="true">
-          {active ? <span className="mgis-dl-spinner" /> : <DownloadIcon size={12} />}
-        </span>
-        <b>GEE 影像下载</b>
-        <span className="mgis-dl-tip-pct">
-          {job.status === 'done' ? '完成' : job.status === 'error' ? '失败' : `${pct}%`}
-        </span>
-        <button type="button" className="mgis-dl-tip-x" title="收起提示"
-                onClick={(event) => { event.stopPropagation(); onDismiss() }}>
-          <XIcon size={10} />
-        </button>
-      </div>
-      <div className="mgis-dl-tip-name" title={job.filename}>{job.filename}</div>
-      <div className="mgis-dl-track is-compact">
-        <i className="mgis-dl-fill" style={{ width: `${pct}%` }} />
-      </div>
-      <div className="mgis-dl-tip-sub" title={sub}>{sub}</div>
-    </div>
-  )
-}
+import { DownloadIcon, RefreshIcon } from '../view/icons'
 
 interface DownloadPayload {
   service_id: string
@@ -459,16 +332,7 @@ export function GeeDownloadDialog({
                       {displayBands.length > 0 && (
                         <>地图显示波段：<b>{displayBands.join('、')}</b>（只影响地图预览，不限制下载）；</>
                       )}
-                      当前将下载：
-                      {chosenBands !== null && chosenBands.length === 0
-                        ? <b>未选波段</b>
-                        : (
-                          <b>
-                            {chosenBands === null
-                              ? `全部 ${allBands.length} 个波段`
-                              : `${chosenBands.length} 个波段（${chosenBands.join('、')}）`}
-                          </b>
-                        )}
+                      当前将下载：<b>{describeChosenBands(chosenBands, allBands)}</b>
                     </div>
                   )}
                   {!bandsLoading && chosenBands !== null && chosenBands.length === 0 && (
@@ -519,10 +383,8 @@ export function GeeDownloadDialog({
                     <span>下载内容</span>
                     <b>
                       {chosenBands === null
-                        ? (bandInfo ? `源影像全部 ${allBands.length} 个波段` : '源影像全部波段')
-                        : chosenBands.length === 0
-                          ? '未选波段'
-                          : `${chosenBands.length} 个波段（${chosenBands.join('、')}）`}
+                        ? (bandInfo ? `源影像${describeChosenBands(chosenBands, allBands)}` : '源影像全部波段')
+                        : describeChosenBands(chosenBands, allBands)}
                     </b>
                   </div>
                   <div className="mgis-dl-info-row">
