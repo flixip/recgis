@@ -25,11 +25,34 @@ def _config() -> dict:
     }
 
 
+def _run_record(bands: list[str] | None = None) -> dict:
+    all_bands = bands or ["B1", "B2", "B3", "B4"]
+    return {
+        "version": 1,
+        "fingerprint": "fp-test",
+        "frozen_at": 1766500000.0,
+        "dataset_id": "COPERNICUS/S2_SR_HARMONIZED",
+        "result_type": "Image",
+        "info": {"type": "Image", "bands": [{"id": name} for name in all_bands]},
+        "layers": [{
+            "id": "layer-1",
+            "name": "自动拉伸 1",
+            "kind": "autovisualize",
+            "bands": all_bands,
+            "display_bands": all_bands[:3],
+            "bounds": [[31.5, 111.4], [32.6, 112.2]],
+        }],
+    }
+
+
 def test_download_manager_success_progress_and_unique_name(tmp_path):
     work = tmp_path / "workspace"
     work.mkdir()
 
+    seen_available: list[list[str]] = []
+
     def runner(job, on_event):
+        seen_available.append(list(job.available_bands))
         on_event(0, 2)
         job.temp_path.write_bytes(b"fake-geotiff")
         on_event(1, 2)
@@ -40,8 +63,10 @@ def test_download_manager_success_progress_and_unique_name(tmp_path):
         service_id="s1", service_name="S2", layer_id="layer-1", layer_name="自动拉伸 1",
         config=_config(), root=work, scale=50, crs="EPSG:4326",
         bands=["B4", "B3", "B2", "B4"],
+        available_bands=["B1", "B2", "B3", "B4"],
     )
     manager.wait_idle()
+    assert seen_available[0] == ["B1", "B2", "B3", "B4"]
     done = manager.current()
     assert done["id"] == first["id"]
     assert done["bands"] == ["B4", "B3", "B2"]
@@ -140,12 +165,17 @@ def test_api_download_start_and_current(tmp_path, monkeypatch):
     work.mkdir()
     store = ServiceStore(tmp_path / "services.json")
     service = store.create_gee(_config(), name="S2")
+    store.update_gee_run(service.id, _run_record())
+    service = store.get(service.id)
     catalog = Catalog(work)
     monkeypatch.setattr(state, "SERVICES", store)
     monkeypatch.setattr(state, "CATALOG", catalog)
     monkeypatch.setattr(gee_api.gee_session, "require_ee", lambda: None)
 
+    seen: list[tuple[list[str], list[str]]] = []
+
     def runner(job, on_event):
+        seen.append((list(job.bands), list(job.available_bands)))
         on_event(0, 1)
         job.temp_path.write_bytes(b"tif-bytes")
         on_event(1, 1)
@@ -158,6 +188,7 @@ def test_api_download_start_and_current(tmp_path, monkeypatch):
         "bands": ["B4", "B3", "B2"],
     })
     manager.wait_idle()
+    assert seen == [(["B4", "B3", "B2"], ["B1", "B2", "B3", "B4"])]
     current = gee_api.api_gee_download_current()["job"]
     assert current["id"] == started["id"]
     assert current["status"] == "done"
@@ -173,6 +204,7 @@ def test_api_download_validation_errors(tmp_path, monkeypatch):
     work.mkdir()
     store = ServiceStore(tmp_path / "services.json")
     service = store.create_gee(_config(), name="S2")
+    store.update_gee_run(service.id, _run_record())
     no_layer = store.create_gee({"dataset_id": "X/Y", "layers": []}, name="NoLayer")
     monkeypatch.setattr(state, "SERVICES", store)
     monkeypatch.setattr(state, "CATALOG", Catalog(work))
@@ -200,19 +232,17 @@ def test_api_download_validation_errors(tmp_path, monkeypatch):
     assert caught.value.status_code == 422
 
 
-def test_api_layer_bands_returns_source_and_display_bands(tmp_path, monkeypatch):
+def test_api_layer_bands_reuses_frozen_record_without_gee(tmp_path, monkeypatch):
     store = ServiceStore(tmp_path / "services.json")
     service = store.create_gee(_config(), name="S2")
+    store.update_gee_run(service.id, _run_record(["B1", "B2", "B3", "B4"]))
     monkeypatch.setattr(state, "SERVICES", store)
-    monkeypatch.setattr(gee_api.gee_session, "require_ee", lambda: None)
-    monkeypatch.setattr(
-        gee_api.gee_runtime, "layer_bands",
-        lambda config, layer_id: {
-            "layer_id": layer_id,
-            "bands": ["B1", "B2", "B3", "B4"],
-            "display_bands": ["B1", "B2", "B3"],
-        },
-    )
+
+    def no_gee():
+        raise AssertionError("冻结记录存在时不该再初始化 / 调用 GEE")
+
+    monkeypatch.setattr(gee_api.gee_session, "require_ee", no_gee)
+
     result = gee_api.api_gee_layer_bands(service.id, "layer-1")
     assert result["bands"] == ["B1", "B2", "B3", "B4"]
     assert result["display_bands"] == ["B1", "B2", "B3"]
@@ -220,3 +250,25 @@ def test_api_layer_bands_returns_source_and_display_bands(tmp_path, monkeypatch)
     with pytest.raises(HTTPException) as caught:
         gee_api.api_gee_layer_bands(service.id, "nope")
     assert caught.value.status_code == 404
+
+
+def test_api_layer_bands_freezes_legacy_service_once(tmp_path, monkeypatch):
+    store = ServiceStore(tmp_path / "services.json")
+    service = store.create_gee(_config(), name="S2")
+    monkeypatch.setattr(state, "SERVICES", store)
+    monkeypatch.setattr(gee_api.gee_session, "require_ee", lambda: None)
+    calls: list[tuple[dict, tuple]] = []
+
+    def fake_freeze(config, key, **kwargs):
+        calls.append((config, key))
+        return _run_record(["B1", "B2", "B3", "B4"])
+
+    monkeypatch.setattr(gee_api.gee_runtime, "freeze_run", fake_freeze)
+    result = gee_api.api_gee_layer_bands(service.id, "layer-1")
+    assert result["bands"] == ["B1", "B2", "B3", "B4"]
+    assert calls == [(_config(), ("service", service.id, service.rev))]
+    assert store.get(service.id).gee_run["layers"][0]["bands"] == ["B1", "B2", "B3", "B4"]
+
+    # 第二次直接读冻结记录，不再补跑
+    gee_api.api_gee_layer_bands(service.id, "layer-1")
+    assert len(calls) == 1

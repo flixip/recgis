@@ -292,6 +292,7 @@ export function GeeInfoDialog({ service, onClose, onGoStart }: Props) {
 
   const gee = service.gee
   const layerCount = gee?.layers.length ?? 0
+  const frozen = data?.service.gee_run ?? service.gee_run
   return (
     <Modal
       title={service.name}
@@ -302,8 +303,8 @@ export function GeeInfoDialog({ service, onClose, onGoStart }: Props) {
         <div className="mgis-gee-svc-footer">
           <span className="mgis-gee-footnote">
             {layerCount > 0
-              ? `该服务另有 ${layerCount} 个瓦片输出图层；这里看的是算子链最终对象。`
-              : '该服务没有出图层算子，加入地图后点击服务即可回到这里。'}
+              ? `另有 ${layerCount} 个瓦片输出图层；发布时已冻结运行记录，查看与下载复用这份 getInfo。`
+              : '发布时已冻结运行记录；加入地图后点击服务直接读取这份 getInfo。'}
           </span>
           <div className="mgis-gee-svc-actions">
             <button type="button" className="mgis-btn mgis-btn-primary" onClick={onClose}>
@@ -322,12 +323,18 @@ export function GeeInfoDialog({ service, onClose, onGoStart }: Props) {
             <span className="mgis-gee-type is-raster">{gee.dataset_type === 'image' ? '单景影像' : '影像集合'}</span>
             <span className="mgis-gee-info-meta-item">{gee.operators.length} 个算子</span>
             {layerCount > 0 && <span className="mgis-gee-info-meta-item">{layerCount} 个瓦片图层</span>}
+            {frozen && (
+              <span className="mgis-gee-info-meta-item"
+                    title="发布时运行 getInfo 并冻结；后续查看与下载选波段/范围复用这份记录">
+                运行记录已冻结
+              </span>
+            )}
           </div>
         )}
         {loading ? (
           <div className="mgis-gee-state" role="status">
             <span className="mgis-gee-spinner" aria-hidden="true" />
-            <span>正在向 GEE 请求最终对象的 getInfo()…</span>
+            <span>正在读取 getInfo 运行记录…</span>
           </div>
         ) : error ? (
           <div className="mgis-gee-info-error" role="alert">

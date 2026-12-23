@@ -200,6 +200,13 @@ export interface GeeServiceConfigDto {
   bounds: [[number, number], [number, number]] | null
 }
 
+/** 发布时冻结的运行记录摘要（完整 getInfo / 波段记录存在服务端，经 info 与 bands 接口取用） */
+export interface GeeRunSummaryDto {
+  frozen_at: number
+  result_type: 'Image' | 'ImageCollection'
+  layer_count: number
+}
+
 export interface ServiceDto {
   id: string
   name: string
@@ -210,6 +217,8 @@ export interface ServiceDto {
   render: Record<string, unknown> | null
   /** 只有 source === 'gee' 才有 */
   gee: GeeServiceConfigDto | null
+  /** GEE 发布时冻结的运行记录摘要；后续查看 getInfo、下载选波段/范围复用 */
+  gee_run: GeeRunSummaryDto | null
   legend: LegendConfigDto
   mode: RenderMode | null
   rev: number

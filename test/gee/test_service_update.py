@@ -19,6 +19,25 @@ def _config(start: str = "2025-01-01") -> dict:
     }
 
 
+def _record(start: str = "2025-01-01", bands: list[str] | None = None) -> dict:
+    return {
+        "version": 1,
+        "fingerprint": f"fp-{start}",
+        "frozen_at": 1766500000.0,
+        "dataset_id": "COPERNICUS/S2_SR_HARMONIZED",
+        "result_type": "Image",
+        "info": {"type": "Image", "bands": [{"id": name} for name in (bands or ["B4", "B3", "B2"])]},
+        "layers": [{
+            "id": "layer-1",
+            "name": "自动拉伸 1",
+            "kind": "autovisualize",
+            "bands": bands or ["B1", "B2", "B3", "B4"],
+            "display_bands": ["B1", "B2", "B3"],
+            "bounds": [[34.0, 113.0], [35.0, 114.0]],
+        }],
+    }
+
+
 def test_update_gee_config_bumps_rev_only_when_config_changes(tmp_path):
     store = ServiceStore(tmp_path / "services.json")
     service = store.create_gee(_config(), name="旧名")
@@ -48,16 +67,19 @@ def test_update_gee_config_rejects_non_gee_service(tmp_path):
         store.update_gee_config(service.id, _config())
 
 
-def test_api_update_keeps_old_service_when_warm_fails(tmp_path, monkeypatch):
+def test_api_update_keeps_old_service_and_record_when_freeze_fails(tmp_path, monkeypatch):
     store = ServiceStore(tmp_path / "services.json")
     service = store.create_gee(_config(), name="旧名")
+    old_record = _record()
+    store.update_gee_run(service.id, old_record)
+    service = store.get(service.id)
     monkeypatch.setattr(state, "SERVICES", store)
     monkeypatch.setattr(gee_api, "_prepare_gee_config", lambda body: _config(start=body["start"]))
 
-    def fail_warm(_config, _key):
+    def fail_freeze(_config, _key):
         raise RuntimeError("remote boom")
 
-    monkeypatch.setattr(gee_api.gee_runtime, "warm", fail_warm)
+    monkeypatch.setattr(gee_api.gee_runtime, "freeze_run", fail_freeze)
 
     with pytest.raises(HTTPException) as caught:
         gee_api.api_gee_service_update(service.id, {"start": "2025-03-01", "name": "新名"})
@@ -67,19 +89,24 @@ def test_api_update_keeps_old_service_when_warm_fails(tmp_path, monkeypatch):
     assert after.rev == 1
     assert after.name == "旧名"
     assert after.gee == service.gee
+    assert after.gee_run == old_record
 
 
-def test_api_update_warms_new_rev_then_replaces_config(tmp_path, monkeypatch):
+def test_api_update_freezes_new_rev_record_with_config(tmp_path, monkeypatch):
     store = ServiceStore(tmp_path / "services.json")
     service = store.create_gee(_config(), name="旧名")
+    old_record = _record()
+    store.update_gee_run(service.id, old_record)
+    service = store.get(service.id)
     monkeypatch.setattr(state, "SERVICES", store)
     monkeypatch.setattr(gee_api, "_prepare_gee_config", lambda body: _config(start=body["start"]))
     warmed: list[tuple[dict, tuple]] = []
 
-    def fake_warm(config, key):
+    def fake_freeze(config, key):
         warmed.append((config, key))
+        return _record(start=config["operators"][0]["params"]["start"])
 
-    monkeypatch.setattr(gee_api.gee_runtime, "warm", fake_warm)
+    monkeypatch.setattr(gee_api.gee_runtime, "freeze_run", fake_freeze)
 
     result = gee_api.api_gee_service_update(
         service.id, {"start": "2025-03-01", "name": "新名"})
@@ -88,5 +115,11 @@ def test_api_update_warms_new_rev_then_replaces_config(tmp_path, monkeypatch):
     assert result["name"] == "新名"
     assert result["rev"] == 2
     assert result["gee"]["operators"][0]["params"]["start"] == "2025-03-01"
+    assert result["gee_run"]["result_type"] == "Image"
+    assert result["gee_run"]["layer_count"] == 1
     assert len(warmed) == 1
     assert warmed[0][1] == ("service", service.id, 2)
+    saved = store.get(service.id)
+    assert saved.rev == 2
+    assert saved.gee_run["fingerprint"] == "fp-2025-03-01"
+    assert saved.gee_run["layers"][0]["bands"] == ["B1", "B2", "B3", "B4"]

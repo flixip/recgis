@@ -265,6 +265,8 @@ class _Job:
     crs: str
     config: dict[str, Any] = field(repr=False)
     bands: list[str] = field(default_factory=list, repr=False)
+    # 发布时冻结的源影像全部波段；用于校验所选波段，避免下载时再向 GEE 要 bandNames
+    available_bands: list[str] = field(default_factory=list, repr=False)
     status: str = "queued"
     progress: int = 0
     tiles_done: int = 0
@@ -316,8 +318,12 @@ def run_geedim_job(job: _Job, on_event: ProgressFn) -> None:
         raise DownloadError(f"服务里找不到输出图层「{job.layer_name}」")
     image = output["image"]
     if job.bands:
-        available_raw = image.bandNames().getInfo() or []
-        available = [str(name) for name in available_raw] if isinstance(available_raw, list) else []
+        available = list(job.available_bands)
+        if not available:
+            # 兜底：老服务没有冻结波段记录时才向 GEE 要一次
+            available_raw = image.bandNames().getInfo() or []
+            available = ([str(name) for name in available_raw]
+                         if isinstance(available_raw, list) else [])
         missing = [name for name in job.bands if name not in available]
         if missing:
             shown = "、".join(missing[:8]) + ("…" if len(missing) > 8 else "")
@@ -381,10 +387,14 @@ class DownloadManager:
         crs: Any = None,
         filename: Any = None,
         bands: Any = None,
+        available_bands: Any = None,
     ) -> dict[str, Any]:
         scale_value = normalize_scale(scale)
         crs_value = normalize_crs(crs)
         bands_value = normalize_bands(bands)
+        available_value = ([str(name).strip() for name in available_bands
+                            if str(name).strip()]
+                           if isinstance(available_bands, (list, tuple)) else [])
         default_stem = f"{service_name}_{layer_name}"
         filename_value = normalize_filename(filename, default_stem)
 
@@ -416,6 +426,7 @@ class DownloadManager:
                 crs=crs_value,
                 config=copy.deepcopy(config),
                 bands=bands_value,
+                available_bands=available_value,
             )
             self._active = job
             self._latest = job

@@ -9,6 +9,7 @@ function service(overrides: Partial<ServiceDto> = {}): ServiceDto {
     id: 's1', name: '服务', source: 'local', kind: 'raster', path: null, url: null,
     render: null,
     gee: null,
+    gee_run: null,
     legend: { visible: false, title: '', position: 'bottom-left', direction: 'horizontal', columns: 2, numbers: true },
     mode: null, rev: 1, created_at: 0, updated_at: 0, stale: false,
     ...overrides,

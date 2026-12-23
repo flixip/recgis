@@ -431,11 +431,19 @@ def fetch_tile(config: dict[str, Any], layer_id: str, z: int, x: int, y: int,
 
 # ------------------------------------------------------------------ 预热 / getInfo
 
-def warm(config: dict[str, Any], cache_key: tuple[Any, ...]) -> None:
-    """发布前做一次远程校验：出图层链把 mapid 全解出来；无出图层链跑一次轻量 getInfo。
+def _valid_bounds(bounds: Any) -> bool:
+    return (isinstance(bounds, list) and len(bounds) == 2
+            and all(isinstance(point, list) and len(point) == 2 for point in bounds))
 
-    这样数据集 ID 不存在、波段名不对、日期为空这类问题会在发布弹窗里直接报出来，
-    而不是等用户把服务加进地图后只看到一块空白。
+
+def freeze_run(config: dict[str, Any], cache_key: tuple[Any, ...], *,
+               warm_mapid: bool = True) -> dict[str, Any]:
+    """发布 / 重新发布时运行一次并冻结运行记录（落进服务里，之后看与下载都复用）。
+
+    一次 compile_chain 同时拿到：
+      - 每个出图层对应多波段源影像的 bands、地图显示波段与自身 bounds；
+      - 每个出图层的 mapid 预热（发布时校验渲染参数 / 自动拉伸采样；旧服务补冻结不带）；
+      - 算子链最终对象的 getInfo()（无出图层时就是查看弹窗的对象树）。
     """
     ee = _ee()
     try:
@@ -444,24 +452,62 @@ def warm(config: dict[str, Any], cache_key: tuple[Any, ...]) -> None:
         raise
     except Exception as exc:  # noqa: BLE001
         raise GeeRuntimeError(f"GEE 算子链构造失败：{clean_error(exc)}") from exc
-    if not outputs:
-        try:
-            if (config.get("dataset_type") == "image_collection"
-                    and final_type_of(config) == "ImageCollection"):
-                obj.limit(1).getInfo()
-            else:
-                obj.getInfo()
-        except Exception as exc:  # noqa: BLE001
-            raise GeeRuntimeError(f"GEE 数据集校验失败：{clean_error(exc)}") from exc
-        return
+
+    fallback_bounds = config.get("bounds")
+    frozen_layers: list[dict[str, Any]] = []
     for output in outputs:
-        layer_id = output["layer"]["id"]
+        layer = output["layer"]
+        image = output["image"]
+        layer_id = str(layer.get("id") or "")
+        layer_name = str(layer.get("name") or layer_id)
+        if warm_mapid:
+            try:
+                _mapid_for_outputs(ee, config, outputs, layer_id, cache_key)
+            except GeeRuntimeError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                raise GeeRuntimeError(f"GEE 图层校验失败：{clean_error(exc)}") from exc
         try:
-            _mapid_for_outputs(ee, config, outputs, layer_id, cache_key)
-        except GeeRuntimeError:
-            raise
+            raw_bands = image.bandNames().getInfo()
+            bands = ([str(name) for name in raw_bands]
+                     if isinstance(raw_bands, list) else [])
         except Exception as exc:  # noqa: BLE001
-            raise GeeRuntimeError(f"GEE 图层校验失败：{clean_error(exc)}") from exc
+            raise GeeRuntimeError(
+                f"GEE 读取图层「{layer_name}」波段失败：{clean_error(exc)}") from exc
+        bounds = (layer.get("bounds") if _valid_bounds(layer.get("bounds"))
+                  else _image_bounds(image))
+        if not _valid_bounds(bounds):
+            bounds = fallback_bounds if _valid_bounds(fallback_bounds) else None
+        configured = layer.get("bands")
+        display_bands = ([str(name) for name in configured]
+                         if isinstance(configured, list) and configured else bands[:3])
+        frozen_layers.append({
+            "id": layer_id,
+            "name": layer_name,
+            "kind": layer.get("kind"),
+            "bands": bands,
+            "display_bands": display_bands,
+            "bounds": bounds,
+        })
+
+    try:
+        info = obj.getInfo()
+    except Exception as exc:  # noqa: BLE001
+        raise GeeRuntimeError(f"GEE getInfo 失败：{clean_error(exc)}") from exc
+    return {
+        "version": 1,
+        "fingerprint": config_fingerprint(config),
+        "frozen_at": time.time(),
+        "dataset_id": config.get("dataset_id"),
+        "result_type": final_type_of(config),
+        "info": info,
+        "layers": frozen_layers,
+    }
+
+
+def warm(config: dict[str, Any], cache_key: tuple[Any, ...]) -> None:
+    """兼容旧入口：发布校验现在统一走 freeze_run 并把记录冻结进服务。"""
+    freeze_run(config, cache_key)
 
 
 def get_info(config: dict[str, Any], cache_key: tuple[Any, ...]) -> dict[str, Any]:

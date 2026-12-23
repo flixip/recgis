@@ -395,7 +395,7 @@ export function GeeDownloadDialog({
   return (
     <Modal
       title="下载 GEE 影像"
-      subtitle="从已发布 GEE 服务下载多波段源影像（GeoTIFF）；地图显示波段与下载波段分开选"
+      subtitle="从已发布 GEE 服务下载源影像（GeoTIFF）；波段与范围复用发布时冻结的运行记录"
       width={580}
       onClose={onClose}
       footer={(

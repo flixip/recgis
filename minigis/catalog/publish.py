@@ -59,6 +59,8 @@ class Service:
     render: dict[str, Any] | None = None   # local 栅格才有；None = 服务端推荐档
     # gee 才有：{dataset_id, dataset_type, operators, layers, bounds}
     gee: dict[str, Any] | None = None
+    # gee 才有：发布/重新发布时冻结的一次运行记录（完整 getInfo + 各层波段/范围）
+    gee_run: dict[str, Any] | None = None
     legend: dict[str, Any] = field(default_factory=legend.default_legend)
     rev: int = 1
     created_at: float = 0.0
@@ -78,6 +80,12 @@ class Service:
                 "path": self.path.as_posix() if self.path else None,
                 "url": self.url, "render": self.render, "mode": self.mode,
                 "gee": self.gee,
+                "gee_run": ({"frozen_at": float(self.gee_run.get("frozen_at") or 0),
+                             "result_type": self.gee_run.get("result_type"),
+                             "layer_count": len([
+                                 layer for layer in (self.gee_run.get("layers") or [])
+                                 if isinstance(layer, dict)])}
+                            if isinstance(self.gee_run, dict) else None),
                 "legend": self.legend,
                 "rev": self.rev, "created_at": self.created_at,
                 "updated_at": self.updated_at, "stale": self.stale}
@@ -150,6 +158,8 @@ class ServiceStore:
                         url=row.get("url"),
                         render=row.get("render"),
                         gee=row.get("gee") if isinstance(row.get("gee"), dict) else None,
+                        gee_run=(row.get("gee_run")
+                                 if isinstance(row.get("gee_run"), dict) else None),
                         legend=_safe_legend(row.get("legend")),
                         rev=int(row.get("rev") or 1),
                         created_at=float(row.get("created_at") or 0),
@@ -162,10 +172,14 @@ class ServiceStore:
 
     def _save(self, items: dict[str, Service]) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        # stale 是读的时候现算的，不落盘（否则文件里躺着"上次看起来还好"的假状态）
+        # stale 是读的时候现算的，不落盘（否则文件里躺着"上次看起来还好"的假状态）；
+        # gee_run 对外只给摘要，但落盘必须存完整运行记录（getInfo + 各层波段/范围）。
         payload = {"version": 1,
-                   "services": [{k: v for k, v in s.to_dict().items() if k != "stale"}
-                                for s in items.values()]}
+                   "services": [{
+                       **{k: v for k, v in s.to_dict().items()
+                          if k not in ("stale", "gee_run")},
+                       "gee_run": s.gee_run,
+                   } for s in items.values()]}
         tmp = self._path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=1), encoding="utf-8")
         os.replace(tmp, self._path)
@@ -298,12 +312,26 @@ class ServiceStore:
             self._save(items)
             return changed
 
+    def update_gee_run(self, sid: str, run_record: dict[str, Any]) -> Service | None:
+        """写入 / 更新 GEE 冻结运行记录；记录跟着当前 rev，不单独升 rev。"""
+        with self._lock:
+            items = self._load()
+            service = items.get(sid)
+            if service is None or service.source != "gee" or not isinstance(service.gee, dict):
+                return service
+            updated = replace(service, gee_run=copy.deepcopy(run_record),
+                              updated_at=time.time())
+            items[sid] = updated
+            self._save(items)
+            return updated
+
     def update_gee_config(self, sid: str, config: dict[str, Any], *,
-                          name: Any = _UNSET) -> Service:
+                          name: Any = _UNSET, run_record: Any = _UNSET) -> Service:
         """在已发布 GEE 服务上替换算子链配置（改条件后重新发布）。
 
         只有配置真的变了才升 rev：瓦片与缓存都按 rev 失效，避免地图继续拿旧 mapid；
         仅改名不动 rev，也不让浏览器图片缓存全废。配置相同且没改名时原样返回。
+        run_record 与新配置一起原子替换，失败时旧服务的旧记录保持不动。
         """
         dataset_id = str(config.get("dataset_id") or "").strip()
         if not dataset_id:
@@ -321,8 +349,13 @@ class ServiceStore:
                 if text:
                     changed = replace(changed, name=text[:120])
             new_gee = copy.deepcopy(config)
+            new_run = (copy.deepcopy(run_record) if run_record is not _UNSET
+                       else changed.gee_run)
             if new_gee != changed.gee:
-                changed = replace(changed, gee=new_gee, rev=changed.rev + 1)
+                changed = replace(changed, gee=new_gee, rev=changed.rev + 1,
+                                  gee_run=new_run)
+            elif run_record is not _UNSET and new_run != changed.gee_run:
+                changed = replace(changed, gee_run=new_run)
             if changed == service:
                 return service
             changed = replace(changed, updated_at=time.time())
@@ -340,17 +373,27 @@ class ServiceStore:
             if service is None or service.source != "gee" or not isinstance(service.gee, dict):
                 return service
             gee = copy.deepcopy(service.gee)
+            run = (copy.deepcopy(service.gee_run)
+                   if isinstance(service.gee_run, dict) else None)
             changed = False
             for layer in gee.get("layers") or []:
                 if not isinstance(layer, dict):
                     continue
-                bounds = bounds_by_layer.get(str(layer.get("id") or ""))
+                layer_id = str(layer.get("id") or "")
+                bounds = bounds_by_layer.get(layer_id)
                 if bounds and layer.get("bounds") != bounds:
                     layer["bounds"] = bounds
                     changed = True
+                if run is not None and bounds:
+                    for run_layer in run.get("layers") or []:
+                        if (isinstance(run_layer, dict)
+                                and str(run_layer.get("id") or "") == layer_id
+                                and run_layer.get("bounds") != bounds):
+                            run_layer["bounds"] = bounds
+                            changed = True
             if not changed:
                 return service
-            updated = replace(service, gee=gee, updated_at=time.time())
+            updated = replace(service, gee=gee, gee_run=run, updated_at=time.time())
             items[sid] = updated
             self._save(items)
             return updated

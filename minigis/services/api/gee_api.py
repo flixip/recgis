@@ -196,6 +196,36 @@ def _service_name(body: dict[str, Any]) -> str | None:
     return raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
 
 
+def _record_from_service(service: Any) -> dict[str, Any] | None:
+    record = getattr(service, "gee_run", None)
+    if (isinstance(record, dict) and isinstance(record.get("layers"), list)
+            and "info" in record):
+        return record
+    return None
+
+
+def _ensure_gee_record(service: Any) -> dict[str, Any]:
+    """取服务的冻结运行记录；旧服务尚未冻结时补跑一次并写回服务。"""
+    record = _record_from_service(service)
+    if record is not None:
+        return record
+    gee_session.require_ee()
+    # 旧服务补冻结只需要 getInfo / 波段 / 范围，不重跑耗时的 mapid 预热
+    record = gee_runtime.freeze_run(
+        service.gee, ("service", service.id, service.rev), warm_mapid=False)
+    updated = state.SERVICES.update_gee_run(service.id, record)
+    if updated is not None and isinstance(updated.gee_run, dict):
+        return updated.gee_run
+    return record
+
+
+def _record_layer(record: dict[str, Any], layer_id: str) -> dict[str, Any] | None:
+    for item in record.get("layers") or []:
+        if isinstance(item, dict) and str(item.get("id") or "") == layer_id:
+            return item
+    return None
+
+
 @router.post("/api/gee/services")
 def api_gee_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     """用 GEE 数据集 ID + 算子链发布一个只读影像服务。
@@ -207,7 +237,11 @@ def api_gee_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     service = state.SERVICES.create_gee(config, name=_service_name(body))
     cache_key = ("service", service.id, service.rev)
     try:
-        gee_runtime.warm(config, cache_key)
+        # 发布即运行一次并冻结运行记录；失败不留坏服务
+        record = gee_runtime.freeze_run(config, cache_key)
+        saved = state.SERVICES.update_gee_run(service.id, record)
+        if saved is not None:
+            service = saved
     except Exception as exc:  # noqa: BLE001
         state.SERVICES.delete(service.id)
         if isinstance(exc, gee_session.GeeSessionError):
@@ -230,16 +264,18 @@ def api_gee_service_update(sid: str, body: dict[str, Any] = Body(...)) -> dict[s
     if service.source != "gee" or not isinstance(service.gee, dict):
         raise HTTPException(400, "这个服务不是 GEE 服务")
     config = _prepare_gee_config(body)
-    next_rev = service.rev + 1
+    cache_rev = service.rev + (1 if config != service.gee else 0)
     try:
-        gee_runtime.warm(config, ("service", service.id, next_rev))
+        # 重新发布也重新运行一次并冻结新记录；失败时旧服务 + 旧记录都不动
+        record = gee_runtime.freeze_run(config, ("service", service.id, cache_rev))
     except Exception as exc:  # noqa: BLE001
         if isinstance(exc, gee_session.GeeSessionError):
             raise HTTPException(409, str(exc)) from exc
         detail = gee_runtime.clean_error(exc)
         raise HTTPException(422, f"GEE 校验失败：{detail}") from exc
     try:
-        updated = state.SERVICES.update_gee_config(sid, config, name=_service_name(body))
+        updated = state.SERVICES.update_gee_config(
+            sid, config, name=_service_name(body), run_record=record)
     except KeyError:
         raise HTTPException(404, "服务不存在") from None
     except ServiceError as exc:
@@ -256,12 +292,21 @@ def api_gee_service_info(sid: str) -> dict[str, Any]:
     if service.source != "gee" or not isinstance(service.gee, dict):
         raise HTTPException(400, "这个服务不是 GEE 服务")
     try:
-        data = gee_runtime.get_info(service.gee, ("service", service.id, service.rev))
+        # 直接复用发布时冻结的运行记录；只有旧服务缺记录时才补跑一次
+        record = _ensure_gee_record(service)
     except gee_session.GeeSessionError as exc:
         raise HTTPException(409, str(exc)) from exc
     except gee_operators.GeeRuntimeError as exc:
         raise HTTPException(502, gee_runtime.clean_error(exc)) from exc
-    return {"service": service.to_dict(), **data}
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"GEE getInfo 失败：{gee_runtime.clean_error(exc)}") from exc
+    fresh = state.SERVICES.get(sid) or service
+    return {
+        "service": fresh.to_dict(),
+        "dataset_id": record.get("dataset_id") or service.gee.get("dataset_id"),
+        "result_type": record.get("result_type") or gee_runtime.final_type_of(service.gee),
+        "info": record.get("info"),
+    }
 
 
 @router.get("/api/gee/services/{sid}/layers/{layer_id}/bands")
@@ -276,15 +321,28 @@ def api_gee_layer_bands(sid: str, layer_id: str) -> dict[str, Any]:
     if not any(str(layer.get("id") or "") == layer_id for layer in layers):
         raise HTTPException(404, "输出图层不存在")
     try:
-        gee_session.require_ee()
-    except gee_session.GeeSessionError as exc:
-        raise HTTPException(409, str(exc)) from exc
-    try:
-        return gee_runtime.layer_bands(service.gee, layer_id)
+        # 波段清单同样直接读发布时冻结的运行记录，不再重新编译算子链
+        record = _ensure_gee_record(service)
     except gee_session.GeeSessionError as exc:
         raise HTTPException(409, str(exc)) from exc
     except gee_operators.GeeRuntimeError as exc:
         raise HTTPException(422, gee_runtime.clean_error(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(422, f"GEE 读取波段失败：{gee_runtime.clean_error(exc)}") from exc
+    entry = _record_layer(record, layer_id)
+    if entry is None or not isinstance(entry.get("bands"), list):
+        raise HTTPException(422, "运行记录里没有这个图层的波段信息，请重新发布服务")
+    display = entry.get("display_bands")
+    if not isinstance(display, list):
+        configured = layer.get("bands")
+        bands = [str(name) for name in entry["bands"]]
+        display = ([str(name) for name in configured]
+                   if isinstance(configured, list) and configured else bands[:3])
+    return {
+        "layer_id": layer_id,
+        "bands": [str(name) for name in entry["bands"]],
+        "display_bands": [str(name) for name in display],
+    }
 
 
 @router.get("/api/gee/downloads/current")
@@ -318,9 +376,7 @@ def api_gee_download_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     layer_id = str(layer.get("id") or "")
     layer_name = str(layer.get("name") or layer_id or "图层")
 
-    bounds = layer.get("bounds") or service.gee.get("bounds")
     try:
-        gee_download.region_from_bounds(bounds)
         # 参数先校验一遍，避免作业排进去之后才失败
         gee_download.normalize_scale(body.get("scale"))
         gee_download.normalize_crs(body.get("crs"))
@@ -334,9 +390,24 @@ def api_gee_download_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     root = Path(str(roots[0]))
 
     try:
+        # 复用发布时冻结的运行记录：波段清单与取景范围都以记录为准
+        record = _ensure_gee_record(service)
+        record_layer = _record_layer(record, layer_id) or {}
+        bounds = (record_layer.get("bounds") or layer.get("bounds")
+                  or service.gee.get("bounds"))
+        gee_download.region_from_bounds(bounds)
+        raw_bands = record_layer.get("bands")
+        available_bands = ([str(name) for name in raw_bands]
+                           if isinstance(raw_bands, list) else [])
         gee_session.require_ee()
+    except gee_download.DownloadError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except gee_session.GeeSessionError as exc:
         raise HTTPException(409, str(exc)) from exc
+    except gee_operators.GeeRuntimeError as exc:
+        raise HTTPException(422, gee_runtime.clean_error(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(422, f"准备下载失败：{gee_runtime.clean_error(exc)}") from exc
 
     try:
         return gee_download.MANAGER.start(
@@ -350,6 +421,7 @@ def api_gee_download_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
             crs=body.get("crs"),
             filename=body.get("filename"),
             bands=body.get("bands"),
+            available_bands=available_bands,
         )
     except gee_download.DownloadBusyError as exc:
         raise HTTPException(409, str(exc)) from exc
