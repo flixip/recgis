@@ -1,0 +1,30 @@
+# recgis 运行期依赖（Python 3.12，本机用 Windows conda 环境 E:\miniconda3）
+# 安装：python -m pip install -r requirements.txt
+# 说明：带 [GEE] 的行只在用 GEE 能力时才需要；后端延迟导入，缺这些包不影响主服务启动。
+# rasterio / geopandas / pyogrio 需要自带 GDAL/PROJ；Windows conda（conda-forge）最省事。
+
+# --- 核心后端 ---
+fastapi==0.162.7
+starlette==1.10.0
+uvicorn==0.54.0
+numpy==2.3.4
+pandas==2.3.3
+openpyxl==3.1.5
+pyogrio==0.11.0
+geopandas==1.1.3
+shapely==2.1.2
+pyproj==3.7.2
+rasterio==1.4.3
+affine==2.4.0
+rio-tiler==9.6.0
+titiler.core==2.4.1
+morecantile==7.1.0
+numexpr==2.14.2
+Pillow==10.4.0
+tqdm==4.66.5
+
+# --- [GEE] 可选：凭证 / 会话 / 资产 / 服务 / 影像下载 ---
+earthengine-api==1.6.15
+geedim==2.0.0
+aiohttp==3.13.2
+requests==2.32.5
