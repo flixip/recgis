@@ -3721,39 +3721,27 @@ body {
   color: var(--mgis-text-weak);
 }
 
-/* 保存矢量弹窗 */
-.mgis-vec-save { gap: 9px; }
-.mgis-vec-save .mgis-crumbs .mgis-btn { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mgis-vec-save-dirs {
-  height: 180px;
-  min-height: 120px;
-  overflow-y: auto;
-  margin: 0;
-  padding: 4px;
-  border: 1px solid var(--mgis-line);
-  border-radius: var(--mgis-radius-sm);
-  background: var(--mgis-surface);
+/* 保存矢量弹窗：目录区复用「添加数据」的双栏结构，底部只留一行文件名与保存操作 */
+.mgis-vec-save-foot {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 9px 14px; border-top: 1px solid var(--mgis-line-soft);
+  background: var(--mgis-surface-3);
 }
-.mgis-vec-save-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--mgis-line);
-  border-radius: var(--mgis-radius-sm);
-  background: var(--mgis-surface-2, var(--mgis-surface));
+.mgis-vec-save-error {
+  font-size: var(--mgis-fs-xs); line-height: 1.5; color: var(--mgis-danger);
 }
-.mgis-vec-save-row { display: flex; align-items: center; gap: 8px; font-size: var(--mgis-fs-sm); color: var(--mgis-text-mid); }
-.mgis-vec-save-row > span { flex: none; width: 52px; }
-.mgis-vec-save-row .mgis-input { flex: 1; min-width: 0; }
-.mgis-vec-save-row > em { flex: none; font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
-.mgis-vec-save-note { font-size: var(--mgis-fs-xs); line-height: 1.55; color: var(--mgis-text-faint); }
-.mgis-vec-save-overwrite { font-size: var(--mgis-fs-sm); }
-.mgis-vec-save-path {
-  min-width: 0; max-width: 330px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-family: Consolas, "Courier New", monospace; font-size: var(--mgis-fs-xs);
+.mgis-vec-save-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mgis-vec-save-name { position: relative; flex: 1; min-width: 0; display: flex; }
+.mgis-vec-save-name .mgis-input { width: 100%; padding-right: 68px; }
+.mgis-vec-save-ext {
+  position: absolute; right: 9px; top: 50%; transform: translateY(-50%);
+  font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint);
+  pointer-events: none;
 }
+.mgis-vec-save-fmt { flex: none; width: 112px; }
+.mgis-vec-save-overwrite { flex: none; margin: 0; font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid); }
+.mgis-vec-save-line > .mgis-btn { flex: none; white-space: nowrap; }
+.mgis-vec-save-where { direction: ltr; text-align: left; }
 
 /* 空间查询 / 分析 / 索引弹窗 */
 .mgis-spatial { gap: 10px; }
