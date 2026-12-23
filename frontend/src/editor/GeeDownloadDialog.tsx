@@ -9,8 +9,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../contract/api'
 import type {
-  GeeDownloadJobDto, GeeLayerBandsDto, GeeServiceLayerDto, GeeSessionDto, ServiceDto,
+  GeeDownloadJobDto, GeeLayerBandsDto, GeeServiceLayerDto, ServiceDto,
 } from '../contract/types'
+import { useGeeSessionPoll } from '../domain/geeSession'
 import { Modal } from './Modal'
 import { DownloadIcon, GlobeIcon, KeyIcon, RefreshIcon, XIcon } from '../view/icons'
 
@@ -191,10 +192,10 @@ export function GeeDownloadDialog({
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const [session, setSession] = useState<GeeSessionDto | null>(null)
-  const [sessionBusy, setSessionBusy] = useState(true)
-  const [sessionError, setSessionError] = useState<string | null>(null)
-  const [sessionTick, setSessionTick] = useState(0)
+  // 检查 GEE 会话（未就绪时禁止开始下载，并给去开始页 / 重新检查入口）
+  const {
+    session, busy: sessionBusy, error: sessionError, reload: reloadSession,
+  } = useGeeSessionPoll({ intervalMs: 1500 })
 
   // 源影像波段清单（默认全选）；null = 全部波段，数组 = 只下这些波段
   const [bandInfo, setBandInfo] = useState<GeeLayerBandsDto | null>(null)
@@ -225,34 +226,6 @@ export function GeeDownloadDialog({
     }
     if (!layers.some((item) => item.id === layerId)) setLayerId(layers[0].id)
   }, [layers, layerId])
-
-  // 检查 GEE 会话（未就绪时禁止开始下载，并给去开始页 / 重新检查入口）
-  useEffect(() => {
-    let cancelled = false
-    let timer: number | null = null
-    setSessionBusy(true)
-    setSessionError(null)
-    const load = async () => {
-      try {
-        const next = await api.geeSessionStatus()
-        if (cancelled) return
-        setSession(next)
-        setSessionBusy(false)
-        if (next.state === 'initializing') {
-          timer = window.setTimeout(() => { void load() }, 1500)
-        }
-      } catch (err) {
-        if (cancelled) return
-        setSessionBusy(false)
-        setSessionError((err as Error).message)
-      }
-    }
-    void load()
-    return () => {
-      cancelled = true
-      if (timer !== null) window.clearTimeout(timer)
-    }
-  }, [sessionTick])
 
   const serviceReady = session?.state === 'ready'
   const serviceKey = service?.id ?? ''
@@ -353,7 +326,7 @@ export function GeeDownloadDialog({
       return (
         <div className="mgis-gee-state is-error" role="alert">
           <span>{sessionError}</span>
-          <button type="button" className="mgis-btn" onClick={() => setSessionTick((n) => n + 1)}>
+          <button type="button" className="mgis-btn" onClick={reloadSession}>
             <RefreshIcon size={13} /><span>重新检查</span>
           </button>
         </div>
@@ -381,7 +354,7 @@ export function GeeDownloadDialog({
             <button type="button" className="mgis-btn mgis-btn-primary" onClick={onGoStart}>
               <GlobeIcon size={13} /><span>去开始页的「GEE 凭证」</span>
             </button>
-            <button type="button" className="mgis-btn" onClick={() => setSessionTick((n) => n + 1)}>
+            <button type="button" className="mgis-btn" onClick={reloadSession}>
               <RefreshIcon size={13} /><span>重新检查</span>
             </button>
           </div>

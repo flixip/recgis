@@ -15,13 +15,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../contract/api'
 import type {
-  GeeDatasetType, GeeRunResultDto, GeeServiceConfigDto, GeeSessionDto, Layer, ServiceDto,
+  GeeDatasetType, GeeRunResultDto, GeeServiceConfigDto, Layer, ServiceDto,
 } from '../contract/types'
 import {
   buildGeePayload, frozenVectorsFromConfig, geometryKindLabel, INPUTS_OF, isSourceOp,
   makeOp, META_OPS, OP_META, OP_ORDER, opSignature, opsFromGeeConfig, validateChain,
   type OpMeta, type OpName, type UIOp, type Validation, type VectorChoice,
 } from '../domain/geeChain'
+import { useGeeSessionPoll } from '../domain/geeSession'
 import { layerTitle } from '../domain/layers'
 import {
   ArrowDownIcon, ArrowUpIcon, GlobeIcon, KeyIcon, PlusIcon, RefreshIcon, SearchIcon,
@@ -127,10 +128,10 @@ export function GeeServiceDialog({
   const [runDurationMs, setRunDurationMs] = useState<number | null>(null)
   const runResultRef = useRef<HTMLDivElement>(null)
 
-  const [session, setSession] = useState<GeeSessionDto | null>(null)
-  const [sessionBusy, setSessionBusy] = useState(true)
-  const [sessionError, setSessionError] = useState<string | null>(null)
-  const [sessionTick, setSessionTick] = useState(0)
+  /* 打开弹窗先看 GEE 会话：未初始化就提示去开始页；正在初始化则 1s 轮询等它好 */
+  const {
+    session, busy: sessionBusy, error: sessionError, reload: reloadSession,
+  } = useGeeSessionPoll({ intervalMs: 1000 })
   const datasetRef = useRef<HTMLInputElement>(null)
   const lastSourceId = useRef(loadedSource?.datasetId ?? initial?.datasetId ?? '')
   const lastIcFilters = useRef<{
@@ -144,33 +145,6 @@ export function GeeServiceDialog({
     vectorGeometry: loadedSource?.vectorGeometry,
     vectorName: loadedSource?.vectorName,
   })
-
-  /* 打开弹窗先看 GEE 会话：未初始化就提示去开始页；正在初始化则 1s 轮询等它好 */
-  useEffect(() => {
-    let stopped = false
-    let timer = 0
-    const tick = () => {
-      api.geeSessionStatus()
-        .then((next) => {
-          if (stopped) return
-          setSession(next)
-          setSessionBusy(false)
-          setSessionError(null)
-          if (next.state === 'initializing') timer = window.setTimeout(tick, 1000)
-        })
-        .catch((error) => {
-          if (stopped) return
-          setSessionBusy(false)
-          setSessionError((error as Error).message || '读取 GEE 会话状态失败')
-        })
-    }
-    setSessionBusy(true)
-    tick()
-    return () => {
-      stopped = true
-      window.clearTimeout(timer)
-    }
-  }, [sessionTick])
 
   useEffect(() => {
     if (session?.state === 'ready') datasetRef.current?.focus()
@@ -677,7 +651,7 @@ export function GeeServiceDialog({
       return (
         <div className="mgis-gee-state is-error" role="alert">
           <span>{sessionError}</span>
-          <button type="button" className="mgis-btn" onClick={() => setSessionTick((n) => n + 1)}>
+          <button type="button" className="mgis-btn" onClick={reloadSession}>
             <RefreshIcon size={13} /><span>重新检查</span>
           </button>
         </div>
@@ -710,7 +684,7 @@ export function GeeServiceDialog({
             <button type="button" className="mgis-btn mgis-btn-primary" onClick={onGoStart}>
               <GlobeIcon size={13} /><span>去开始页的「GEE 凭证」</span>
             </button>
-            <button type="button" className="mgis-btn" onClick={() => setSessionTick((n) => n + 1)}>
+            <button type="button" className="mgis-btn" onClick={reloadSession}>
               <RefreshIcon size={13} /><span>重新检查</span>
             </button>
           </div>
