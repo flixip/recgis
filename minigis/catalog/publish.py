@@ -76,15 +76,20 @@ class Service:
         return self.path is not None and not self.path.exists()
 
     def to_dict(self) -> dict[str, Any]:
+        run_layers = ([layer for layer in (self.gee_run.get("layers") or [])
+                       if isinstance(layer, dict)]
+                      if isinstance(self.gee_run, dict) else [])
         return {"id": self.id, "name": self.name, "source": self.source, "kind": self.kind,
                 "path": self.path.as_posix() if self.path else None,
                 "url": self.url, "render": self.render, "mode": self.mode,
                 "gee": self.gee,
                 "gee_run": ({"frozen_at": float(self.gee_run.get("frozen_at") or 0),
                              "result_type": self.gee_run.get("result_type"),
-                             "layer_count": len([
-                                 layer for layer in (self.gee_run.get("layers") or [])
-                                 if isinstance(layer, dict)])}
+                             "layer_count": len(run_layers),
+                             "bounds_sources": {
+                                 str(layer.get("id") or ""): str(
+                                     layer.get("bounds_source") or "unknown")
+                                 for layer in run_layers}}
                             if isinstance(self.gee_run, dict) else None),
                 "legend": self.legend,
                 "rev": self.rev, "created_at": self.created_at,
@@ -388,15 +393,21 @@ class ServiceStore:
                     continue
                 layer_id = str(layer.get("id") or "")
                 bounds = bounds_by_layer.get(layer_id)
-                if bounds and layer.get("bounds") != bounds:
+                if bounds and (layer.get("bounds") != bounds
+                               or layer.get("bounds_source") != "image"):
                     layer["bounds"] = bounds
+                    layer["bounds_source"] = "image"
                     changed = True
                 if run is not None and bounds:
                     for run_layer in run.get("layers") or []:
                         if (isinstance(run_layer, dict)
                                 and str(run_layer.get("id") or "") == layer_id
-                                and run_layer.get("bounds") != bounds):
+                                and (run_layer.get("bounds") != bounds
+                                     or run_layer.get("bounds_source") != "image"
+                                     or run_layer.get("bounds_error") is not None)):
                             run_layer["bounds"] = bounds
+                            run_layer["bounds_source"] = "image"
+                            run_layer["bounds_error"] = None
                             changed = True
             if not changed:
                 return service

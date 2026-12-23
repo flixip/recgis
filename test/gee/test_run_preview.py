@@ -110,6 +110,8 @@ def test_run_preview_reevaluates_every_call_and_returns_png_data_url(monkeypatch
     assert layer["name"] == "高程"
     assert layer["kind"] == "visualize"
     assert layer["bands"] == ["elevation"]
+    assert layer["bounds_source"] == "image"
+    assert layer["bounds_error"] is None
     assert layer["preview"].startswith("data:image/png;base64,")
     assert base64.b64decode(layer["preview"].split(",", 1)[1]) == _FakeResponse.content
 
@@ -125,6 +127,27 @@ def test_run_preview_reevaluates_every_call_and_returns_png_data_url(monkeypatch
     assert params["bands"] == ["elevation"]
     assert params["min"] == 0.0 and params["max"] == 3000.0
     assert second["layers"][0]["preview"] == layer["preview"]
+
+
+def test_run_preview_falls_back_to_aoi_with_source_and_reason(monkeypatch):
+    fake_ee, _fake_http = _patch_runtime(monkeypatch)
+
+    def boom(self):
+        raise RuntimeError("footprint unavailable")
+
+    monkeypatch.setattr(_FakeImage, "geometry", boom)
+    config = ops.validate_service_config("USGS/SRTMGL1_003", "image", [
+        {"name": "clip", "params": {"mode": "custom", "geometry": _polygon()}},
+        {"name": "visualize", "params": {"name": "高程", "bands": "elevation"}},
+    ])
+
+    result = rt.run_preview(config)
+
+    layer = result["layers"][0]
+    assert layer["bounds_source"] == "aoi"
+    assert "footprint unavailable" in layer["bounds_error"]
+    params = fake_ee.images[0].thumb_params[0]
+    assert params["region"] == [113.6, 34.6, 114.1, 34.95]
 
 
 def test_run_preview_without_layers_returns_final_info(monkeypatch):

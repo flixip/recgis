@@ -11,11 +11,12 @@ import base64
 import copy
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
 from collections import OrderedDict
-from typing import Any
+from typing import Any, Literal
 
 from . import credentials as credentials_mod
 from . import session as session_mod
@@ -29,6 +30,8 @@ _MAPID_TTL = 3 * 3600
 _MAPID_MAX = 64
 _AUTO_MAX = 64
 _INFO_MAX = 8
+_LOG = logging.getLogger(__name__)
+BoundsSource = Literal["layer", "image", "aoi", "none"]
 
 _STATE_LOCK = threading.RLock()
 _LOCKS: dict[tuple[Any, ...], threading.Lock] = {}
@@ -159,17 +162,57 @@ def final_type_of(config: dict[str, Any]) -> str:
 
 # ------------------------------------------------------------------ 影像自身范围
 
+def _image_bounds_detail(image: Any) -> tuple[list[list[float]] | None, str | None]:
+    """同 ``_image_bounds``，但把取不到范围的原因带出来，避免静默兜底。"""
+    try:
+        info = image.geometry().bounds().getInfo()
+    except Exception as exc:  # noqa: BLE001
+        return None, clean_error(exc)
+    bounds = geojson_bounds(info)
+    if not _valid_bounds(bounds):
+        return None, "影像 footprint 为空或不是有效范围"
+    return bounds, None
+
+
 def _image_bounds(image: Any) -> list[list[float]] | None:
     """输出 Image 自身 footprint 的 WGS84 四至，形状同 Leaflet bounds。
 
     不能用 filterBounds 的矢量范围代替：筛选只决定选哪些景，最终影像可能只
     盖住其中一小块（例如 5 景 first + clip），取景应贴着真正有数据的范围。
     """
-    try:
-        info = image.geometry().bounds().getInfo()
-    except Exception:  # noqa: BLE001
-        return None
-    return geojson_bounds(info)
+    bounds, _error = _image_bounds_detail(image)
+    return bounds
+
+
+def _bounds_source_of(layer: dict[str, Any]) -> BoundsSource:
+    source = layer.get("bounds_source")
+    if source in ("layer", "image", "aoi", "none"):
+        return source
+    return "layer"
+
+
+def _resolve_bounds(
+    layer: dict[str, Any], image: Any, fallback_bounds: Any,
+) -> tuple[list[list[float]] | None, BoundsSource, str | None]:
+    """按「已有图层范围 → 影像自身 footprint → AOI 兜底 → 无」取范围并标明来源。"""
+    existing = layer.get("bounds")
+    if _valid_bounds(existing):
+        return existing, _bounds_source_of(layer), None
+    bounds, error = _image_bounds_detail(image)
+    if _valid_bounds(bounds):
+        return bounds, "image", None
+    if _valid_bounds(fallback_bounds):
+        return fallback_bounds, "aoi", error or "影像自身范围为空"
+    return None, "none", error or "影像自身范围为空且配置没有 AOI 兜底"
+
+
+def _log_bounds_fallback(layer_name: str, source: BoundsSource, error: str | None) -> None:
+    if source == "aoi":
+        _LOG.warning("GEE 图层「%s」取不到影像自身范围，退回 AOI 兜底：%s",
+                     layer_name, error or "未知原因")
+    elif source == "none":
+        _LOG.warning("GEE 图层「%s」取不到影像自身范围且没有 AOI 兜底：%s",
+                     layer_name, error or "未知原因")
 
 
 def resolve_layer_bounds(config: dict[str, Any]) -> dict[str, list[list[float]]]:
@@ -201,6 +244,7 @@ def with_layer_bounds(config: dict[str, Any]) -> dict[str, Any]:
         bounds = found.get(str(layer.get("id") or ""))
         if bounds:
             layer["bounds"] = bounds
+            layer["bounds_source"] = "image"
     return updated
 
 
@@ -474,10 +518,8 @@ def freeze_run(config: dict[str, Any], cache_key: tuple[Any, ...], *,
         except Exception as exc:  # noqa: BLE001
             raise GeeRuntimeError(
                 f"GEE 读取图层「{layer_name}」波段失败：{clean_error(exc)}") from exc
-        bounds = (layer.get("bounds") if _valid_bounds(layer.get("bounds"))
-                  else _image_bounds(image))
-        if not _valid_bounds(bounds):
-            bounds = fallback_bounds if _valid_bounds(fallback_bounds) else None
+        bounds, bounds_source, bounds_error = _resolve_bounds(layer, image, fallback_bounds)
+        _log_bounds_fallback(layer_name, bounds_source, bounds_error)
         configured = layer.get("bands")
         display_bands = ([str(name) for name in configured]
                          if isinstance(configured, list) and configured else bands[:3])
@@ -488,6 +530,8 @@ def freeze_run(config: dict[str, Any], cache_key: tuple[Any, ...], *,
             "bands": bands,
             "display_bands": display_bands,
             "bounds": bounds,
+            "bounds_source": bounds_source,
+            "bounds_error": bounds_error,
         })
 
     try:
@@ -609,8 +653,9 @@ def run_preview(config: dict[str, Any]) -> dict[str, Any]:
             vis = dict(layer.get("vis_params") or {})
         else:
             vis = _auto_vis_params(ee, image, layer, config)
-        # 缩略图跟着影像自身范围走；没有 footprint 的层才退回 AOI
-        bounds = _image_bounds(image) or fallback_bounds
+        # 缩略图跟着影像自身范围走；没有 footprint 的层才退回 AOI（来源写回 layers）
+        bounds, bounds_source, bounds_error = _resolve_bounds(layer, image, fallback_bounds)
+        _log_bounds_fallback(layer_name, bounds_source, bounds_error)
         preview = _thumb_data_url(image, vis, bounds, layer_name)
         layers.append({
             "id": layer_id,
@@ -619,6 +664,8 @@ def run_preview(config: dict[str, Any]) -> dict[str, Any]:
             "bands": list(layer.get("bands") or []),
             "palette": list(layer.get("palette") or []),
             "preview": preview,
+            "bounds_source": bounds_source,
+            "bounds_error": bounds_error,
         })
     return {
         "dataset_id": config.get("dataset_id"),

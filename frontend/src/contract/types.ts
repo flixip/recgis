@@ -173,6 +173,9 @@ export interface LegendConfigDto {
   numbers: boolean                    // 是否把数值写出来
 }
 
+/** GEE 图层范围的来源：现有图层范围 / 输出影像 footprint / AOI 兜底 / 无 */
+export type GeeBoundsSource = 'layer' | 'image' | 'aoi' | 'none'
+
 /** 服务来源：local = 目录真源发布出来的；external = 粘进来的 XYZ 模板（只读）；
  *  gee = GEE 数据集 ID + 算子链的只读影像服务（配置在 `gee` 字段）。
  * 服务是入图的唯一入口——图层不持有文件路径，只持有 serviceId。
@@ -189,6 +192,8 @@ export interface GeeServiceLayerDto {
   vis_params?: Record<string, unknown>
   /** 该输出影像自身的 WGS84 四至；老服务没有时退回 config.bounds */
   bounds?: [[number, number], [number, number]] | null
+  /** bounds 的来源；发布前补算成功时会写回 image */
+  bounds_source?: GeeBoundsSource
 }
 
 export interface GeeServiceConfigDto {
@@ -213,6 +218,8 @@ export interface GeeRunSummaryDto {
   frozen_at: number
   result_type: 'Image' | 'ImageCollection' | 'FeatureCollection'
   layer_count: number
+  /** 各出图层的范围来源；老冻结记录没有标记时为 unknown */
+  bounds_sources: Record<string, GeeBoundsSource | 'unknown'>
 }
 
 export interface ServiceDto {
@@ -270,6 +277,10 @@ export interface GeeRunLayerDto {
   palette: string[]
   /** GEE 缩略图转成的 data URL，发布前运行直接预览 */
   preview: string
+  /** 预览取景范围来源；aoi 表示影像自身范围取不到，退回 AOI 兜底 */
+  bounds_source: GeeBoundsSource
+  /** 取不到影像自身范围时的原因（成功时为 null） */
+  bounds_error: string | null
 }
 
 export interface GeeRunResultDto {

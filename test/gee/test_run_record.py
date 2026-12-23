@@ -40,6 +40,8 @@ def _record(bands: list[str] | None = None, bounds=None) -> dict:
             "bands": all_bands,
             "display_bands": all_bands[:3],
             "bounds": bounds or [[31.5, 111.4], [32.6, 112.2]],
+            "bounds_source": "layer",
+            "bounds_error": None,
         }],
     }
 
@@ -94,6 +96,8 @@ def test_freeze_run_captures_info_layers_bands_and_bounds(monkeypatch):
         "bands": ["B1", "B2", "B3", "B4", "B8A"],
         "display_bands": ["B1", "B2", "B3"],
         "bounds": [[31.5, 111.4], [32.6, 112.2]],
+        "bounds_source": "layer",
+        "bounds_error": None,
     }]
     assert mapid_calls == [("layer-1", ("service", "s1", 3))]
 
@@ -136,6 +140,7 @@ def test_api_create_freezes_and_persists_full_record(tmp_path, monkeypatch):
     assert calls and calls[0][1][0:2] == ("service", result["id"])
     assert result["gee_run"]["result_type"] == "Image"
     assert result["gee_run"]["layer_count"] == 1
+    assert result["gee_run"]["bounds_sources"] == {"layer-1": "layer"}
     assert "info" not in result["gee_run"]  # API 服务 DTO 只给摘要，不把对象树塞进地图文档
 
     reloaded = ServiceStore(tmp_path / "services.json").get(result["id"])
@@ -212,13 +217,35 @@ def test_api_info_freezes_legacy_service_once_and_then_is_offline(tmp_path, monk
 def test_update_layer_bounds_syncs_frozen_record(tmp_path):
     store = ServiceStore(tmp_path / "services.json")
     service = store.create_gee(_config(), name="S2")
-    store.update_gee_run(service.id, _record())
+    legacy = _record()
+    legacy["layers"][0].update({
+        "bounds": [[1.0, 1.0], [2.0, 2.0]],
+        "bounds_source": "aoi",
+        "bounds_error": "footprint unavailable",
+    })
+    store.update_gee_run(service.id, legacy)
     new_bounds = [[31.7, 111.8], [32.3, 112.0]]
 
     updated = store.update_gee_layer_bounds(service.id, {"layer-1": new_bounds})
 
     assert updated.rev == service.rev
     assert updated.gee["layers"][0]["bounds"] == new_bounds
+    assert updated.gee["layers"][0]["bounds_source"] == "image"
     assert updated.gee_run["layers"][0]["bounds"] == new_bounds
+    assert updated.gee_run["layers"][0]["bounds_source"] == "image"
+    assert updated.gee_run["layers"][0]["bounds_error"] is None
+    assert updated.to_dict()["gee_run"]["bounds_sources"] == {"layer-1": "image"}
     reloaded = ServiceStore(tmp_path / "services.json").get(service.id)
     assert reloaded.gee_run["layers"][0]["bounds"] == new_bounds
+
+
+def test_service_summary_marks_legacy_bounds_source_unknown(tmp_path):
+    store = ServiceStore(tmp_path / "services.json")
+    service = store.create_gee(_config(), name="S2")
+    legacy = _record()
+    legacy["layers"][0].pop("bounds_source")
+    store.update_gee_run(service.id, legacy)
+
+    summary = store.get(service.id).to_dict()["gee_run"]
+
+    assert summary["bounds_sources"] == {"layer-1": "unknown"}
