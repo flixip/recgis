@@ -293,11 +293,16 @@ export function App() {
   const [addDataOpen, setAddDataOpen] = useState(false)
   /** GEE 数据集检索：使用本地索引离线查询 */
   const [geeSearchOpen, setGeeSearchOpen] = useState(false)
-  /** GEE 只读影像服务发布弹窗：null = 关；initial 来自检索结果或为空（手填 ID） */
+  /** GEE 服务面板的初始状态：空表单、检索结果预填，或已发布服务回填（重新发布） */
   const [geePublish, setGeePublish] = useState<{
-    initial: { datasetId: string; datasetType: 'image_collection' | 'image'; title?: string } | null
+    initial: {
+      datasetId: string
+      datasetType: 'image_collection' | 'image'
+      title?: string
+      service?: ServiceDto
+    } | null
   } | null>(null)
-  /** GEE 服务 getInfo 结果树弹窗：有瓦片图层的从「更多」打开，无图层的点击服务直接打开 */
+  /** GEE 服务 getInfo 结果树弹窗：无出图层服务点击直接打开；编辑面板也保留「查看 getInfo」入口 */
   const [geeInfoService, setGeeInfoService] = useState<ServiceDto | null>(null)
   /** 外面要「添加服务」那块：每按一次换一个数，功能区收到了就切到数据页并展开 */
   const [wantAddService, setWantAddService] = useState(0)
@@ -436,9 +441,11 @@ export function App() {
 
   /** 服务的瓦片地址：**层怎么造**见 `layerOf`，这里不再另写一份 */
 
-  /** 刚发布出来的服务要立刻进列表：以前得手动刷新目录才看得见自己刚发的东西 */
-  const register = (service: ServiceDto) => setServices((current) =>
-    current.some((item) => item.id === service.id) ? current : [...current, service])
+  /** 刚发布/重新发布的 service 立刻进列表：已有同 id 就替换成最新配置，不再留旧 rev */
+  const register = (service: ServiceDto) => setServices((current) => (
+    current.some((item) => item.id === service.id)
+      ? current.map((item) => (item.id === service.id ? service : item))
+      : [...current, service]))
 
   /** 服务入图：单个/多个图层怎么准备全交给 `layersOf`，这里只负责接线与提示 */
   const onAddService = (service: ServiceDto) => run('add', async () => {
@@ -467,10 +474,72 @@ export function App() {
     notify({ kind: 'ok', text: note })
   })
 
-  /** 发布 GEE 服务成功：登记进服务列表；有出图层就直接以全部子图层入图，否则打开结果树 */
-  const onGeePublished = (service: ServiceDto) => {
+  /** 已发布 GEE 服务改配置后：服务表换新对象；图上属于它的子图层按新 rev / 新范围刷新，去掉已删的、补上新加的 */
+  const refreshGeeOnMap = (updated: ServiceDto) => {
+    const onMap = layers.some((layer) => layer.service.id === updated.id)
+    if (!onMap) {
+      notify({ kind: 'ok', text: `已重新发布 GEE 服务：${updated.name}` })
+      return
+    }
+    void run('gee-update', async () => {
+      const { layers: prepared } = await layersOf(updated)
+      if (prepared.length === 0) {
+        removeLayersOfService(updated.id)
+        notify({
+          kind: 'ok',
+          text: `已重新发布「${updated.name}」：没有出图层算子，地图上的旧图层已移除`,
+        })
+        setGeeInfoService(updated)
+        return
+      }
+      setLayers((current) => {
+        const fresh = new Map(prepared.map((layer) => [layer.sublayer ?? '', layer]))
+        const seen = new Set<string>()
+        const next: Layer[] = []
+        for (const layer of current) {
+          if (layer.service.id !== updated.id) {
+            next.push(layer)
+            continue
+          }
+          const candidate = fresh.get(layer.sublayer ?? '')
+          if (!candidate) continue
+          seen.add(candidate.sublayer ?? '')
+          next.push({
+            ...candidate,
+            id: layer.id,
+            visible: layer.visible,
+            opacity: layer.opacity,
+            color: layer.color,
+            ...(typeof layer.legendVisible === 'boolean'
+              ? { legendVisible: layer.legendVisible } : {}),
+          })
+        }
+        for (const item of prepared) {
+          const key = item.sublayer ?? ''
+          if (seen.has(key)) continue
+          next.push({ ...item, color: LAYER_COLORS[next.length % LAYER_COLORS.length] })
+        }
+        return next
+      })
+      setActiveId((current) => (
+        current && prepared.some((layer) => layer.id === current) ? current : null))
+      setFit({ id: prepared[0].id, key: Date.now() })
+      notify({
+        kind: 'ok',
+        text: `已重新发布「${updated.name}」：已更新地图上的 ${prepared.length} 个图层`,
+      })
+    })
+  }
+
+  /** 发布 GEE 服务成功：登记进服务列表；有出图层就直接以全部子图层入图，否则打开结果树。
+   *  编辑已发布服务走 updated：原地更新同 id 服务，已在图上的 GEE 图层跟着换成新配置。 */
+  const onGeePublished = (service: ServiceDto, mode: 'created' | 'updated' = 'created') => {
     setGeePublish(null)
     register(service)
+    if (mode === 'updated') {
+      refreshGeeOnMap(service)
+      return
+    }
     if ((service.gee?.layers.length ?? 0) > 0) {
       void onAddService(service)
     } else {
@@ -603,10 +672,23 @@ export function App() {
     }
   }
 
-  /** 服务的「更多/详情」：GEE 服务走 getInfo 结果树弹窗，其它走原来的服务详情 */
+  /** 服务的「更多/详情」：GEE 服务打开发布弹窗并按已发布配置回填（改条件重新发布），其它走服务详情 */
   const openServiceDetails = (service: ServiceDto) => {
-    if (service.source === 'gee') setGeeInfoService(service)
-    else setServiceOpen({ service })
+    if (service.source === 'gee') {
+      if (!service.gee) {
+        setGeeInfoService(service)
+        return
+      }
+      setGeePublish({
+        initial: {
+          datasetId: service.gee.dataset_id,
+          datasetType: service.gee.dataset_type,
+          service,
+        },
+      })
+      return
+    }
+    setServiceOpen({ service })
   }
 
   const onLocate = (id: string) => setFit({ id, key: Date.now() })
@@ -1397,10 +1479,14 @@ export function App() {
           layers={layers}
           onClose={() => setGeePublish(null)}
           onGoStart={() => { window.location.href = '/?pane=gee' }}
-          onPublished={onGeePublished} />
+          onPublished={onGeePublished}
+          onViewInfo={(service) => {
+            setGeePublish(null)
+            setGeeInfoService(service)
+          }} />
       )}
 
-      {/* GEE 服务的 getInfo 结果树：无出图层算子时点击服务打开，也可从图层/服务的「更多」进入 */}
+      {/* GEE 服务的 getInfo 结果树：无出图层算子时点击服务打开，编辑弹窗里也保留「查看 getInfo」入口 */}
       {geeInfoService && (
         <GeeInfoDialog
           service={geeInfoService}

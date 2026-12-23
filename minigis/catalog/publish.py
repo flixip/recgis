@@ -298,6 +298,38 @@ class ServiceStore:
             self._save(items)
             return changed
 
+    def update_gee_config(self, sid: str, config: dict[str, Any], *,
+                          name: Any = _UNSET) -> Service:
+        """在已发布 GEE 服务上替换算子链配置（改条件后重新发布）。
+
+        只有配置真的变了才升 rev：瓦片与缓存都按 rev 失效，避免地图继续拿旧 mapid；
+        仅改名不动 rev，也不让浏览器图片缓存全废。配置相同且没改名时原样返回。
+        """
+        dataset_id = str(config.get("dataset_id") or "").strip()
+        if not dataset_id:
+            raise ServiceError("GEE 服务缺少 dataset_id")
+        with self._lock:
+            items = self._load()
+            service = items.get(sid)
+            if service is None:
+                raise KeyError(sid)
+            if service.source != "gee" or not isinstance(service.gee, dict):
+                raise ServiceError("这个服务不是 GEE 服务")
+            changed = service
+            if name is not _UNSET and name is not None:
+                text = str(name).strip()
+                if text:
+                    changed = replace(changed, name=text[:120])
+            new_gee = copy.deepcopy(config)
+            if new_gee != changed.gee:
+                changed = replace(changed, gee=new_gee, rev=changed.rev + 1)
+            if changed == service:
+                return service
+            changed = replace(changed, updated_at=time.time())
+            items[sid] = changed
+            self._save(items)
+            return changed
+
     def update_gee_layer_bounds(
         self, sid: str, bounds_by_layer: dict[str, list[list[float]]],
     ) -> Service | None:

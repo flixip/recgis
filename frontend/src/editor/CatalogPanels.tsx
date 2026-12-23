@@ -368,7 +368,8 @@ export function ServicesPanel(props: CatalogProps) {
                     : service.mode && <span className="mgis-tag">{MODE_LABEL[service.mode] ?? service.mode}</span>}
               {service.stale && <span className="mgis-tag mgis-tag--warn">失效</span>}
               <span className="mgis-row-ops">
-                <button className="mgis-icon-btn" title="属性与渲染参数"
+                <button className="mgis-icon-btn"
+                        title={isGee ? '编辑 GEE 服务（基于已发布配置重新发布）' : '属性与渲染参数'}
                         aria-label={`打开服务：${service.name}`}
                         onClick={(event) => { event.stopPropagation(); props.onOpenService(service) }}>
                   <MoreIcon />

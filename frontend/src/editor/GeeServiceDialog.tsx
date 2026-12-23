@@ -1,5 +1,8 @@
 /** GEE 只读影像服务发布弹窗：数据源算子 + 可排序算子链。
  *
+ *  新建从空表单/检索结果开始；已发布服务从服务面板「更多」进入时按 gee 配置反解回
+ *  同一套算子链（含冻结矢量范围），改个条件即可重新发布，不用重搭算子。
+ *
  *  这里只做「前端即时类型推导 + 参数完整度检查」；后端会再做一遍同样的校验，
  *  并在发布时把出图层链的 mapid 全部解一遍（失败以 422 回来，不留下坏服务）。
  *
@@ -12,7 +15,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../contract/api'
 import type {
-  GeeDatasetType, GeeRunResultDto, GeeSessionDto, Layer, ServiceDto,
+  GeeDatasetType, GeeRunResultDto, GeeServiceConfigDto, GeeSessionDto, Layer, ServiceDto,
 } from '../contract/types'
 import { layerTitle } from '../domain/layers'
 import {
@@ -120,6 +123,8 @@ interface VectorChoice {
   kindLabel: string
   polygonOnly: boolean
   hasGeometry: boolean
+  /** 已发布服务里冻结的矢量范围：地图上已没有对应矢量时也能回显并沿用 */
+  frozen?: boolean
 }
 
 interface UIOp {
@@ -129,6 +134,9 @@ interface UIOp {
   start?: string
   end?: string
   vectorId?: string
+  /** 已发布服务冻结的矢量快照；沿用原范围重新发布时原样带回，不依赖当前矢量文件 */
+  vectorName?: string
+  vectorGeometry?: unknown
   limit?: string
   prop?: string
   metaOp?: string
@@ -136,6 +144,8 @@ interface UIOp {
   bands?: string
   clipMode?: 'same' | 'custom'
   clipVectorId?: string
+  clipVectorName?: string
+  clipGeometry?: unknown
   layerName?: string
   min?: string
   max?: string
@@ -161,11 +171,19 @@ interface Validation {
 }
 
 interface Props {
-  initial?: { datasetId: string; datasetType?: GeeDatasetType; title?: string } | null
+  initial?: {
+    datasetId: string
+    datasetType?: GeeDatasetType
+    title?: string
+    /** 有值 = 编辑已发布服务：用其数据源 + 算子链回填，提交走重新发布 */
+    service?: ServiceDto
+  } | null
   layers: Layer[]
   onClose: () => void
   onGoStart: () => void
-  onPublished: (service: ServiceDto) => void
+  onPublished: (service: ServiceDto, mode: 'created' | 'updated') => void
+  /** 编辑已发布服务时保留 getInfo 结果树入口 */
+  onViewInfo?: (service: ServiceDto) => void
 }
 
 let uidSeq = 0
@@ -260,6 +278,160 @@ function makeOp(
     case 'autovisualize': return { ...base, layerName: '', bands: '', palette: '' }
     default: return base
   }
+}
+
+/** 数组/单值 → 输入框里的逗号分隔文本（已发布配置里 bands/palette 是归一化列表） */
+const textList = (raw: unknown): string => {
+  if (Array.isArray(raw)) return raw.map((item) => String(item)).join(', ')
+  if (raw === null || raw === undefined) return ''
+  return String(raw)
+}
+
+const scalarText = (raw: unknown): string => (
+  raw === null || raw === undefined ? '' : String(raw)
+)
+
+interface FrozenVector {
+  id: string
+  name: string
+  geometry: unknown
+}
+
+const frozenVectorId = (params: Record<string, unknown>, fallback: string): string => {
+  const raw = params.vector_service_id
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : `frozen:${fallback}`
+}
+
+/** 已发布 GEE 服务里冻结的矢量范围（filterBounds 和自定义 clip 都算） */
+function frozenVectorsFromConfig(gee?: GeeServiceConfigDto | null): FrozenVector[] {
+  if (!gee) return []
+  const out: FrozenVector[] = []
+  const seen = new Set<string>()
+  const add = (params: Record<string, unknown>, fallback: string) => {
+    const geometry = params.geometry
+    if (!geometry || typeof geometry !== 'object') return
+    const id = frozenVectorId(params, fallback)
+    if (seen.has(id)) return
+    seen.add(id)
+    const rawName = params.vector_name
+    const name = typeof rawName === 'string' && rawName.trim()
+      ? rawName.trim()
+      : '已冻结的矢量范围'
+    out.push({ id, name, geometry })
+  }
+  for (const op of gee.operators) {
+    if (op.name === 'filterBounds') add(op.params, 'bounds')
+    else if (op.name === 'clip' && (op.params.mode ?? 'same') !== 'same') add(op.params, 'clip')
+  }
+  return out
+}
+
+/** 已发布 GEE 配置 → 发布弹窗的 UIOp 链：数据源算子吃回 filterDate/filterBounds/limit */
+function opsFromGeeConfig(
+  gee: GeeServiceConfigDto, frozenVectors: FrozenVector[],
+): UIOp[] {
+  const frozenById = new Map(frozenVectors.map((item) => [item.id, item]))
+  const resolveFrozen = (params: Record<string, unknown>, fallback: string) => {
+    const id = frozenVectorId(params, fallback)
+    const frozen = frozenById.get(id)
+    const geometry = params.geometry && typeof params.geometry === 'object'
+      ? params.geometry
+      : frozen?.geometry
+    const rawName = params.vector_name
+    const name = typeof rawName === 'string' && rawName.trim()
+      ? rawName.trim()
+      : frozen?.name
+    return { id, name, geometry }
+  }
+
+  let source: UIOp
+  if (gee.dataset_type === 'image_collection') {
+    let start = ''
+    let end = ''
+    let limit = '500'
+    let vector: { id: string; name?: string; geometry: unknown } = {
+      id: '', name: undefined, geometry: undefined,
+    }
+    for (const op of gee.operators) {
+      if (op.name === 'filterDate') {
+        start = scalarText(op.params.start)
+        end = scalarText(op.params.end)
+      } else if (op.name === 'filterBounds') {
+        vector = resolveFrozen(op.params, 'bounds')
+      } else if (op.name === 'limit') {
+        limit = scalarText(op.params.limit ?? 500)
+      }
+    }
+    source = {
+      uid: nextUid(), op: 'imageCollection', datasetId: gee.dataset_id,
+      start, end, vectorId: vector.id, vectorName: vector.name,
+      vectorGeometry: vector.geometry, limit,
+    }
+  } else {
+    source = { uid: nextUid(), op: 'image', datasetId: gee.dataset_id }
+  }
+
+  const rest: UIOp[] = []
+  for (const raw of gee.operators) {
+    const rawName = raw.name
+    if (rawName === 'filterDate' || rawName === 'filterBounds' || rawName === 'limit') continue
+    const name = rawName as OpName
+    if (isSourceOp(name) || !Object.prototype.hasOwnProperty.call(OP_META, name)) continue
+    const params = raw.params ?? {}
+    const uid = nextUid()
+    switch (name) {
+      case 'filterMetadata':
+        rest.push({
+          uid, op: name,
+          prop: scalarText(params.name ?? params.property),
+          metaOp: scalarText(params.op || 'equals'),
+          metaValue: scalarText(params.value),
+        })
+        break
+      case 'select':
+        rest.push({ uid, op: name, bands: textList(params.bands) })
+        break
+      case 'clip':
+        if ((params.mode ?? 'same') === 'same') {
+          rest.push({ uid, op: name, clipMode: 'same' })
+        } else {
+          const vector = resolveFrozen(params, 'clip')
+          rest.push({
+            uid, op: name, clipMode: 'custom',
+            clipVectorId: vector.id, clipVectorName: vector.name,
+            clipGeometry: vector.geometry,
+          })
+        }
+        break
+      case 'visualize': {
+        const vis = params.vis_params && typeof params.vis_params === 'object'
+          ? params.vis_params as Record<string, unknown>
+          : {}
+        rest.push({
+          uid, op: name,
+          layerName: scalarText(params.name),
+          bands: textList(params.bands ?? vis.bands),
+          min: textList(vis.min ?? params.min),
+          max: textList(vis.max ?? params.max),
+          gamma: textList(vis.gamma ?? params.gamma),
+          palette: textList(params.palette ?? vis.palette),
+        })
+        break
+      }
+      case 'autovisualize':
+        rest.push({
+          uid, op: name,
+          layerName: scalarText(params.name),
+          bands: textList(params.bands),
+          palette: textList(params.palette),
+        })
+        break
+      default:
+        rest.push({ uid, op: name })
+        break
+    }
+  }
+  return [source, ...rest]
 }
 
 function paramErrorOf(inst: UIOp, vectors: VectorChoice[],
@@ -452,15 +624,14 @@ function buildGeePayload(ops: UIOp[], vectors: VectorChoice[]): GeePayload | nul
   const operators: GeePayload['operators'] = []
   if (source.op === 'imageCollection') {
     const vector = source.vectorId ? byId.get(source.vectorId) : undefined
+    const boundsParams: Record<string, unknown> = {
+      vector_service_id: source.vectorId ?? '',
+      vector_name: source.vectorName ?? vector?.name ?? '',
+    }
+    if (source.vectorGeometry) boundsParams.geometry = source.vectorGeometry
     operators.push(
       { name: 'filterDate', params: { start: source.start ?? '', end: source.end ?? '' } },
-      {
-        name: 'filterBounds',
-        params: {
-          vector_service_id: source.vectorId ?? '',
-          vector_name: vector?.name ?? '',
-        },
-      },
+      { name: 'filterBounds', params: boundsParams },
       { name: 'limit', params: { limit: Number(source.limit) } },
     )
   }
@@ -481,13 +652,12 @@ function buildGeePayload(ops: UIOp[], vectors: VectorChoice[]): GeePayload | nul
           operators.push({ name: inst.op, params: { mode: 'same' } })
         } else {
           const vector = inst.clipVectorId ? byId.get(inst.clipVectorId) : undefined
-          operators.push({
-            name: inst.op,
-            params: {
-              mode: 'custom', vector_service_id: inst.clipVectorId ?? '',
-              vector_name: vector?.name ?? '',
-            },
-          })
+          const clipParams: Record<string, unknown> = {
+            mode: 'custom', vector_service_id: inst.clipVectorId ?? '',
+            vector_name: inst.clipVectorName ?? vector?.name ?? '',
+          }
+          if (inst.clipGeometry) clipParams.geometry = inst.clipGeometry
+          operators.push({ name: inst.op, params: clipParams })
         }
         break
       }
@@ -531,32 +701,63 @@ function VectorSelect(props: {
       <option value="">{props.placeholder ?? '选择地图上的矢量图层…'}</option>
       {props.choices.map((choice) => (
         <option key={choice.id} value={choice.id}>
-          {choice.name}（{choice.kindLabel}）
+          {choice.name}（{choice.kindLabel}{choice.frozen ? ' · 已冻结' : ''}）
         </option>
       ))}
     </select>
   )
 }
 
-export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublished }: Props) {
-  const vectors = useMemo<VectorChoice[]>(() => layers
-    .filter((layer) => layer.kind === 'vector' && layer.feature)
-    .map((layer) => {
-      const info = geometryKindLabel(layer.feature)
-      return {
-        id: layer.service.id,
-        name: layerTitle(layer),
+export function GeeServiceDialog({
+  initial, layers, onClose, onGoStart, onPublished, onViewInfo,
+}: Props) {
+  const editingService = initial?.service ?? null
+  const editingGee = editingService?.gee ?? null
+  const frozenVectors = useMemo(() => frozenVectorsFromConfig(editingGee), [editingGee])
+  const vectors = useMemo<VectorChoice[]>(() => {
+    const fromMap: VectorChoice[] = layers
+      .filter((layer) => layer.kind === 'vector' && layer.feature)
+      .map((layer) => {
+        const info = geometryKindLabel(layer.feature)
+        return {
+          id: layer.service.id,
+          name: layerTitle(layer),
+          kindLabel: info.label,
+          polygonOnly: info.polygonOnly,
+          hasGeometry: info.hasGeometry,
+        }
+      })
+    const seen = new Set(fromMap.map((item) => item.id))
+    for (const frozen of frozenVectors) {
+      if (seen.has(frozen.id)) continue
+      seen.add(frozen.id)
+      const info = geometryKindLabel(frozen.geometry)
+      fromMap.push({
+        id: frozen.id,
+        name: frozen.name,
         kindLabel: info.label,
         polygonOnly: info.polygonOnly,
         hasGeometry: info.hasGeometry,
-      }
-    }), [layers])
+        frozen: true,
+      })
+    }
+    return fromMap
+  }, [layers, frozenVectors])
+  const frozenById = useMemo(
+    () => new Map(frozenVectors.map((item) => [item.id, item])),
+    [frozenVectors])
+  const loadedOps = useMemo<UIOp[] | null>(() => (
+    editingGee ? opsFromGeeConfig(editingGee, frozenVectors) : null
+  ), [editingGee, frozenVectors])
+  const loadedSource = loadedOps?.find((item) => isSourceOp(item.op))
 
-  const initialSourceOp: OpName = initial?.datasetType === 'image' ? 'image' : 'imageCollection'
-  const [serviceName, setServiceName] = useState('')
-  const [ops, setOps] = useState<UIOp[]>(() => [
-    makeOp(initialSourceOp, vectors, { datasetId: initial?.datasetId ?? '' }),
-  ])
+  const initialSourceOp: OpName = editingGee
+    ? (editingGee.dataset_type === 'image' ? 'image' : 'imageCollection')
+    : (initial?.datasetType === 'image' ? 'image' : 'imageCollection')
+  const [serviceName, setServiceName] = useState(editingService?.name ?? '')
+  const [ops, setOps] = useState<UIOp[]>(() => (
+    loadedOps ?? [makeOp(initialSourceOp, vectors, { datasetId: initial?.datasetId ?? '' })]
+  ))
   const [selectedUid, setSelectedUid] = useState<string | null>(null)
   const [addOp, setAddOp] = useState<OpName | ''>('')
   const [submitting, setSubmitting] = useState(false)
@@ -573,9 +774,17 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   const [sessionError, setSessionError] = useState<string | null>(null)
   const [sessionTick, setSessionTick] = useState(0)
   const datasetRef = useRef<HTMLInputElement>(null)
-  const lastSourceId = useRef(initial?.datasetId ?? '')
-  const lastIcFilters = useRef({
-    start: '', end: '', vectorId: vectors[0]?.id ?? '', limit: '500',
+  const lastSourceId = useRef(loadedSource?.datasetId ?? initial?.datasetId ?? '')
+  const lastIcFilters = useRef<{
+    start: string; end: string; vectorId: string; limit: string
+    vectorGeometry?: unknown; vectorName?: string
+  }>({
+    start: loadedSource?.start ?? '',
+    end: loadedSource?.end ?? '',
+    vectorId: loadedSource?.vectorId ?? vectors[0]?.id ?? '',
+    limit: loadedSource?.limit ?? '500',
+    vectorGeometry: loadedSource?.vectorGeometry,
+    vectorName: loadedSource?.vectorName,
   })
 
   /* 打开弹窗先看 GEE 会话：未初始化就提示去开始页；正在初始化则 1s 轮询等它好 */
@@ -662,12 +871,21 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
       })
       if (addOp === 'imageCollection') {
         const saved = lastIcFilters.current
-        inst.start = saved.start
-        inst.end = saved.end
-        inst.vectorId = vectors.some((item) => item.id === saved.vectorId)
+        const vectorId = vectors.some((item) => item.id === saved.vectorId)
           ? saved.vectorId
           : (vectors[0]?.id ?? '')
+        inst.start = saved.start
+        inst.end = saved.end
+        inst.vectorId = vectorId
         inst.limit = saved.limit || '500'
+        if (vectorId === saved.vectorId && saved.vectorGeometry) {
+          inst.vectorGeometry = saved.vectorGeometry
+          inst.vectorName = saved.vectorName
+        } else {
+          const frozen = frozenById.get(vectorId)
+          inst.vectorGeometry = frozen?.geometry
+          inst.vectorName = frozen?.name
+        }
       }
       setOps((current) => [inst, ...current.filter((item) => !isSourceOp(item.op))])
       setSelectedUid(inst.uid)
@@ -682,17 +900,37 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
 
   const updateOp = (uid: string, patch: Partial<UIOp>) => {
     if (patch.datasetId !== undefined) lastSourceId.current = patch.datasetId
+    let nextPatch = patch
+    // 选到已发布时冻结的矢量范围：沿用原几何快照；换别的矢量则清空，重新从矢量服务取
+    if (patch.vectorId !== undefined && !('vectorGeometry' in patch)) {
+      const frozen = frozenById.get(patch.vectorId)
+      nextPatch = {
+        ...nextPatch,
+        vectorGeometry: frozen?.geometry,
+        vectorName: frozen?.name,
+      }
+    }
+    if (patch.clipVectorId !== undefined && !('clipGeometry' in patch)) {
+      const frozen = frozenById.get(patch.clipVectorId)
+      nextPatch = {
+        ...nextPatch,
+        clipGeometry: frozen?.geometry,
+        clipVectorName: frozen?.name,
+      }
+    }
     const target = ops.find((item) => item.uid === uid)
     if (target?.op === 'imageCollection') {
-      const next = { ...target, ...patch }
+      const next = { ...target, ...nextPatch }
       lastIcFilters.current = {
         start: next.start ?? '',
         end: next.end ?? '',
         vectorId: next.vectorId ?? '',
         limit: next.limit ?? '500',
+        vectorGeometry: next.vectorGeometry,
+        vectorName: next.vectorName,
       }
     }
-    setOps((current) => current.map((item) => (item.uid === uid ? { ...item, ...patch } : item)))
+    setOps((current) => current.map((item) => (item.uid === uid ? { ...item, ...nextPatch } : item)))
     setSubmitError(null)
   }
 
@@ -774,19 +1012,22 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
         setSubmitError('先添加数据源算子')
         return
       }
-      const service = await api.geeServiceCreate({
+      const body = {
         dataset_id: payload.dataset_id,
         dataset_type: payload.dataset_type,
         name: serviceName.trim() || undefined,
         operators: payload.operators,
-      })
-      onPublished(service)
+      }
+      const service = editingService
+        ? await api.geeServiceUpdate(editingService.id, body)
+        : await api.geeServiceCreate(body)
+      onPublished(service, editingService ? 'updated' : 'created')
     } catch (error) {
-      setSubmitError((error as Error).message || '发布失败')
+      setSubmitError((error as Error).message || (editingService ? '重新发布失败' : '发布失败'))
     } finally {
       setSubmitting(false)
     }
-  }, [canPublish, ops, onPublished, serviceName, vectors])
+  }, [canPublish, editingService, ops, onPublished, serviceName, vectors])
 
   const fieldProps = (inst: UIOp) => {
     const disabled = busy
@@ -822,7 +1063,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
             </label>
             <div className="mgis-gee-fieldrow">
               <label className="mgis-gee-field">
-                <span>空间范围（地图上的矢量图层）</span>
+                <span>空间范围（矢量图层）</span>
                 <VectorSelect value={inst.vectorId ?? ''} choices={vectors} disabled={disabled}
                               placeholder={vectors.length > 0 ? '选择矢量图层…' : '地图上还没有矢量图层'}
                               onChange={(value) => updateOp(inst.uid, { vectorId: value })} />
@@ -1132,7 +1373,9 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
   return (
     <Modal
       title="GEE 只读影像服务"
-      subtitle="数据源算子 + 算子链 · 输出瓦片图层或 getInfo 结果"
+      subtitle={editingService
+        ? `编辑已发布配置 · 改完重新发布（${editingService.name}）`
+        : '数据源算子 + 算子链 · 输出瓦片图层或 getInfo 结果'}
       width={780}
       onClose={onClose}
       footer={
@@ -1140,9 +1383,15 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
           <span className="mgis-gee-footnote">
             {validation.layers.length > 0
               ? `将产出 ${validation.layers.length} 个瓦片图层：${validation.layers.map((item) => item.name).join('、')}`
-              : '没有出图层算子：运行或发布后点击服务查看 getInfo 结果树'}
+              : `没有出图层算子：${editingService ? '重新发布后' : '运行或发布后'}点击服务查看 getInfo 结果树`}
           </span>
           <div className="mgis-gee-svc-actions">
+            {editingService && onViewInfo && (
+              <button type="button" className="mgis-btn" disabled={busy}
+                      onClick={() => onViewInfo(editingService)}>
+                查看 getInfo
+              </button>
+            )}
             <button type="button" className="mgis-btn" onClick={onClose} disabled={submitting}>
               取消
             </button>
@@ -1157,7 +1406,11 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
             <button type="button" className="mgis-btn mgis-btn-primary"
                     disabled={!canPublish} onClick={() => void submit()}>
               {submitting && <span className="mgis-gee-spinner is-small" aria-hidden="true" />}
-              <span>{submitting ? '正在校验并发布…' : '发布服务'}</span>
+              <span>
+                {submitting
+                  ? (editingService ? '正在校验并重新发布…' : '正在校验并发布…')
+                  : (editingService ? '重新发布' : '发布服务')}
+              </span>
             </button>
           </div>
         </div>
@@ -1171,7 +1424,7 @@ export function GeeServiceDialog({ initial, layers, onClose, onGoStart, onPublis
                 <label className="mgis-gee-field mgis-gee-svc-name">
                   <span>服务名称（可选）</span>
                   <input className="mgis-input" value={serviceName} disabled={busy}
-                         placeholder="留空用数据集 ID"
+                         placeholder={editingService ? '留空保持当前名称' : '留空用数据集 ID'}
                          onChange={(event) => setServiceName(event.target.value)} />
                 </label>
                 <span className="mgis-gee-svc-hint">

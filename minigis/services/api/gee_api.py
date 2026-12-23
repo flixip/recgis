@@ -7,6 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Body, HTTPException
 
+from minigis.catalog.publish import ServiceError
 from minigis.catalog.vector import VECTOR_MAX
 from minigis.gee import credentials as gee
 from minigis.gee import dataset_index
@@ -167,13 +168,8 @@ def api_gee_run(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         raise HTTPException(422, f"GEE 运行失败：{gee_runtime.clean_error(exc)}") from exc
 
 
-@router.post("/api/gee/services")
-def api_gee_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
-    """用 GEE 数据集 ID + 算子链发布一个只读影像服务。
-
-    本地类型校验之后还会把出图层链的 mapid（或 getInfo 的轻量探查）跑一次：
-    数据集不存在、波段写错、日期空结果这类问题直接以 422 返回，不留下坏服务。
-    """
+def _prepare_gee_config(body: dict[str, Any]) -> dict[str, Any]:
+    """校验 GEE 服务配置并补齐输出影像范围：发布与重新发布共用同一条校验路。"""
     try:
         operators = _enrich_geometries(body.get("operators"))
         config = gee_operators.validate_service_config(
@@ -191,9 +187,23 @@ def api_gee_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         config = gee_runtime.with_layer_bounds(config)
     except Exception:  # noqa: BLE001
         pass  # 补范围失败不该拦住发布；前端/地图会退回配置里的 AOI 范围
+    return config
+
+
+def _service_name(body: dict[str, Any]) -> str | None:
     raw_name = body.get("name")
-    name = raw_name.strip() if isinstance(raw_name, str) else None
-    service = state.SERVICES.create_gee(config, name=name or None)
+    return raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
+
+
+@router.post("/api/gee/services")
+def api_gee_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """用 GEE 数据集 ID + 算子链发布一个只读影像服务。
+
+    本地类型校验之后还会把出图层链的 mapid（或 getInfo 的轻量探查）跑一次：
+    数据集不存在、波段写错、日期空结果这类问题直接以 422 返回，不留下坏服务。
+    """
+    config = _prepare_gee_config(body)
+    service = state.SERVICES.create_gee(config, name=_service_name(body))
     cache_key = ("service", service.id, service.rev)
     try:
         gee_runtime.warm(config, cache_key)
@@ -204,6 +214,36 @@ def api_gee_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         detail = gee_runtime.clean_error(exc)
         raise HTTPException(422, f"GEE 校验失败：{detail}") from exc
     return service.to_dict()
+
+
+@router.put("/api/gee/services/{sid}")
+def api_gee_service_update(sid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """在已发布 GEE 服务上改数据源/算子链并重新发布（同 id，不新建服务）。
+
+    先按新配置校验并远程预热：失败直接 422，旧服务与旧瓦片保持可用；
+    成功才替换配置并升 rev，让地图按新 rev 换掉旧 mapid 与缓存。
+    """
+    service = state.SERVICES.get(sid)
+    if service is None:
+        raise HTTPException(404, "服务不存在")
+    if service.source != "gee" or not isinstance(service.gee, dict):
+        raise HTTPException(400, "这个服务不是 GEE 服务")
+    config = _prepare_gee_config(body)
+    next_rev = service.rev + 1
+    try:
+        gee_runtime.warm(config, ("service", service.id, next_rev))
+    except Exception as exc:  # noqa: BLE001
+        if isinstance(exc, gee_session.GeeSessionError):
+            raise HTTPException(409, str(exc)) from exc
+        detail = gee_runtime.clean_error(exc)
+        raise HTTPException(422, f"GEE 校验失败：{detail}") from exc
+    try:
+        updated = state.SERVICES.update_gee_config(sid, config, name=_service_name(body))
+    except KeyError:
+        raise HTTPException(404, "服务不存在") from None
+    except ServiceError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return updated.to_dict()
 
 
 @router.get("/api/services/{sid}/info")

@@ -138,6 +138,16 @@ export const api = {
     name?: string
   }) => request<ServiceDto>('/api/gee/services', json(body)),
 
+  /** 在已发布 GEE 服务上改数据源/算子链并重新发布（同 id，成功才替换并升 rev） */
+  geeServiceUpdate: (sid: string, body: {
+    dataset_id: string
+    dataset_type: GeeServiceConfigDto['dataset_type']
+    operators: Array<{ name: string; params: Record<string, unknown> }>
+    name?: string
+  }) => request<ServiceDto>(`/api/gee/services/${encodeURIComponent(sid)}`, {
+    ...json(body), method: 'PUT',
+  }),
+
   /** 发布前运行当前数据源 + 算子链看结果（不落盘服务，可反复运行） */
   geeRun: (body: {
     dataset_id: string

@@ -33,6 +33,7 @@ export function createLeafletAdapter(): MapAdapter {
   let map: L.Map | null = null
   const tiles = new Map<string, L.TileLayer>()
   const urls = new Map<string, string>()
+  const boundsKeys = new Map<string, string>()
   const shapes = new Map<string, L.GeoJSON>()
   let baseRef: { id: string; tiles: L.TileLayer[] } = { id: '', tiles: [] }
   let base: BaseMap | null = null
@@ -61,6 +62,9 @@ export function createLeafletAdapter(): MapAdapter {
     const target = map as L.Map
     const url = layer.tiles
     if (!url) return
+    // 数据范围也参与对比：GEE 重新发布后输出影像的 footprint 可能搬了地方，
+    // 老 TileLayer 的 bounds 还卡在旧范围上会把新视野里的瓦片全挡掉
+    const nextBoundsKey = layer.bounds ? JSON.stringify(layer.bounds) : ''
     let tile = tiles.get(layer.id)
     if (!tile) {
       tile = L.tileLayer(url, {
@@ -74,10 +78,20 @@ export function createLeafletAdapter(): MapAdapter {
       })
       tiles.set(layer.id, tile)
       urls.set(layer.id, url)
-    } else if (urls.get(layer.id) !== url) {
-      // 服务的 rev 变了（渲染改了）→ 模板变了 → 只重载这一层的瓦片
-      tile.setUrl(url)
-      urls.set(layer.id, url)
+      boundsKeys.set(layer.id, nextBoundsKey)
+    } else {
+      const boundsChanged = boundsKeys.get(layer.id) !== nextBoundsKey
+      if (boundsChanged) {
+        tile.options.bounds = layer.bounds ? L.latLngBounds(layer.bounds) : undefined
+        boundsKeys.set(layer.id, nextBoundsKey)
+      }
+      if (urls.get(layer.id) !== url) {
+        // 服务的 rev 变了（渲染改了）→ 模板变了 → 只重载这一层的瓦片
+        tile.setUrl(url)
+        urls.set(layer.id, url)
+      } else if (boundsChanged) {
+        tile.redraw()
+      }
     }
     if (layer.visible) {
       if (!target.hasLayer(tile)) tile.addTo(target)
@@ -138,6 +152,7 @@ export function createLeafletAdapter(): MapAdapter {
         map.removeLayer(tile)
         tiles.delete(id)
         urls.delete(id)
+        boundsKeys.delete(id)
         map.getPane(paneNameOf(id))?.remove()
       }
     }
@@ -195,6 +210,7 @@ export function createLeafletAdapter(): MapAdapter {
       map = null
       tiles.clear()
       urls.clear()
+      boundsKeys.clear()
       shapes.clear()
       baseRef = { id: '', tiles: [] }
     },
