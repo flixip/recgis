@@ -10,6 +10,7 @@ import { mapEngineOf } from '../view/map/engine'
 import { ZoomPad } from '../view/ZoomPad'
 import { AddDataDialog } from './AddDataDialog'
 import { GeeDatasetDialog } from './GeeDatasetDialog'
+import { GeeDownloadDialog, GeeDownloadTip, isDownloadActive } from './GeeDownloadDialog'
 import { GeeInfoDialog } from './GeeInfoDialog'
 import { GeeServiceDialog } from './GeeServiceDialog'
 import { FolderPicker } from './FolderPicker'
@@ -45,9 +46,8 @@ import {
 import { cornerAllowed, initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
 import type { Corner, LayerForm, RightTab, SideX } from './state/prefs'
 import type {
-  CogStateDto, Layer, MapDimension, MapDto, MapViewDto, RasterInfoDto, ResourceDto,
-  ServiceDto, TableDto,
-  TablePageDto, TableStateDto, VectorInfoDto,
+  CogStateDto, GeeDownloadJobDto, Layer, MapDimension, MapDto, MapViewDto, RasterInfoDto,
+  ResourceDto, ServiceDto, TableDto, TablePageDto, TableStateDto, VectorInfoDto,
 } from '../contract/types'
 
 /** 哪个 prefs 字段记着"这件控件落在哪个角"：挪的时候要看它是从哪挪过来的 */
@@ -304,6 +304,59 @@ export function App() {
   } | null>(null)
   /** GEE 服务 getInfo 结果树弹窗：无出图层服务点击直接打开；编辑面板也保留「查看 getInfo」入口 */
   const [geeInfoService, setGeeInfoService] = useState<ServiceDto | null>(null)
+  /** GEE 影像下载：面板可关，后台作业进度靠轮询；关掉后右下角 tip 继续看缩略进度 */
+  const [geeDownloadOpen, setGeeDownloadOpen] = useState(false)
+  const [geeDownloadJob, setGeeDownloadJob] = useState<GeeDownloadJobDto | null>(null)
+  const [geeDownloadDismissed, setGeeDownloadDismissed] = useState<string | null>(null)
+  const notifiedDownloads = useRef<Set<string>>(new Set())
+  const geeDownloadActive = isDownloadActive(geeDownloadJob)
+
+  // 挂载时读一次当前作业（页面刷新 / 后端已有任务都能接上）；有活动作业就轮询进度
+  useEffect(() => {
+    let cancelled = false
+    const load = async () => {
+      try {
+        const { job } = await api.geeDownloadCurrent()
+        if (!cancelled) setGeeDownloadJob(job)
+      } catch {
+        // 轮询失败不打扰用户，下一次再试
+      }
+    }
+    void load()
+    if (!geeDownloadActive) return () => { cancelled = true }
+    const timer = window.setInterval(() => { void load() }, 800)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [geeDownloadActive])
+
+  // 下载完成/失败只提示一次；完成时重读目录让新 GeoTIFF 出现在目录里
+  useEffect(() => {
+    const job = geeDownloadJob
+    if (!job || (job.status !== 'done' && job.status !== 'error')) return
+    const key = `${job.id}:${job.status}`
+    if (notifiedDownloads.current.has(key)) return
+    notifiedDownloads.current.add(key)
+    if (job.status === 'done') {
+      void refresh()
+      notify({ kind: 'ok', text: `GEE 影像已下载：${job.filename}` })
+    } else {
+      notify({ kind: 'error', text: `GEE 影像下载失败：${job.error ?? '未知错误'}` })
+    }
+  }, [geeDownloadJob, notify, refresh])
+
+  const startGeeDownload = useCallback(async (body: {
+    service_id: string
+    layer_id?: string
+    scale?: number
+    crs?: string
+    filename?: string
+  }) => {
+    const job = await api.geeDownloadStart(body)
+    setGeeDownloadJob(job)
+    setGeeDownloadDismissed(null)
+  }, [])
   /** 外面要「添加服务」那块：每按一次换一个数，功能区收到了就切到数据页并展开 */
   const [wantAddService, setWantAddService] = useState(0)
   const [serviceOpen, setServiceOpen] = useState<{ service: ServiceDto; tab?: ServiceTab } | null>(null)
@@ -1099,6 +1152,7 @@ export function App() {
               onPublishUrl={onPublishUrl}
               onSearchGeeDatasets={() => setGeeSearchOpen(true)}
               onPublishGeeService={() => setGeePublish({ initial: null })}
+              onDownloadGeeImage={() => setGeeDownloadOpen(true)}
               wantAddService={wantAddService}
               mode={mode}
               shareView={shareView}
@@ -1494,6 +1548,16 @@ export function App() {
           onGoStart={() => { window.location.href = '/?pane=gee' }} />
       )}
 
+      {/* GEE 影像下载：从已发布服务下拉选影像，填分辨率/坐标系/文件名，后台 geedim 分块下载 */}
+      {geeDownloadOpen && (
+        <GeeDownloadDialog
+          services={services}
+          job={geeDownloadJob}
+          onStart={startGeeDownload}
+          onClose={() => setGeeDownloadOpen(false)}
+          onGoStart={() => { window.location.href = '/?pane=gee' }} />
+      )}
+
       {/* 文件后台页：盖住整个工作台（地图留在后面渐隐），左栏一条导航、右栏一屏一件事 */}
       {backstage && (
         <Backstage doc={doc} layers={layers.length} services={services.length} camera={camera}
@@ -1570,6 +1634,14 @@ export function App() {
 
       {prefsOpen && (
         <PreferenceDialog prefs={prefs} onChange={updatePrefs} onClose={() => setPrefsOpen(false)} />
+      )}
+
+      {/* 下载面板关闭后的右下角缩略进度 tip：点一下重新打开面板，完成后自动刷新目录 */}
+      {!geeDownloadOpen && geeDownloadJob && geeDownloadDismissed !== geeDownloadJob.id && (
+        <GeeDownloadTip
+          job={geeDownloadJob}
+          onOpen={() => setGeeDownloadOpen(true)}
+          onDismiss={() => setGeeDownloadDismissed(geeDownloadJob.id)} />
       )}
     </div>
   )

@@ -7,7 +7,7 @@ import type {
   BrowseDto, ChartDataDto, ChartSpecDto, ChartSuggestionDto, ClassifyDto, CogStateDto,
   ConversionDto, Counts, DeletionDto, ExpressionDto, GeeAuthJobDto, GeeConnectivityDto,
   GeeCredentialDto, GeeDatasetIndexDto, GeeDatasetSearchDto, GeeDatasetType,
-  GeeServiceConfigDto, GeeServiceInfoDto, GeeRunResultDto, GeeSessionDto,
+  GeeDownloadJobDto, GeeServiceConfigDto, GeeServiceInfoDto, GeeRunResultDto, GeeSessionDto,
   LegendConfigDto, LegendDto, MapDimension, MapDto, MapLayoutDto, MapsDto, MosaicDto, RampDto, RasterInfoDto,
   ServiceDto, ShareViewDto, SpaceDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto,
   ToolInfoDto,
@@ -158,6 +158,19 @@ export const api = {
   /** GEE 服务最终 ee 对象的 getInfo() 结果：前端按 eerepr 对象树渲染 */
   geeServiceInfo: (serviceId: string) =>
     request<GeeServiceInfoDto>(`/api/services/${encodeURIComponent(serviceId)}/info`),
+
+  /** 从已发布 GEE 服务的输出图层下载 GeoTIFF 到当前目录（后台作业，轮询当前进度） */
+  geeDownloadStart: (body: {
+    service_id: string
+    layer_id?: string
+    scale?: number
+    crs?: string
+    filename?: string
+  }) => request<GeeDownloadJobDto>('/api/gee/downloads', json(body)),
+
+  /** 当前 / 最近一次 GEE 影像下载作业 */
+  geeDownloadCurrent: () =>
+    request<{ job: GeeDownloadJobDto | null }>('/api/gee/downloads/current'),
 
   /* -------------------------------------------------------- 地图与只读分享 */
 

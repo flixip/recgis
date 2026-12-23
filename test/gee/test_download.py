@@ -1,0 +1,185 @@
+"""GEE 影像下载：作业生命周期、参数整理与 API 校验（不触网，用假 runner 测）。"""
+from __future__ import annotations
+
+import threading
+
+import pytest
+from fastapi import HTTPException
+
+from minigis.catalog.catalog import Catalog
+from minigis.catalog.publish import ServiceStore
+from minigis.gee import download as gee_download
+from minigis.services.api import gee_api, state
+
+
+def _config() -> dict:
+    return {
+        "dataset_id": "COPERNICUS/S2_SR_HARMONIZED",
+        "dataset_type": "image_collection",
+        "operators": [],
+        "layers": [{
+            "id": "layer-1", "name": "自动拉伸 1", "kind": "autovisualize",
+            "bounds": [[31.5, 111.4], [32.6, 112.2]],
+        }],
+        "bounds": [[31.3, 110.3], [36.4, 116.7]],
+    }
+
+
+def test_download_manager_success_progress_and_unique_name(tmp_path):
+    work = tmp_path / "workspace"
+    work.mkdir()
+
+    def runner(job, on_event):
+        on_event(0, 2)
+        job.temp_path.write_bytes(b"fake-geotiff")
+        on_event(1, 2)
+        on_event(2, 2)
+
+    manager = gee_download.DownloadManager(runner=runner)
+    first = manager.start(
+        service_id="s1", service_name="S2", layer_id="layer-1", layer_name="自动拉伸 1",
+        config=_config(), root=work, scale=50, crs="EPSG:4326",
+    )
+    manager.wait_idle()
+    done = manager.current()
+    assert done["id"] == first["id"]
+    assert done["status"] == "done"
+    assert done["progress"] == 100
+    assert (done["tiles_done"], done["tiles_total"]) == (2, 2)
+    assert done["bytes"] == len(b"fake-geotiff")
+    assert done["filename"] == "S2_自动拉伸 1.tif"
+    assert (work / done["filename"]).read_bytes() == b"fake-geotiff"
+    assert not (work / f".gee-download-{first['id']}.tif").exists()
+    assert manager.active() is None
+
+    # 同名再下载一次 -> 自动加 _2，不覆盖旧文件
+    manager.start(
+        service_id="s1", service_name="S2", layer_id="layer-1", layer_name="自动拉伸 1",
+        config=_config(), root=work,
+    )
+    manager.wait_idle()
+    assert manager.current()["filename"] == "S2_自动拉伸 1_2.tif"
+    assert (work / "S2_自动拉伸 1.tif").exists()
+
+
+def test_download_manager_rejects_concurrent_job(tmp_path):
+    work = tmp_path / "workspace"
+    work.mkdir()
+    gate = threading.Event()
+
+    def runner(job, on_event):
+        job.temp_path.write_bytes(b"tif")
+        gate.wait(5)
+
+    manager = gee_download.DownloadManager(runner=runner)
+    manager.start(
+        service_id="s1", service_name="S2", layer_id="layer-1", layer_name="图层",
+        config=_config(), root=work,
+    )
+    with pytest.raises(gee_download.DownloadBusyError):
+        manager.start(
+            service_id="s1", service_name="S2", layer_id="layer-1", layer_name="图层",
+            config=_config(), root=work,
+        )
+    gate.set()
+    manager.wait_idle()
+    assert manager.current()["status"] == "done"
+
+
+def test_download_manager_error_cleans_partial_file(tmp_path):
+    work = tmp_path / "workspace"
+    work.mkdir()
+
+    def runner(job, on_event):
+        on_event(0, 3)
+        job.temp_path.write_bytes(b"partial")
+        on_event(1, 3)
+        raise RuntimeError("network boom")
+
+    manager = gee_download.DownloadManager(runner=runner)
+    first = manager.start(
+        service_id="s1", service_name="S2", layer_id="layer-1", layer_name="图层",
+        config=_config(), root=work,
+    )
+    manager.wait_idle()
+    job = manager.current()
+    assert job["status"] == "error"
+    assert "network boom" in job["error"]
+    assert job["path"].endswith(".tif")
+    assert not (work / f".gee-download-{first['id']}.tif").exists()
+    assert not (work / job["filename"]).exists()
+    assert manager.active() is None
+
+
+def test_download_param_normalization():
+    assert gee_download.normalize_filename("  a/b:c?.tiff ", "x") == "a_b_c_.tif"
+    assert gee_download.normalize_filename("", "服务_图层") == "服务_图层.tif"
+    assert gee_download.normalize_scale(None) == 100.0
+    assert gee_download.normalize_scale("50") == 50.0
+    with pytest.raises(gee_download.DownloadError):
+        gee_download.normalize_scale(0)
+    with pytest.raises(gee_download.DownloadError):
+        gee_download.normalize_scale("abc")
+    assert gee_download.normalize_crs("") == "EPSG:4326"
+    assert gee_download.normalize_crs(" EPSG:32649 ") == "EPSG:32649"
+    with pytest.raises(gee_download.DownloadError):
+        gee_download.normalize_crs("EPSG:4326\nbad")
+
+
+def test_api_download_start_and_current(tmp_path, monkeypatch):
+    work = tmp_path / "workspace"
+    work.mkdir()
+    store = ServiceStore(tmp_path / "services.json")
+    service = store.create_gee(_config(), name="S2")
+    catalog = Catalog(work)
+    monkeypatch.setattr(state, "SERVICES", store)
+    monkeypatch.setattr(state, "CATALOG", catalog)
+    monkeypatch.setattr(gee_api.gee_session, "require_ee", lambda: None)
+
+    def runner(job, on_event):
+        on_event(0, 1)
+        job.temp_path.write_bytes(b"tif-bytes")
+        on_event(1, 1)
+
+    manager = gee_download.DownloadManager(runner=runner)
+    monkeypatch.setattr(gee_download, "MANAGER", manager)
+
+    started = gee_api.api_gee_download_start({
+        "service_id": service.id, "scale": 30, "crs": "EPSG:32649", "filename": "自定义",
+    })
+    manager.wait_idle()
+    current = gee_api.api_gee_download_current()["job"]
+    assert current["id"] == started["id"]
+    assert current["status"] == "done"
+    assert current["scale"] == 30.0
+    assert current["crs"] == "EPSG:32649"
+    assert current["filename"] == "自定义.tif"
+    assert (work / "自定义.tif").read_bytes() == b"tif-bytes"
+
+
+def test_api_download_validation_errors(tmp_path, monkeypatch):
+    work = tmp_path / "workspace"
+    work.mkdir()
+    store = ServiceStore(tmp_path / "services.json")
+    service = store.create_gee(_config(), name="S2")
+    no_layer = store.create_gee({"dataset_id": "X/Y", "layers": []}, name="NoLayer")
+    monkeypatch.setattr(state, "SERVICES", store)
+    monkeypatch.setattr(state, "CATALOG", Catalog(work))
+    monkeypatch.setattr(gee_api.gee_session, "require_ee", lambda: None)
+    monkeypatch.setattr(gee_download, "MANAGER", gee_download.DownloadManager(runner=lambda j, cb: None))
+
+    with pytest.raises(HTTPException) as caught:
+        gee_api.api_gee_download_start({"service_id": "missing"})
+    assert caught.value.status_code == 404
+
+    with pytest.raises(HTTPException) as caught:
+        gee_api.api_gee_download_start({"service_id": no_layer.id})
+    assert caught.value.status_code == 422
+
+    with pytest.raises(HTTPException) as caught:
+        gee_api.api_gee_download_start({"service_id": service.id, "scale": -1})
+    assert caught.value.status_code == 422
+
+    with pytest.raises(HTTPException) as caught:
+        gee_api.api_gee_download_start({"service_id": service.id, "layer_id": "nope"})
+    assert caught.value.status_code == 422

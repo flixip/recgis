@@ -245,6 +245,37 @@ export interface GeeRunResultDto {
   info: unknown
 }
 
+export type GeeDownloadStatus =
+  | 'queued'
+  | 'preparing'
+  | 'downloading'
+  | 'finalizing'
+  | 'done'
+  | 'error'
+
+/** GEE 影像下载作业：后端单活动作业，前端靠轮询 GET /api/gee/downloads/current 拿进度 */
+export interface GeeDownloadJobDto {
+  id: string
+  service_id: string
+  service_name: string
+  layer_id: string
+  layer_name: string
+  filename: string
+  path: string
+  scale: number
+  crs: string
+  status: GeeDownloadStatus
+  /** 0–100 整数；准备 / 瓦片 / 收尾分阶段推进 */
+  progress: number
+  tiles_done: number
+  tiles_total: number
+  bytes: number
+  error: string | null
+  created_at: number
+  updated_at: number
+  finished_at: number | null
+}
+
 /** 地图上的一层：一个服务 = 一层（显示参数在这里，不在服务里）。
  *
  * 数组顺序 = 叠放顺序（0 在最下）。tiles 是"服务 + rev"派生出来的快照，

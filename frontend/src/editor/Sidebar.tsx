@@ -13,7 +13,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  BackIcon, BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, FolderIcon, FolderOpenIcon,
+  BackIcon, BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, DownloadIcon, FolderIcon, FolderOpenIcon,
   FormulaIcon, GearIcon, GlobeIcon, LocateIcon, MapIcon, MinusIcon, MosaicIcon, MoonIcon, PanelIcon,
   PlusIcon, PublishIcon, RefreshIcon, SaveIcon, SearchIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
   TableIcon, ToolIcon, XIcon,
@@ -203,6 +203,8 @@ export function NavBar(props: {
   onSearchGeeDatasets: () => void
   /** GEE 服务：手填数据集 ID + 算子链发布只读影像服务 */
   onPublishGeeService: () => void
+  /** GEE 影像下载：从已发布 GEE 服务下载 GeoTIFF（后台作业 + 进度 tip） */
+  onDownloadGeeImage: () => void
   /** 外面（目录里的 +）要把「添加服务」那块叫出来时，换一个数传进来 */
   wantAddService?: number
 
@@ -488,6 +490,9 @@ export function NavBar(props: {
                 <RButton icon={<PublishIcon size={17} />} label="发布服务"
                          title="GEE 数据集 ID + 算子链，发布只读影像服务"
                          onClick={props.onPublishGeeService} />
+                <RButton icon={<DownloadIcon size={17} />} label="下载影像"
+                         title="从已发布 GEE 服务下载 GeoTIFF 到目录"
+                         onClick={props.onDownloadGeeImage} />
               </RGroup>
               <span className="mgis-rsep" />
               <RGroup name="底图" dock={pop === 'base' && (

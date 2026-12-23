@@ -11,6 +11,7 @@ from minigis.catalog.publish import ServiceError
 from minigis.catalog.vector import VECTOR_MAX
 from minigis.gee import credentials as gee
 from minigis.gee import dataset_index
+from minigis.gee import download as gee_download
 from minigis.gee import operators as gee_operators
 from minigis.gee import service_runtime as gee_runtime
 from minigis.gee import session as gee_session
@@ -261,3 +262,71 @@ def api_gee_service_info(sid: str) -> dict[str, Any]:
     except gee_operators.GeeRuntimeError as exc:
         raise HTTPException(502, gee_runtime.clean_error(exc)) from exc
     return {"service": service.to_dict(), **data}
+
+
+@router.get("/api/gee/downloads/current")
+def api_gee_download_current() -> dict[str, Any]:
+    """当前 / 最近一次 GEE 影像下载作业；前端轮询这个接口推进度。"""
+    return {"job": gee_download.MANAGER.current()}
+
+
+@router.post("/api/gee/downloads")
+def api_gee_download_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """从一个已发布的 GEE 服务输出图层下载 GeoTIFF 到目录（后台线程 + 进度轮询）。"""
+    sid = str(body.get("service_id") or "").strip()
+    if not sid:
+        raise HTTPException(422, "先选择一个已发布的 GEE 服务")
+    service = state.SERVICES.get(sid)
+    if service is None:
+        raise HTTPException(404, "服务不存在")
+    if service.source != "gee" or not isinstance(service.gee, dict):
+        raise HTTPException(400, "这个服务不是 GEE 服务")
+    layers = [layer for layer in (service.gee.get("layers") or []) if isinstance(layer, dict)]
+    if not layers:
+        raise HTTPException(422, "这个服务没有输出图层，无法下载影像（发布时需要出图层算子）")
+
+    want_layer = str(body.get("layer_id") or "").strip()
+    layer = next(
+        (item for item in layers if str(item.get("id") or "") == want_layer), None)
+    if layer is None:
+        if want_layer:
+            raise HTTPException(422, "所选输出图层不在这个服务里")
+        layer = layers[0]
+    layer_id = str(layer.get("id") or "")
+    layer_name = str(layer.get("name") or layer_id or "图层")
+
+    bounds = layer.get("bounds") or service.gee.get("bounds")
+    try:
+        gee_download.region_from_bounds(bounds)
+        # 参数先校验一遍，避免作业排进去之后才失败
+        gee_download.normalize_scale(body.get("scale"))
+        gee_download.normalize_crs(body.get("crs"))
+    except gee_download.DownloadError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+    roots = list(getattr(state.CATALOG, "roots", []) or [])
+    if not roots:
+        raise HTTPException(409, "目录里还没有挂载文件夹，先把一个文件夹接入目录再下载")
+    root = Path(str(roots[0]))
+
+    try:
+        gee_session.require_ee()
+    except gee_session.GeeSessionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+    try:
+        return gee_download.MANAGER.start(
+            service_id=service.id,
+            service_name=service.name,
+            layer_id=layer_id,
+            layer_name=layer_name,
+            config=service.gee,
+            root=root,
+            scale=body.get("scale"),
+            crs=body.get("crs"),
+            filename=body.get("filename"),
+        )
+    except gee_download.DownloadBusyError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except gee_download.DownloadError as exc:
+        raise HTTPException(422, str(exc)) from exc
