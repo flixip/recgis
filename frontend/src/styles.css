@@ -2902,7 +2902,11 @@ body {
 .mgis-gee-footnote { font-size: var(--mgis-fs-xs); line-height: 1.5; color: var(--mgis-text-faint); }
 
 /* GEE 项目资产面板：浏览项目 Assets 并直接发布 */
-.mgis-gee-assets { display: flex; flex-direction: column; gap: 10px; }
+.mgis-gee-assets {
+  flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px;
+  padding: 12px 14px 14px;
+}
+.mgis-gee-assets > :not(.mgis-gee-asset-list) { flex: none; }
 .mgis-gee-assets-head {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
 }
@@ -2931,8 +2935,12 @@ body {
 }
 .mgis-gee-crumb:hover:not(:disabled) { background: var(--mgis-accent-soft); }
 .mgis-gee-crumb:disabled { color: var(--mgis-text-strong); font-weight: 600; cursor: default; }
-.mgis-gee-asset-list { display: flex; flex-direction: column; gap: 8px; }
+.mgis-gee-asset-list {
+  flex: 1; min-height: 0; overflow-y: auto; padding-right: 2px;
+  display: flex; flex-direction: column; gap: 8px;
+}
 .mgis-gee-asset {
+  flex: none;
   display: flex; align-items: flex-start; gap: 10px; padding: 10px;
   border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
   background: var(--mgis-surface);
