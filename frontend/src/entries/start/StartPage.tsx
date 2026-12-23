@@ -1063,9 +1063,11 @@ export function StartPage() {
               const source = service.source === 'external'
                 ? '外部服务'
                 : service.source === 'gee'
-                  ? (service.gee && service.gee.layers.length > 0
-                    ? `GEE · ${service.gee.layers.length} 个输出图层`
-                    : 'GEE 结果服务')
+                  ? (service.kind === 'vector'
+                    ? 'GEE 矢量资产 · 本地 GeoJSON 快照'
+                    : (service.gee && service.gee.layers.length > 0
+                      ? `GEE · ${service.gee.layers.length} 个输出图层`
+                      : 'GEE 结果服务'))
                   : tail(service.path ?? '', 2)
               const on = selectedService?.id === service.id
               return (
@@ -1074,7 +1076,7 @@ export function StartPage() {
                         title={(service.source === 'external'
                           ? service.url
                           : service.source === 'gee'
-                            ? `GEE 数据集：${service.gee?.dataset_id ?? ''}`
+                            ? `${service.kind === 'vector' ? 'GEE 矢量资产' : 'GEE 数据集'}：${service.gee?.dataset_id ?? ''}`
                             : service.path) ?? ''}
                         aria-pressed={on}
                         onClick={() => setSelectedServiceId(service.id)}
@@ -1594,16 +1596,19 @@ export function StartPage() {
 
   const detailPane = detailService ? (() => {
     const isGee = detailService.source === 'gee'
+    const isGeeVector = isGee && detailService.kind === 'vector'
     const geeLayerCount = detailService.gee?.layers.length ?? 0
-    const renderValue = isGee
-      ? (geeLayerCount > 0
-        ? `GEE 只读瓦片（${geeLayerCount} 个输出图层）`
-        : '无瓦片图层 · 点击查看 getInfo 结果树')
-      : detailService.source === 'external'
-        ? '外部 XYZ 瓦片（只读）'
-        : detailService.mode ? (MODE_LABEL[detailService.mode] ?? detailService.mode)
-          : detailService.kind === 'vector' || detailService.kind === 'table'
-            ? '无（不走栅格渲染）' : '—'
+    const renderValue = isGeeVector
+      ? 'GEE 矢量资产（本地 GeoJSON 快照）'
+      : isGee
+        ? (geeLayerCount > 0
+          ? `GEE 只读瓦片（${geeLayerCount} 个输出图层）`
+          : '无瓦片图层 · 点击查看 getInfo 结果树')
+        : detailService.source === 'external'
+          ? '外部 XYZ 瓦片（只读）'
+          : detailService.mode ? (MODE_LABEL[detailService.mode] ?? detailService.mode)
+            : detailService.kind === 'vector' || detailService.kind === 'table'
+              ? '无（不走栅格渲染）' : '—'
     return (
       <div className="bs-detail" role="dialog" aria-modal="true"
            aria-label={`服务详情：${detailService.name}`}>
@@ -1627,9 +1632,11 @@ export function StartPage() {
               <dd>{KIND_LABEL[detailService.kind]}（{detailService.kind}）</dd>
               <dt>来源</dt>
               <dd>
-                {isGee
-                  ? 'GEE 只读影像服务 · 数据集 ID + 算子链'
-                  : detailService.source === 'external' ? '外部服务 · XYZ 模板' : '本地文件'}
+                {isGeeVector
+                  ? 'GEE 矢量资产服务 · 发布时冻结的本地 GeoJSON 快照与 getInfo'
+                  : isGee
+                    ? 'GEE 只读影像服务 · 数据集 ID + 算子链'
+                    : detailService.source === 'external' ? '外部服务 · XYZ 模板' : '本地文件'}
               </dd>
               <dt>{isGee ? '数据集 ID' : detailService.source === 'external' ? 'URL 模板' : '真源路径'}</dt>
               <dd>

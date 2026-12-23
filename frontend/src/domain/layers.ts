@@ -57,7 +57,9 @@ export function moveLayer(current: Layer[], id: string, delta: number): Layer[] 
 
 /** 图层在列表里的显示名：普通层就是服务名；GEE 多图层服务是「服务名 · 输出图层名」 */
 export function layerTitle(layer: Layer): string {
-  return layer.sublayerName ? `${layer.service.name} · ${layer.sublayerName}` : layer.service.name
+  return layer.sublayerName && layer.sublayerName !== layer.service.name
+    ? `${layer.service.name} · ${layer.sublayerName}`
+    : layer.service.name
 }
 
 /** 服务被删后，只留下还活着的图层（按服务 id 判定，GEE 的多个子图层一起算）。 */

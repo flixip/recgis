@@ -10,6 +10,7 @@ import { mapEngineOf } from '../view/map/engine'
 import { ZoomPad } from '../view/ZoomPad'
 import { AddDataDialog } from './AddDataDialog'
 import { GeeDatasetDialog } from './GeeDatasetDialog'
+import { GeeAssetsDialog } from './GeeAssetsDialog'
 import { GeeDownloadDialog, GeeDownloadTip, isDownloadActive } from './GeeDownloadDialog'
 import { GeeInfoDialog } from './GeeInfoDialog'
 import { GeeServiceDialog } from './GeeServiceDialog'
@@ -82,6 +83,38 @@ async function layersOf(
   service: ServiceDto, onlySublayer?: string | null,
 ): Promise<{ layers: Layer[]; note: string }> {
   if (service.kind === 'table') throw new Error('表不进地图')
+  if (service.source === 'gee' && service.kind === 'vector') {
+    // GEE 项目矢量资产：发布时冻结了本地 GeoJSON 快照，入图与分享都读快照，不再向 GEE 取数
+    const gee = service.gee
+    if (!gee) throw new Error('GEE 矢量资产服务配置缺失')
+    const defs = gee.layers ?? []
+    const def = onlySublayer
+      ? defs.find((item) => item.id === onlySublayer)
+      : defs[0]
+    if (onlySublayer && !def) throw new Error('这个 GEE 输出图层已经不在服务里了')
+    if (!def) throw new Error('GEE 矢量资产服务没有输出图层')
+    const dto = await api.serviceFeatures(service.id)
+    const bounds = def.bounds ?? gee.bounds
+    return {
+      layers: [{
+        id: layerIdOf(service.id, def.id),
+        service,
+        sublayer: def.id,
+        sublayerName: def.name,
+        kind: 'vector',
+        visible: true,
+        opacity: 1,
+        spec: null,
+        feature: dto.geojson,
+        tiles: '',
+        color: LAYER_COLORS[0],
+        ...(bounds ? { bounds } : {}),
+      }],
+      note: dto.truncated
+        ? `已加入 GEE 矢量资产：${service.name}（前 ${dto.returned} 个要素，快照已截断）`
+        : `已加入 GEE 矢量资产：${service.name}（${dto.returned} 个要素）`,
+    }
+  }
   if (service.source === 'gee') {
     const gee = service.gee
     if (!gee) throw new Error('GEE 服务配置缺失')
@@ -293,6 +326,8 @@ export function App() {
   const [addDataOpen, setAddDataOpen] = useState(false)
   /** GEE 数据集检索：使用本地索引离线查询 */
   const [geeSearchOpen, setGeeSearchOpen] = useState(false)
+  /** GEE 项目资产：查看当前项目下 Assets 并直接发布成服务 */
+  const [geeAssetsOpen, setGeeAssetsOpen] = useState(false)
   /** GEE 服务面板的初始状态：空表单、检索结果预填，或已发布服务回填（重新发布） */
   const [geePublish, setGeePublish] = useState<{
     initial: {
@@ -728,7 +763,7 @@ export function App() {
   /** 服务的「更多/详情」：GEE 服务打开发布弹窗并按已发布配置回填（改条件重新发布），其它走服务详情 */
   const openServiceDetails = (service: ServiceDto) => {
     if (service.source === 'gee') {
-      if (!service.gee) {
+      if (!service.gee || service.gee.dataset_type === 'table' || service.kind === 'vector') {
         setGeeInfoService(service)
         return
       }
@@ -1151,6 +1186,7 @@ export function App() {
               onAddData={() => setAddDataOpen(true)}
               onPublishUrl={onPublishUrl}
               onSearchGeeDatasets={() => setGeeSearchOpen(true)}
+              onOpenGeeAssets={() => setGeeAssetsOpen(true)}
               onPublishGeeService={() => setGeePublish({ initial: null })}
               onDownloadGeeImage={() => setGeeDownloadOpen(true)}
               wantAddService={wantAddService}
@@ -1524,6 +1560,21 @@ export function App() {
             setGeeSearchOpen(false)
             setGeePublish({ initial: payload })
           }} />
+      )}
+
+      {/* GEE 项目资产：浏览当前项目 Assets，矢量冻结本地快照、单景影像发布只读影像服务 */}
+      {geeAssetsOpen && (
+        <GeeAssetsDialog
+          onClose={() => setGeeAssetsOpen(false)}
+          onPublished={(service) => {
+            setGeeAssetsOpen(false)
+            onGeePublished(service)
+          }}
+          onConfigureCollection={(payload) => {
+            setGeeAssetsOpen(false)
+            setGeePublish({ initial: payload })
+          }}
+          onGoStart={() => { window.location.href = '/?pane=gee' }} />
       )}
 
       {/* GEE 只读影像服务：数据集 ID + 算子链；published 后网关返回服务并直接入图/看结果树 */}

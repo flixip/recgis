@@ -2857,6 +2857,10 @@ body {
 .mgis-gee-type.is-table {
   color: var(--mgis-tag-text); background: var(--mgis-tag-bg); border-color: var(--mgis-tag-bg);
 }
+.mgis-gee-type.is-vector {
+  color: var(--mgis-accent); background: var(--mgis-accent-soft);
+  border-color: var(--mgis-accent-soft-line);
+}
 .mgis-gee-hit-id {
   font-size: var(--mgis-fs-sm); line-height: 1.5; color: var(--mgis-text-mid);
   overflow-wrap: anywhere;
@@ -2897,10 +2901,80 @@ body {
 .mgis-gee-footer { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .mgis-gee-footnote { font-size: var(--mgis-fs-xs); line-height: 1.5; color: var(--mgis-text-faint); }
 
+/* GEE 项目资产面板：浏览项目 Assets 并直接发布 */
+.mgis-gee-assets { display: flex; flex-direction: column; gap: 10px; }
+.mgis-gee-assets-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.mgis-gee-assets-project {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px;
+  font-size: var(--mgis-fs); color: var(--mgis-text-mid);
+}
+.mgis-gee-assets-project code {
+  padding: 1px 5px; border-radius: var(--mgis-radius-xs);
+  font-family: Consolas, "Courier New", monospace; font-size: var(--mgis-fs-sm);
+  color: var(--mgis-text-title); background: var(--mgis-surface-chip);
+  overflow-wrap: anywhere;
+}
+.mgis-gee-assets-count { font-size: var(--mgis-fs-sm); color: var(--mgis-text-faint); }
+.mgis-gee-assets-tools { flex: none; display: flex; align-items: center; gap: 6px; }
+.mgis-gee-assets-tools .mgis-btn { display: inline-flex; align-items: center; gap: 5px; }
+.mgis-gee-assets-crumbs {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 2px;
+  font-size: var(--mgis-fs-sm); line-height: 1.5; color: var(--mgis-text-faint);
+}
+.mgis-gee-crumb-item { display: inline-flex; align-items: center; gap: 2px; color: var(--mgis-text-faint); }
+.mgis-gee-crumb {
+  border: 0; padding: 2px 5px; border-radius: var(--mgis-radius-xs);
+  background: transparent; color: var(--mgis-accent);
+  font-size: inherit; line-height: 1.5; cursor: pointer;
+}
+.mgis-gee-crumb:hover:not(:disabled) { background: var(--mgis-accent-soft); }
+.mgis-gee-crumb:disabled { color: var(--mgis-text-strong); font-weight: 600; cursor: default; }
+.mgis-gee-asset-list { display: flex; flex-direction: column; gap: 8px; }
+.mgis-gee-asset {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px;
+  border: 1px solid var(--mgis-line); border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface);
+}
+.mgis-gee-asset:hover { border-color: var(--mgis-line-strong); background: var(--mgis-surface-3); }
+.mgis-gee-asset.is-folder { cursor: pointer; }
+.mgis-gee-asset-icon {
+  flex: none; width: 32px; height: 32px; margin-top: 1px;
+  display: flex; align-items: center; justify-content: center;
+  border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface-chip); color: var(--mgis-text-weak);
+}
+.mgis-gee-asset-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mgis-gee-asset-titleline { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 8px; }
+.mgis-gee-asset-title {
+  font-size: var(--mgis-fs-lg); font-weight: 600; line-height: 1.4;
+  color: var(--mgis-text-strong); overflow-wrap: anywhere;
+}
+.mgis-gee-asset-id {
+  font-size: var(--mgis-fs-sm); line-height: 1.5; color: var(--mgis-text-mid);
+  overflow-wrap: anywhere;
+}
+.mgis-gee-asset-id code { font-family: Consolas, "Courier New", monospace; font-size: var(--mgis-fs-sm); }
+.mgis-gee-asset-meta {
+  display: flex; flex-wrap: wrap; gap: 2px 10px;
+  font-size: var(--mgis-fs-sm); line-height: 1.5; color: var(--mgis-text-weak);
+}
+.mgis-gee-asset-error {
+  margin-top: 2px; font-size: var(--mgis-fs-sm); line-height: 1.5;
+  color: var(--mgis-danger); overflow-wrap: anywhere;
+}
+.mgis-gee-asset-side { flex: none; display: flex; align-items: center; gap: 6px; padding-top: 1px; }
+.mgis-gee-asset-side .mgis-btn {
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+
 @container panel (max-width: 620px) {
   .mgis-gee-toolbar { align-items: flex-start; flex-direction: column; }
   .mgis-gee-searchrow .mgis-btn { padding: 0 10px; }
   .mgis-gee-footer { align-items: flex-start; }
+  .mgis-gee-asset { flex-wrap: wrap; }
+  .mgis-gee-asset-side { width: 100%; padding-left: 42px; }
 }
 @container panel (max-width: 420px) {
   .mgis-gee-hit-thumb { display: none; }
@@ -2908,6 +2982,7 @@ body {
   .mgis-gee-searchrow .mgis-btn { width: 100%; }
   .mgis-gee-footer { flex-direction: column; align-items: stretch; }
   .mgis-gee-footer .mgis-btn { align-self: flex-end; }
+  .mgis-gee-asset-side { padding-left: 0; }
 }
 
 /* ---------------------------------------------------------- GEE 只读影像服务 */

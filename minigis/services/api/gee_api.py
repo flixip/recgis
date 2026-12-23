@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, HTTPException
 
 from minigis.catalog.publish import ServiceError
 from minigis.catalog.vector import VECTOR_MAX
+from minigis.gee import assets as gee_assets
 from minigis.gee import credentials as gee
 from minigis.gee import dataset_index
 from minigis.gee import download as gee_download
@@ -141,6 +142,102 @@ def _enrich_geometries(operators: Any) -> Any:
 
 
 
+# ------------------------------------------------------------ GEE 项目资产（Assets）
+
+@router.get("/api/gee/assets")
+def api_gee_assets(parent: str | None = None) -> dict[str, Any]:
+    """列出当前 GEE 项目资产目录（一次 listAssets 分页，不逐项查元数据）。"""
+    try:
+        return gee_assets.list_project_assets(parent)
+    except gee_session.GeeSessionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (gee_assets.GeeAssetError, gee_operators.GeeConfigError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except gee_operators.GeeRuntimeError as exc:
+        raise HTTPException(422, gee_runtime.clean_error(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(502, f"列出 GEE 资产失败：{gee_runtime.clean_error(exc)}") from exc
+
+
+@router.post("/api/gee/assets/publish")
+def api_gee_asset_publish(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """把当前 GEE 项目下的资产直接发布成服务。
+
+    - TABLE（矢量）：发布时取 GeoJSON / getInfo 冻结成本地快照，服务 kind=vector；
+    - IMAGE（栅格）：发布为只读 GEE 影像服务，默认带一个 autovisualize 出图层；
+    - FOLDER / IMAGE_COLLECTION：不在这里零配置发布，提示走对应入口。
+    """
+    asset_id = str(body.get("asset_id") or "").strip()
+    if not asset_id:
+        raise HTTPException(422, "缺少资产 ID")
+    name = _service_name(body)
+    try:
+        meta, _project = gee_assets.inspect_asset(asset_id)
+    except gee_session.GeeSessionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (gee_assets.GeeAssetError, gee_operators.GeeConfigError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except gee_operators.GeeRuntimeError as exc:
+        raise HTTPException(422, gee_runtime.clean_error(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(422, f"读取 GEE 资产失败：{gee_runtime.clean_error(exc)}") from exc
+
+    kind = meta["type"]
+    if kind == "FOLDER":
+        raise HTTPException(422, "文件夹不能发布为服务，请展开后选择里面的资产")
+    if kind == "IMAGE_COLLECTION":
+        raise HTTPException(
+            422, "影像集合资产请在「发布服务」里先配置时间范围与空间范围等筛选算子后再发布")
+
+    snapshot: dict[str, Any] | None = None
+    service: Any = None
+    try:
+        if kind == "TABLE":
+            snapshot = gee_assets.snapshot_vector_asset(
+                asset_id, state.SERVICES.snapshot_dir())
+            service = state.SERVICES.create_gee(
+                snapshot["config"], name=name, kind="vector",
+                path=snapshot["snapshot_path"])
+            saved = state.SERVICES.update_gee_run(service.id, snapshot["record"])
+            if saved is not None:
+                service = saved
+        elif kind == "IMAGE":
+            config, display = gee_assets.image_asset_config(asset_id, name=name)
+            service = state.SERVICES.create_gee(config, name=name or display)
+            record = gee_runtime.freeze_run(config, ("service", service.id, service.rev))
+            saved = state.SERVICES.update_gee_run(service.id, record)
+            if saved is not None:
+                service = saved
+        else:
+            raise HTTPException(422, f"暂不支持发布这种类型的资产（{kind}）")
+    except HTTPException:
+        if service is not None:
+            state.SERVICES.delete(service.id)
+        elif snapshot is not None:
+            _unlink_snapshot(snapshot.get("snapshot_path"))
+        raise
+    except Exception as exc:  # noqa: BLE001
+        if service is not None:
+            state.SERVICES.delete(service.id)
+        elif snapshot is not None:
+            _unlink_snapshot(snapshot.get("snapshot_path"))
+        if isinstance(exc, gee_session.GeeSessionError):
+            raise HTTPException(409, str(exc)) from exc
+        if isinstance(exc, gee_assets.GeeAssetError):
+            raise HTTPException(422, str(exc)) from exc
+        detail = gee_runtime.clean_error(exc)
+        raise HTTPException(422, f"发布资产失败：{detail}") from exc
+    return service.to_dict()
+
+
+def _unlink_snapshot(path: Any) -> None:
+    try:
+        if path:
+            Path(str(path)).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 @router.post("/api/gee/run")
 def api_gee_run(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     """发布前按当前数据源 + 算子链运行一次，返回图层预览或 getInfo 结果。
@@ -209,6 +306,8 @@ def _ensure_gee_record(service: Any) -> dict[str, Any]:
     record = _record_from_service(service)
     if record is not None:
         return record
+    if service.kind == "vector":
+        raise gee_operators.GeeRuntimeError("矢量资产服务缺少冻结的运行记录，请从资产面板重新发布")
     gee_session.require_ee()
     # 旧服务补冻结只需要 getInfo / 波段 / 范围，不重跑耗时的 mapid 预热
     record = gee_runtime.freeze_run(
@@ -263,6 +362,8 @@ def api_gee_service_update(sid: str, body: dict[str, Any] = Body(...)) -> dict[s
         raise HTTPException(404, "服务不存在")
     if service.source != "gee" or not isinstance(service.gee, dict):
         raise HTTPException(400, "这个服务不是 GEE 服务")
+    if service.kind == "vector":
+        raise HTTPException(400, "矢量资产服务不支持改算子链重新发布，请从资产面板重新发布")
     config = _prepare_gee_config(body)
     cache_rev = service.rev + (1 if config != service.gee else 0)
     try:
@@ -317,6 +418,8 @@ def api_gee_layer_bands(sid: str, layer_id: str) -> dict[str, Any]:
         raise HTTPException(404, "服务不存在")
     if service.source != "gee" or not isinstance(service.gee, dict):
         raise HTTPException(400, "这个服务不是 GEE 服务")
+    if service.kind == "vector":
+        raise HTTPException(422, "矢量资产服务没有多波段影像，不能下载 GeoTIFF")
     layers = [layer for layer in (service.gee.get("layers") or []) if isinstance(layer, dict)]
     if not any(str(layer.get("id") or "") == layer_id for layer in layers):
         raise HTTPException(404, "输出图层不存在")
@@ -362,6 +465,8 @@ def api_gee_download_start(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
         raise HTTPException(404, "服务不存在")
     if service.source != "gee" or not isinstance(service.gee, dict):
         raise HTTPException(400, "这个服务不是 GEE 服务")
+    if service.kind == "vector":
+        raise HTTPException(422, "矢量资产服务不是影像，不能下载 GeoTIFF")
     layers = [layer for layer in (service.gee.get("layers") or []) if isinstance(layer, dict)]
     if not layers:
         raise HTTPException(422, "这个服务没有输出图层，无法下载影像（发布时需要出图层算子）")

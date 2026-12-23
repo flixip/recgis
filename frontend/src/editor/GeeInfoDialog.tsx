@@ -134,7 +134,10 @@ function buildDictLabel(obj: Record<string, unknown>): string {
     case 'FeatureCollection': {
       const id = typeof obj.id === 'string' ? obj.id : (obj.id ? String(obj.id) : '')
       const idLabel = id ? ` ${id} ` : ''
-      const ncols = Array.isArray(obj.columns) ? obj.columns.length : 0
+      const ncols = Array.isArray(obj.columns)
+        ? obj.columns.length
+        : (obj.columns && typeof obj.columns === 'object'
+          ? Object.keys(obj.columns as Record<string, unknown>).length : 0)
       const nfeats = Array.isArray(obj.features) ? obj.features.length : 0
       return `FeatureCollection${idLabel} (${nfeats} ${nfeats === 1 ? 'element' : 'elements'}, `
         + `${ncols} ${ncols === 1 ? 'column' : 'columns'})`
@@ -291,20 +294,30 @@ export function GeeInfoDialog({ service, onClose, onGoStart }: Props) {
   useEffect(() => load(), [load, tick])
 
   const gee = service.gee
+  const isVectorAsset = service.kind === 'vector'
   const layerCount = gee?.layers.length ?? 0
   const frozen = data?.service.gee_run ?? service.gee_run
+  const typeLabel = isVectorAsset
+    ? '矢量资产'
+    : (gee?.dataset_type === 'image' ? '单景影像' : '影像集合')
   return (
     <Modal
       title={service.name}
-      subtitle={gee ? `GEE ${gee.dataset_type === 'image' ? '单景影像' : '影像集合'} · getInfo 结果树` : 'getInfo 结果树'}
+      subtitle={gee
+        ? (isVectorAsset
+          ? 'GEE 矢量资产 · 本地快照与 getInfo 结果树'
+          : `GEE ${typeLabel} · getInfo 结果树`)
+        : 'getInfo 结果树'}
       width={720}
       onClose={onClose}
       footer={
         <div className="mgis-gee-svc-footer">
           <span className="mgis-gee-footnote">
-            {layerCount > 0
-              ? `另有 ${layerCount} 个瓦片输出图层；发布时已冻结运行记录，查看与下载复用这份 getInfo。`
-              : '发布时已冻结运行记录；加入地图后点击服务直接读取这份 getInfo。'}
+            {isVectorAsset
+              ? '发布时已冻结 getInfo 与本地 GeoJSON 快照，入图与分享直接复用这份快照，断网也能看。'
+              : layerCount > 0
+                ? `另有 ${layerCount} 个瓦片输出图层；发布时已冻结运行记录，查看与下载复用这份 getInfo。`
+                : '发布时已冻结运行记录；加入地图后点击服务直接读取这份 getInfo。'}
           </span>
           <div className="mgis-gee-svc-actions">
             <button type="button" className="mgis-btn mgis-btn-primary" onClick={onClose}>
@@ -318,11 +331,15 @@ export function GeeInfoDialog({ service, onClose, onGoStart }: Props) {
         {gee && (
           <div className="mgis-gee-info-meta">
             <span className="mgis-gee-info-id" title={gee.dataset_id}>
-              数据集 <code>{gee.dataset_id}</code>
+              {isVectorAsset ? '资产' : '数据集'} <code>{gee.dataset_id}</code>
             </span>
-            <span className="mgis-gee-type is-raster">{gee.dataset_type === 'image' ? '单景影像' : '影像集合'}</span>
-            <span className="mgis-gee-info-meta-item">{gee.operators.length} 个算子</span>
-            {layerCount > 0 && <span className="mgis-gee-info-meta-item">{layerCount} 个瓦片图层</span>}
+            <span className={`mgis-gee-type ${isVectorAsset ? 'is-vector' : 'is-raster'}`}>{typeLabel}</span>
+            {!isVectorAsset && (
+              <span className="mgis-gee-info-meta-item">{gee.operators.length} 个算子</span>
+            )}
+            {isVectorAsset
+              ? <span className="mgis-gee-info-meta-item">本地 GeoJSON 快照</span>
+              : layerCount > 0 && <span className="mgis-gee-info-meta-item">{layerCount} 个瓦片图层</span>}
             {frozen && (
               <span className="mgis-gee-info-meta-item"
                     title="发布时运行 getInfo 并冻结；后续查看与下载选波段/范围复用这份记录">

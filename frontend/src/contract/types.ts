@@ -181,7 +181,7 @@ export interface LegendConfigDto {
 export interface GeeServiceLayerDto {
   id: string
   name: string
-  kind: 'visualize' | 'autovisualize'
+  kind: 'visualize' | 'autovisualize' | 'vector'
   /** 归一化后的波段 / 调色板（只给面板展示，真正参数在算子链里） */
   bands?: string[]
   palette?: string[]
@@ -193,17 +193,25 @@ export interface GeeServiceLayerDto {
 
 export interface GeeServiceConfigDto {
   dataset_id: string
-  dataset_type: 'image_collection' | 'image'
+  /** table 仅用于项目矢量资产发布出来的本地快照服务 */
+  dataset_type: 'image_collection' | 'image' | 'table'
   operators: Array<{ name: string; params: Record<string, unknown> }>
   layers: GeeServiceLayerDto[]
   /** filterBounds / clip 几何快照的 AOI 四至；出图层自身范围缺失时的兜底 */
   bounds: [[number, number], [number, number]] | null
+  /** 从项目资产直接发布时，记录资产 ID 与类型 */
+  asset?: {
+    id: string
+    type: string
+    update_time?: string | null
+    size_bytes?: number | null
+  }
 }
 
 /** 发布时冻结的运行记录摘要（完整 getInfo / 波段记录存在服务端，经 info 与 bands 接口取用） */
 export interface GeeRunSummaryDto {
   frozen_at: number
-  result_type: 'Image' | 'ImageCollection'
+  result_type: 'Image' | 'ImageCollection' | 'FeatureCollection'
   layer_count: number
 }
 
@@ -230,9 +238,28 @@ export interface ServiceDto {
 export interface GeeServiceInfoDto {
   service: ServiceDto
   dataset_id: string
-  result_type: 'Image' | 'ImageCollection'
+  result_type: 'Image' | 'ImageCollection' | 'FeatureCollection'
   /** 最终 ee 对象的 getInfo() JSON，前端按 eerepr 对象树契约渲染 */
   info: unknown
+}
+
+/** GEE 项目资产列表项（kind 是推导出来的：folder / table / image / image_collection / other） */
+export interface GeeAssetDto {
+  id: string
+  name: string
+  type: string
+  kind: 'folder' | 'table' | 'image' | 'image_collection' | 'other'
+  is_folder: boolean
+  update_time: string | null
+  size_bytes: number | null
+}
+
+export interface GeeAssetsDto {
+  project: string
+  root: string
+  parent: string
+  assets: GeeAssetDto[]
+  truncated: boolean
 }
 
 export interface GeeRunLayerDto {

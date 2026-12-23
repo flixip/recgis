@@ -5,7 +5,8 @@
  */
 import type {
   BrowseDto, ChartDataDto, ChartSpecDto, ChartSuggestionDto, ClassifyDto, CogStateDto,
-  ConversionDto, Counts, DeletionDto, ExpressionDto, GeeAuthJobDto, GeeConnectivityDto,
+  ConversionDto, Counts, DeletionDto, ExpressionDto, GeeAssetDto, GeeAssetsDto,
+  GeeAuthJobDto, GeeConnectivityDto,
   GeeCredentialDto, GeeDatasetIndexDto, GeeDatasetSearchDto, GeeDatasetType,
   GeeDownloadJobDto, GeeLayerBandsDto, GeeServiceConfigDto, GeeServiceInfoDto, GeeRunResultDto, GeeSessionDto,
   LegendConfigDto, LegendDto, MapDimension, MapDto, MapLayoutDto, MapsDto, MosaicDto, RampDto, RasterInfoDto,
@@ -129,6 +130,21 @@ export const api = {
   geeLayerTileUrl: (serviceId: string, layerId: string, rev: number) =>
     `${BASE}/api/services/${encodeURIComponent(serviceId)}/layers/${encodeURIComponent(layerId)}`
     + `/tiles/{z}/{x}/{y}.png?rev=${rev}`,
+
+  /** 列出当前 GEE 项目资产目录；parent 缺省为项目资产根 */
+  geeAssets: (parent?: string) =>
+    request<GeeAssetsDto>(
+      `/api/gee/assets${parent ? `?parent=${encodeURIComponent(parent)}` : ''}`),
+
+  /** 把项目资产直接发布成服务（矢量走本地 GeoJSON 快照，单景影像走只读 GEE 影像服务） */
+  geeAssetPublish: (body: { asset_id: string; name?: string }) =>
+    request<ServiceDto>('/api/gee/assets/publish', json(body)),
+
+  /** 服务级矢量要素：本地矢量服务或 GEE 矢量资产快照服务都读本地快照 */
+  serviceFeatures: (serviceId: string, layer?: string | null) =>
+    request<VectorDto['features']>(
+      `/api/services/${encodeURIComponent(serviceId)}/features`
+      + (layer ? `?layer=${encodeURIComponent(layer)}` : '')),
 
   /** 发布 GEE 只读影像服务：数据集 ID + 算子链；后端校验类型并远程预热 mapid */
   geeServiceCreate: (body: {

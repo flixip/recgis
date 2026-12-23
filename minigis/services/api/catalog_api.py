@@ -220,6 +220,8 @@ def api_services(path: str | None = None) -> dict[str, Any]:
 def _backfill_gee_bounds(service):
     if service.source != "gee" or not isinstance(service.gee, dict):
         return service
+    if service.kind == "vector":
+        return service  # 矢量资产的范围发布时已从快照算好，不重新走影像算子链
     from minigis.gee import service_runtime as gee_runtime  # noqa: PLC0415
     from minigis.gee import session as gee_session  # noqa: PLC0415
     if gee_session.get_ee() is None or not gee_runtime.layers_missing_bounds(service.gee):

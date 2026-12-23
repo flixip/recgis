@@ -338,18 +338,23 @@ export function ServicesPanel(props: CatalogProps) {
         {services.map((service) => {
           const isTable = service.kind === 'table'
           const isGee = service.source === 'gee'
+          const isGeeVector = isGee && service.kind === 'vector'
           const geeLayers = isGee ? (service.gee?.layers ?? []) : []
           const geeInfoOnly = isGee && geeLayers.length === 0
-          const sourceLine = isGee
-            ? `GEE 数据集：${service.gee?.dataset_id ?? '未知'}`
-            : (service.source === 'external' ? service.url : service.path)
+          const sourceLine = isGeeVector
+            ? `GEE 矢量资产：${service.gee?.dataset_id ?? '未知'}`
+            : isGee
+              ? `GEE 数据集：${service.gee?.dataset_id ?? '未知'}`
+              : (service.source === 'external' ? service.url : service.path)
           const clickHint = isTable
             ? '表不是地理数据：点开看结构与列摘要'
-            : geeInfoOnly
-              ? '点击查看 getInfo 结果树'
-              : isGee
-                ? `点击加入地图（${geeLayers.length} 个输出图层）`
-                : '点击加入地图'
+            : isGeeVector
+              ? '点击加入地图（本地 GeoJSON 快照）'
+              : geeInfoOnly
+                ? '点击查看 getInfo 结果树'
+                : isGee
+                  ? `点击加入地图（${geeLayers.length} 个输出图层）`
+                  : '点击加入地图'
           return (
             <div key={service.id}
                  className={`mgis-row mgis-row--svc${service.stale ? ' is-stale' : ''}`}
@@ -362,14 +367,14 @@ export function ServicesPanel(props: CatalogProps) {
               {isTable
                 ? <span className="mgis-tag">表</span>
                 : isGee
-                  ? <span className="mgis-tag">{geeInfoOnly ? 'GEE 结果' : `GEE ${geeLayers.length}`}</span>
+                  ? <span className="mgis-tag">{isGeeVector ? 'GEE 矢量' : (geeInfoOnly ? 'GEE 结果' : `GEE ${geeLayers.length}`)}</span>
                   : service.source === 'external'
                     ? <span className="mgis-tag">外部</span>
                     : service.mode && <span className="mgis-tag">{MODE_LABEL[service.mode] ?? service.mode}</span>}
               {service.stale && <span className="mgis-tag mgis-tag--warn">失效</span>}
               <span className="mgis-row-ops">
                 <button className="mgis-icon-btn"
-                        title={isGee ? '编辑 GEE 服务（基于已发布配置重新发布）' : '属性与渲染参数'}
+                        title={isGeeVector ? '查看 GEE 矢量资产快照与 getInfo' : (isGee ? '编辑 GEE 服务（基于已发布配置重新发布）' : '属性与渲染参数')}
                         aria-label={`打开服务：${service.name}`}
                         onClick={(event) => { event.stopPropagation(); props.onOpenService(service) }}>
                   <MoreIcon />

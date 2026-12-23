@@ -201,6 +201,8 @@ export function NavBar(props: {
   onPublishUrl: (url: string) => void
   /** GEE 数据集：打开离线检索面板（数据来自开始页下载的本地索引） */
   onSearchGeeDatasets: () => void
+  /** GEE 项目资产：查看当前项目下 Assets 并直接发布成服务 */
+  onOpenGeeAssets: () => void
   /** GEE 服务：手填数据集 ID + 算子链发布只读影像服务 */
   onPublishGeeService: () => void
   /** GEE 影像下载：从已发布 GEE 服务下载 GeoTIFF（后台作业 + 进度 tip） */
@@ -487,6 +489,9 @@ export function NavBar(props: {
                 <RButton icon={<SearchIcon size={17} />} label="检索"
                          title="检索 GEE 数据集（本地离线索引，不联网）"
                          onClick={props.onSearchGeeDatasets} />
+                <RButton icon={<FolderOpenIcon size={17} />} label="资产"
+                         title="查看当前 GEE 项目下的 Assets，并直接发布成服务"
+                         onClick={props.onOpenGeeAssets} />
                 <RButton icon={<PublishIcon size={17} />} label="发布服务"
                          title="GEE 数据集 ID + 算子链，发布只读影像服务"
                          onClick={props.onPublishGeeService} />

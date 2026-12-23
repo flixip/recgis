@@ -166,6 +166,7 @@ export function GeeDownloadDialog({
   const geeServices = useMemo(
     () => services.filter((service) => (
       service.source === 'gee'
+      && service.kind !== 'vector'
       && (service.gee?.layers.length ?? 0) > 0
     )),
     [services],

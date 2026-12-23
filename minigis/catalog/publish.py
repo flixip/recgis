@@ -192,6 +192,10 @@ class ServiceStore:
         with self._lock:
             return self._load().get(sid)
 
+    def snapshot_dir(self) -> Path:
+        """GEE 矢量资产快照目录：跟着服务库走，不放进用户目录树。"""
+        return self._path.parent / "gee-assets"
+
     def by_url(self, url: str) -> Service | None:
         """外部服务按 URL 去重：同一个模板没必要有两个服务。"""
         with self._lock:
@@ -252,11 +256,13 @@ class ServiceStore:
             self._save(items)
             return service
 
-    def create_gee(self, config: dict[str, Any], *, name: str | None = None) -> Service:
+    def create_gee(self, config: dict[str, Any], *, name: str | None = None,
+                   kind: str = "raster", path: str | Path | None = None) -> Service:
         """GEE 只读服务：配置由 minigis.gee.operators 校验规范化后传进来。
 
-        没有本地真源；``gee`` 里冻结 dataset_id / 算子链 / 空间几何快照 / 输出图层，
-        所以源矢量文件之后被删改也不影响已经发布的服务。
+        栅格影像服务没有本地真源；矢量资产服务额外带一份冻结到本地的 GeoJSON 快照
+        ``path``（不在目录树里，由服务持有），与 ``gee`` 里的算子链 / 范围 / 输出图层一起
+        让断网后的入图与分享仍能复用。源矢量文件之后被删改也不影响服务。
         """
         dataset_id = str(config.get("dataset_id") or "").strip()
         if not dataset_id:
@@ -268,7 +274,8 @@ class ServiceStore:
             base_name = raw_name or dataset_id.split("/")[-1] or dataset_id
             service = Service(id=uuid.uuid4().hex[:10],
                               name=self._free_name(items, base_name[:120]),
-                              source="gee", kind="raster",
+                              source="gee", kind=kind or "raster",
+                              path=Path(path) if path is not None else None,
                               gee=copy.deepcopy(config),
                               created_at=now, updated_at=now)
             items[service.id] = service
@@ -401,10 +408,21 @@ class ServiceStore:
     def delete(self, sid: str) -> bool:
         with self._lock:
             items = self._load()
-            if items.pop(sid, None) is None:
+            removed = items.pop(sid, None)
+            if removed is None:
                 return False
             self._save(items)
-            return True
+        # 矢量资产服务自带的本地 GeoJSON 快照只在 .minigis/gee-assets/ 里，删服务时一并清理
+        try:
+            if (removed.source == "gee" and removed.kind == "vector"
+                    and removed.path):
+                snapshot = Path(removed.path).expanduser().resolve()
+                snapshot_dir = (self._path.parent / "gee-assets").resolve()
+                if snapshot.parent == snapshot_dir and snapshot.is_file():
+                    snapshot.unlink()
+        except OSError:
+            pass
+        return True
 
     def delete_by_path(self, path: str | Path) -> list[str]:
         """真源被删时级联删服务（前端删除走这条）。手动挪文件不管，让它们 stale。"""

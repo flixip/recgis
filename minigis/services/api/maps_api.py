@@ -282,6 +282,10 @@ def _frozen_tiles(service, path: Path | None,
     想让别人看到新画法就重拍一次（同一个 token）。
     """
     if service.source == "gee":
+        if service.kind == "vector":
+            return {"kind": "vector",
+                    "path": Path(str(service.path)).as_posix() if service.path else None,
+                    "rev": service.rev}
         return {"kind": "gee", "gee": copy.deepcopy(service.gee or {}),
                 "sublayer": sublayer, "rev": service.rev}
     raw = service.render if isinstance(service.render, dict) else None
@@ -307,7 +311,8 @@ def _project_layer(service, item, *, tiles: str | None,
     if item.sublayer and isinstance(service.gee, dict):
         sub = next((layer for layer in (service.gee.get("layers") or [])
                     if layer.get("id") == item.sublayer), None)
-        if sub and sub.get("name"):
+        if sub and sub.get("name") and (service.kind != "vector"
+                                            or sub["name"] != service.name):
             display_name = f"{service.name} · {sub['name']}"
     return {"service": service.id, "sublayer": item.sublayer,
             "name": display_name, "kind": service.kind,
@@ -414,6 +419,9 @@ def _build_snapshot(share) -> Snapshot:
         if service is None or service.stale or service.kind == "table":
             continue
         if service.source == "gee":
+            if service.kind == "vector":
+                sources[service.id] = _frozen_tiles(service, None)
+                continue
             if not item.sublayer:
                 continue
             sources[f"{service.id}/{item.sublayer}"] = _frozen_tiles(
@@ -492,7 +500,7 @@ def api_service_preview(sid: str) -> dict[str, Any]:
         raise HTTPException(409, "这个服务的真源不在了，先重新发布")
 
     view = _fit_view(_layer_bounds(service))
-    if service.source == "gee":
+    if service.source == "gee" and service.kind != "vector":
         config = service.gee if isinstance(service.gee, dict) else {}
         output_layers = [layer for layer in (config.get("layers") or [])
                          if isinstance(layer, dict) and layer.get("id")]
@@ -500,6 +508,12 @@ def api_service_preview(sid: str) -> dict[str, Any]:
             raise HTTPException(422, "这个 GEE 服务只返回 getInfo 结果，没有可预览的瓦片图层")
         doc_layers = tuple(MapLayer(sid, True, 1.0, None, layer["id"])
                            for layer in output_layers)
+    elif service.source == "gee":
+        config = service.gee if isinstance(service.gee, dict) else {}
+        output_layers = [layer for layer in (config.get("layers") or [])
+                         if isinstance(layer, dict) and layer.get("id")]
+        doc_layers = tuple(MapLayer(sid, True, 1.0, None, layer["id"])
+                           for layer in output_layers[:1]) or (MapLayer(sid, True, 1.0),)
     else:
         doc_layers = (MapLayer(sid, True, 1.0),)
     pseudo = MapDoc(
