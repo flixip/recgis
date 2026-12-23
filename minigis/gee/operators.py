@@ -27,7 +27,8 @@ POLYGON_TYPES: Final = frozenset({"Polygon", "MultiPolygon"})
 DATASET_TYPES: Final = ("image_collection", "image")
 START_TYPE: Final = {"image_collection": "ImageCollection", "image": "Image"}
 
-# 算子注册表：name 是 GEE 语义名，前后端共用这一份线索。
+# 算子注册表：name 是 GEE 语义名，是前后端共用的唯一线索
+# （前端元数据由 scripts/sync_gee_metadata.py 生成，勿手抄）。
 # input/output 是静态类型；select / 出图层算子按原类型透传。
 OPERATOR_SPECS: dict[str, dict[str, Any]] = {
     "filterDate": {
@@ -44,7 +45,7 @@ OPERATOR_SPECS: dict[str, dict[str, Any]] = {
     },
     "filterMetadata": {
         "label": "属性筛选", "input": "ImageCollection", "output": "ImageCollection",
-        "summary": "按影像属性比较过滤（eq/neq/lt/gt/gte/lte）",
+        "summary": "按影像属性比较过滤",
     },
     "select": {
         "label": "波段选择", "input": ("Image", "ImageCollection"), "output": "SAME",
@@ -76,15 +77,15 @@ OPERATOR_SPECS: dict[str, dict[str, Any]] = {
     },
     "clip": {
         "label": "裁剪", "input": "Image", "output": "Image",
-        "summary": "裁剪到面状范围（默认同 filterBounds）",
+        "summary": "裁剪到面状范围（默认同影像集合范围）",
     },
     "visualize": {
         "label": "可视化", "input": "Image", "output": "SAME",
-        "summary": "旁路产出一个瓦片图层：填 bands/min/max/gamma/palette",
+        "summary": "旁路产出一个瓦片图层，不改变后续图像",
     },
     "autovisualize": {
         "label": "自动拉伸可视化", "input": "Image", "output": "SAME",
-        "summary": "旁路产出一个瓦片图层：在 AOI 内采样直方图，按 2%–98% 自动定拉伸",
+        "summary": "旁路产出一个瓦片图层：AOI 内采样直方图，按 2%–98% 自动拉伸",
     },
 }
 
@@ -99,6 +100,11 @@ METADATA_OPS: Final = {
     "not_less_than": "gte", "gte": "gte",
     "not_greater_than": "lte", "lte": "lte",
 }
+# 表单展示用的首选写法（长名，兼容旧配置；同步给前端做下拉选项）。
+METADATA_OP_CHOICES: Final = (
+    "equals", "not_equals", "less_than", "greater_than",
+    "not_less_than", "not_greater_than",
+)
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _INT_RE = re.compile(r"^[+-]?\d+$")

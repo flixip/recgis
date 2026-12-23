@@ -14,6 +14,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../contract/api'
+import {
+  GEE_METADATA_OPS, GEE_OPERATOR_SPECS, type GeeOperatorName,
+} from '../contract/gee_operators.generated'
 import type {
   GeeDatasetType, GeeRunResultDto, GeeServiceConfigDto, GeeSessionDto, Layer, ServiceDto,
 } from '../contract/types'
@@ -27,11 +30,7 @@ import { Modal } from './Modal'
 
 type ChainType = 'ImageCollection' | 'Image'
 type SourceOpName = 'imageCollection' | 'image'
-type OpName =
-  | SourceOpName
-  | 'filterMetadata' | 'select'
-  | 'median' | 'max' | 'min' | 'first' | 'mean' | 'mosaic'
-  | 'clip' | 'visualize' | 'autovisualize'
+type OpName = SourceOpName | GeeOperatorName
 
 interface OpMeta {
   label: string
@@ -42,6 +41,8 @@ interface OpMeta {
   source?: boolean
 }
 
+// 普通算子的标签 / 输入输出类型 / 说明来自后端算子注册表（scripts/sync_gee_metadata.py 生成），
+// 这里只补后端没有的两种前端数据源算子。
 const OP_META: Record<OpName, OpMeta> = {
   imageCollection: {
     label: '影像集合', input: null, output: 'ImageCollection', source: true,
@@ -51,70 +52,38 @@ const OP_META: Record<OpName, OpMeta> = {
     label: '单景影像', input: null, output: 'Image', source: true,
     summary: 'GEE 单景影像数据源（数据集 ID）',
   },
-  filterMetadata: {
-    label: '属性筛选', input: 'ImageCollection', output: 'ImageCollection',
-    summary: '按影像属性比较过滤',
-  },
-  select: {
-    label: '波段选择', input: ['ImageCollection', 'Image'], output: 'SAME',
-    summary: '选出指定波段，保持输入类型不变',
-  },
-  median: {
-    label: '中值合成', input: 'ImageCollection', output: 'Image',
-    summary: '逐像元中值 -> 单景 Image',
-  },
-  max: {
-    label: '最大值合成', input: 'ImageCollection', output: 'Image',
-    summary: '逐像元最大值 -> 单景 Image',
-  },
-  min: {
-    label: '最小值合成', input: 'ImageCollection', output: 'Image',
-    summary: '逐像元最小值 -> 单景 Image',
-  },
-  first: {
-    label: '首景', input: 'ImageCollection', output: 'Image',
-    summary: '取集合第一景 -> Image',
-  },
-  mean: {
-    label: '均值合成', input: 'ImageCollection', output: 'Image',
-    summary: '逐像元均值 -> 单景 Image',
-  },
-  mosaic: {
-    label: '镶嵌', input: 'ImageCollection', output: 'Image',
-    summary: '按场景顺序合成 -> 单景 Image',
-  },
-  clip: {
-    label: '裁剪', input: 'Image', output: 'Image',
-    summary: '裁剪到面状范围（默认同影像集合范围）',
-  },
-  visualize: {
-    label: '可视化', input: 'Image', output: 'SAME', layer: true,
-    summary: '旁路产出一个瓦片图层，不改变后续图像',
-  },
-  autovisualize: {
-    label: '自动拉伸可视化', input: 'Image', output: 'SAME', layer: true,
-    summary: '旁路产出一个瓦片图层：AOI 内采样直方图，按 2%–98% 自动拉伸',
-  },
+  ...Object.fromEntries(
+    GEE_OPERATOR_SPECS.map((spec) => [spec.name, {
+      label: spec.label,
+      input: spec.input as OpMeta['input'],
+      output: spec.output as OpMeta['output'],
+      summary: spec.summary,
+      layer: spec.layer,
+    }]),
+  ) as Record<GeeOperatorName, OpMeta>,
 }
 
 const OP_ORDER: OpName[] = [
-  'imageCollection', 'image', 'filterMetadata', 'select',
-  'median', 'max', 'min', 'first', 'mean', 'mosaic',
-  'clip', 'visualize', 'autovisualize',
+  'imageCollection', 'image',
+  ...GEE_OPERATOR_SPECS.map((spec) => spec.name as GeeOperatorName),
 ]
 
 const isSourceOp = (name: OpName): name is SourceOpName => (
   name === 'imageCollection' || name === 'image'
 )
 
-const META_OPS: Array<{ value: string; label: string }> = [
-  { value: 'equals', label: '等于 (==)' },
-  { value: 'not_equals', label: '不等于 (!=)' },
-  { value: 'less_than', label: '小于 (<)' },
-  { value: 'greater_than', label: '大于 (>)' },
-  { value: 'not_less_than', label: '大于等于 (>=)' },
-  { value: 'not_greater_than', label: '小于等于 (<=)' },
-]
+const META_OP_LABELS: Record<string, string> = {
+  equals: '等于 (==)',
+  not_equals: '不等于 (!=)',
+  less_than: '小于 (<)',
+  greater_than: '大于 (>)',
+  not_less_than: '大于等于 (>=)',
+  not_greater_than: '小于等于 (<=)',
+}
+
+const META_OPS: Array<{ value: string; label: string }> = GEE_METADATA_OPS.map(
+  (value) => ({ value, label: META_OP_LABELS[value] ?? value }),
+)
 
 interface VectorChoice {
   id: string
