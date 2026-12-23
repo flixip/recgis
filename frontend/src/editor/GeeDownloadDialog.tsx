@@ -12,8 +12,9 @@ import type {
   GeeDownloadJobDto, GeeLayerBandsDto, GeeServiceLayerDto, ServiceDto,
 } from '../contract/types'
 import { useGeeSessionPoll } from '../domain/geeSession'
+import { GeeSessionGate } from './gee/GeeSessionGate'
 import { Modal } from './Modal'
-import { DownloadIcon, GlobeIcon, KeyIcon, RefreshIcon, XIcon } from '../view/icons'
+import { DownloadIcon, RefreshIcon, XIcon } from '../view/icons'
 
 const STATUS_TEXT: Record<GeeDownloadJobDto['status'], string> = {
   queued: '排队中…',
@@ -313,58 +314,16 @@ export function GeeDownloadDialog({
     }
   }
 
-  const renderSessionGate = () => {
-    if (sessionBusy && !session) {
-      return (
-        <div className="mgis-gee-state" role="status">
-          <span className="mgis-gee-spinner" aria-hidden="true" />
-          <span>正在检查 GEE 会话…</span>
-        </div>
-      )
-    }
-    if (sessionError && !session) {
-      return (
-        <div className="mgis-gee-state is-error" role="alert">
-          <span>{sessionError}</span>
-          <button type="button" className="mgis-btn" onClick={reloadSession}>
-            <RefreshIcon size={13} /><span>重新检查</span>
-          </button>
-        </div>
-      )
-    }
-    if (!session || session.state !== 'ready') {
-      const initializing = session?.state === 'initializing'
-      const failed = session?.state === 'error'
-      return (
-        <div className="mgis-gee-empty">
-          <span className="mgis-gee-empty-icon" aria-hidden="true"><KeyIcon size={24} /></span>
-          <h3>
-            {initializing ? 'GEE 会话正在初始化…' : failed ? 'GEE 会话初始化失败' : 'GEE 会话还没初始化'}
-          </h3>
-          {initializing ? (
-            <p><span className="mgis-gee-spinner is-inline" aria-hidden="true" /> 等 ee 延迟导入与 Initialize 完成，好了会自动进入。</p>
-          ) : (
-            <p>
-              {failed && session?.detail
-                ? session.detail
-                : '下载影像需要后端的 GEE 会话。请先到开始页的「GEE 凭证」里初始化会话。'}
-            </p>
-          )}
-          <div className="mgis-gee-empty-actions">
-            <button type="button" className="mgis-btn mgis-btn-primary" onClick={onGoStart}>
-              <GlobeIcon size={13} /><span>去开始页的「GEE 凭证」</span>
-            </button>
-            <button type="button" className="mgis-btn" onClick={reloadSession}>
-              <RefreshIcon size={13} /><span>重新检查</span>
-            </button>
-          </div>
-        </div>
-      )
-    }
-    return null
-  }
-
-  const gate = renderSessionGate()
+  const gate = session?.state === 'ready' ? null : (
+    <GeeSessionGate
+      session={session}
+      busy={sessionBusy}
+      error={sessionError}
+      purpose="下载影像需要后端的 GEE 会话。请先到开始页的「GEE 凭证」里初始化会话。"
+      onReload={reloadSession}
+      onGoStart={onGoStart}
+    />
+  )
 
   return (
     <Modal

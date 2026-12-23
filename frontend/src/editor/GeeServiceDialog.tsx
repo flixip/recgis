@@ -19,16 +19,15 @@ import type {
 } from '../contract/types'
 import {
   buildGeePayload, frozenVectorsFromConfig, geometryKindLabel, INPUTS_OF, isSourceOp,
-  makeOp, META_OPS, OP_META, OP_ORDER, opSignature, opsFromGeeConfig, validateChain,
-  type OpMeta, type OpName, type UIOp, type Validation, type VectorChoice,
+  makeOp, OP_META, OP_ORDER, opSignature, opsFromGeeConfig, validateChain,
+  type OpName, type UIOp, type VectorChoice,
 } from '../domain/geeChain'
 import { useGeeSessionPoll } from '../domain/geeSession'
 import { layerTitle } from '../domain/layers'
-import {
-  ArrowDownIcon, ArrowUpIcon, GlobeIcon, KeyIcon, PlusIcon, RefreshIcon, SearchIcon,
-  TrashIcon,
-} from '../view/icons'
-import { GeeReprTree } from './GeeInfoDialog'
+import { ArrowDownIcon, ArrowUpIcon, PlusIcon, TrashIcon } from '../view/icons'
+import { GeeOpFields, OPS_WITH_FIELDS } from './gee/GeeOpFields'
+import { GeeRunResult } from './gee/GeeRunResult'
+import { GeeSessionGate } from './gee/GeeSessionGate'
 import { Modal } from './Modal'
 
 interface Props {
@@ -45,26 +44,6 @@ interface Props {
   onPublished: (service: ServiceDto, mode: 'created' | 'updated') => void
   /** 编辑已发布服务时保留 getInfo 结果树入口 */
   onViewInfo?: (service: ServiceDto) => void
-}
-
-function VectorSelect(props: {
-  value: string
-  choices: VectorChoice[]
-  disabled?: boolean
-  onChange: (value: string) => void
-  placeholder?: string
-}) {
-  return (
-    <select className="mgis-input" value={props.value} disabled={props.disabled}
-            onChange={(event) => props.onChange(event.target.value)}>
-      <option value="">{props.placeholder ?? '选择地图上的矢量图层…'}</option>
-      {props.choices.map((choice) => (
-        <option key={choice.id} value={choice.id}>
-          {choice.name}（{choice.kindLabel}{choice.frozen ? ' · 已冻结' : ''}）
-        </option>
-      ))}
-    </select>
-  )
 }
 
 export function GeeServiceDialog({
@@ -361,211 +340,6 @@ export function GeeServiceDialog({
     }
   }, [canPublish, editingService, ops, onPublished, serviceName, vectors])
 
-  const fieldProps = (inst: UIOp) => {
-    const disabled = busy
-    switch (inst.op) {
-      case 'imageCollection':
-        return (
-          <>
-            <label className="mgis-gee-field is-wide">
-              <span>数据集 ID</span>
-              <div className="mgis-gee-svc-datasetline">
-                <div className="mgis-gee-searchbox">
-                  <SearchIcon size={14} />
-                  <input ref={datasetRef} className="mgis-gee-input"
-                         value={inst.datasetId ?? ''} disabled={disabled}
-                         placeholder="如 COPERNICUS/S2_SR_HARMONIZED"
-                         aria-label="GEE 数据集 ID"
-                         onChange={(event) => updateOp(inst.uid, { datasetId: event.target.value })} />
-                </div>
-              </div>
-              {initial?.title && initial.datasetId === (inst.datasetId ?? '').trim() && (
-                <em>{initial.title}</em>
-              )}
-            </label>
-            <label className="mgis-gee-field">
-              <span>开始日期</span>
-              <input className="mgis-input" type="date" value={inst.start ?? ''} disabled={disabled}
-                     onChange={(event) => updateOp(inst.uid, { start: event.target.value })} />
-            </label>
-            <label className="mgis-gee-field">
-              <span>结束日期（不含）</span>
-              <input className="mgis-input" type="date" value={inst.end ?? ''} disabled={disabled}
-                     onChange={(event) => updateOp(inst.uid, { end: event.target.value })} />
-            </label>
-            <div className="mgis-gee-fieldrow">
-              <label className="mgis-gee-field">
-                <span>空间范围（矢量图层）</span>
-                <VectorSelect value={inst.vectorId ?? ''} choices={vectors} disabled={disabled}
-                              placeholder={vectors.length > 0 ? '选择矢量图层…' : '地图上还没有矢量图层'}
-                              onChange={(value) => updateOp(inst.uid, { vectorId: value })} />
-                <em>点 / 线 / 面都可以；选中时的几何会冻结进服务，之后改矢量文件不影响。</em>
-              </label>
-              <label className="mgis-gee-field">
-                <span>场景数量上限</span>
-                <input className="mgis-input" type="number" min={1} max={1000000} value={inst.limit ?? ''}
-                       disabled={disabled}
-                       onChange={(event) => updateOp(inst.uid, { limit: event.target.value })} />
-                <em>默认 500，不排序</em>
-              </label>
-            </div>
-          </>
-        )
-      case 'image':
-        return (
-          <label className="mgis-gee-field is-wide">
-            <span>数据集 ID</span>
-            <div className="mgis-gee-svc-datasetline">
-              <div className="mgis-gee-searchbox">
-                <SearchIcon size={14} />
-                <input ref={datasetRef} className="mgis-gee-input"
-                       value={inst.datasetId ?? ''} disabled={disabled}
-                       placeholder="如 COPERNICUS/S2_SR_HARMONIZED"
-                       aria-label="GEE 数据集 ID"
-                       onChange={(event) => updateOp(inst.uid, { datasetId: event.target.value })} />
-              </div>
-            </div>
-            {initial?.title && initial.datasetId === (inst.datasetId ?? '').trim() && (
-              <em>{initial.title}</em>
-            )}
-            <em>单景 Image 数据源；后面可接波段选择、裁剪、可视化等算子。</em>
-          </label>
-        )
-      case 'filterMetadata':
-        return (
-          <>
-            <label className="mgis-gee-field">
-              <span>属性名</span>
-              <input className="mgis-input" value={inst.prop ?? ''} disabled={disabled}
-                     placeholder="如 CLOUDY_PIXEL_PERCENTAGE"
-                     onChange={(event) => updateOp(inst.uid, { prop: event.target.value })} />
-            </label>
-            <label className="mgis-gee-field">
-              <span>比较方式</span>
-              <select className="mgis-input" value={inst.metaOp ?? 'equals'} disabled={disabled}
-                      onChange={(event) => updateOp(inst.uid, { metaOp: event.target.value })}>
-                {META_OPS.map((item) => (
-                  <option key={item.value} value={item.value}>{item.label}</option>
-                ))}
-              </select>
-            </label>
-            <label className="mgis-gee-field is-wide">
-              <span>比较值</span>
-              <input className="mgis-input" value={inst.metaValue ?? ''} disabled={disabled}
-                     placeholder="如 20 / true / COLLECTING"
-                     onChange={(event) => updateOp(inst.uid, { metaValue: event.target.value })} />
-              <em>数字、true/false、字符串自动识别。</em>
-            </label>
-          </>
-        )
-      case 'select':
-        return (
-          <label className="mgis-gee-field is-wide">
-            <span>波段名（逗号分隔）</span>
-            <input className="mgis-input" value={inst.bands ?? ''} disabled={disabled}
-                   placeholder="如 B4, B3, B2"
-                   onChange={(event) => updateOp(inst.uid, { bands: event.target.value })} />
-          </label>
-        )
-      case 'clip': {
-        const mode = inst.clipMode ?? 'same'
-        const polygonChoices = vectors.filter((item) => item.polygonOnly)
-        return (
-          <>
-            <label className="mgis-gee-field">
-              <span>裁剪范围</span>
-              <select className="mgis-input" value={mode} disabled={disabled}
-                      onChange={(event) => updateOp(inst.uid, {
-                        clipMode: event.target.value as 'same' | 'custom',
-                      })}>
-                <option value="same">同影像集合范围</option>
-                <option value="custom">另选面图层…</option>
-              </select>
-            </label>
-            {mode === 'custom' && (
-              <label className="mgis-gee-field">
-                <span>面图层</span>
-                <VectorSelect value={inst.clipVectorId ?? ''} choices={polygonChoices}
-                              disabled={disabled}
-                              placeholder={polygonChoices.length > 0
-                                ? '选择面图层…' : '地图上还没有面状矢量图层'}
-                              onChange={(value) => updateOp(inst.uid, { clipVectorId: value })} />
-              </label>
-            )}
-          </>
-        )
-      }
-      case 'visualize':
-        return (
-          <>
-            <label className="mgis-gee-field">
-              <span>图层名（可选）</span>
-              <input className="mgis-input" value={inst.layerName ?? ''} disabled={disabled}
-                     placeholder="默认如 可视化 1"
-                     onChange={(event) => updateOp(inst.uid, { layerName: event.target.value })} />
-            </label>
-            <label className="mgis-gee-field">
-              <span>波段 bands（可选）</span>
-              <input className="mgis-input" value={inst.bands ?? ''} disabled={disabled}
-                     placeholder="如 B4, B3, B2"
-                     onChange={(event) => updateOp(inst.uid, { bands: event.target.value })} />
-            </label>
-            <label className="mgis-gee-field">
-              <span>最小值 min（可选）</span>
-              <input className="mgis-input" value={inst.min ?? ''} disabled={disabled}
-                     placeholder="单个值或逗号分隔"
-                     onChange={(event) => updateOp(inst.uid, { min: event.target.value })} />
-            </label>
-            <label className="mgis-gee-field">
-              <span>最大值 max（可选）</span>
-              <input className="mgis-input" value={inst.max ?? ''} disabled={disabled}
-                     placeholder="单个值或逗号分隔"
-                     onChange={(event) => updateOp(inst.uid, { max: event.target.value })} />
-            </label>
-            <label className="mgis-gee-field">
-              <span>gamma（可选）</span>
-              <input className="mgis-input" value={inst.gamma ?? ''} disabled={disabled}
-                     placeholder="如 1.2"
-                     onChange={(event) => updateOp(inst.uid, { gamma: event.target.value })} />
-            </label>
-            <label className="mgis-gee-field">
-              <span>调色板 palette（可选）</span>
-              <input className="mgis-input" value={inst.palette ?? ''} disabled={disabled}
-                     placeholder="black, red, yellow, white"
-                     onChange={(event) => updateOp(inst.uid, { palette: event.target.value })} />
-              <em>palette 只用于单波段：bands 里只能选 1 个（或留空让 GEE 取首波段）。</em>
-            </label>
-          </>
-        )
-      case 'autovisualize':
-        return (
-          <>
-            <label className="mgis-gee-field">
-              <span>图层名（可选）</span>
-              <input className="mgis-input" value={inst.layerName ?? ''} disabled={disabled}
-                     placeholder="默认如 自动拉伸 1"
-                     onChange={(event) => updateOp(inst.uid, { layerName: event.target.value })} />
-            </label>
-            <label className="mgis-gee-field">
-              <span>波段 bands（可选）</span>
-              <input className="mgis-input" value={inst.bands ?? ''} disabled={disabled}
-                     placeholder="留空默认最多前 3 个波段"
-                     onChange={(event) => updateOp(inst.uid, { bands: event.target.value })} />
-            </label>
-            <label className="mgis-gee-field is-wide">
-              <span>调色板 palette（可选）</span>
-              <input className="mgis-input" value={inst.palette ?? ''} disabled={disabled}
-                     placeholder="black, red, yellow, white"
-                     onChange={(event) => updateOp(inst.uid, { palette: event.target.value })} />
-              <em>在影像集合的空间范围（或 clip）内采样直方图，按每波段 2%–98% 分位自动定 min/max，不需要填拉伸。</em>
-            </label>
-          </>
-        )
-      default:
-        return null
-    }
-  }
-
   const selectedIndex = activeUid ? ops.findIndex((item) => item.uid === activeUid) : -1
   const selectedOp = selectedIndex >= 0 ? ops[selectedIndex] : null
   const selectedMeta = selectedOp ? OP_META[selectedOp.op] : null
@@ -595,7 +369,7 @@ export function GeeServiceDialog({
     const signatureTitle = meta.source
       ? `数据源 → 输出：${meta.output}`
       : `输入：${INPUTS_OF(meta).join(' / ')} → 输出：${meta.output === 'SAME' ? '原类型' : meta.output}`
-    const fields = fieldProps(selectedOp)
+    const fields = OPS_WITH_FIELDS.has(selectedOp.op)
     return (
       <div className={`mgis-gee-param-box${error ? ' is-invalid' : ''}`}>
         <div className="mgis-gee-param-head">
@@ -631,70 +405,29 @@ export function GeeServiceDialog({
           </div>
         </div>
         {fields
-          ? <div className="mgis-gee-op-params">{fields}</div>
+          ? (
+            <div className="mgis-gee-op-params">
+              <GeeOpFields inst={selectedOp} vectors={vectors} disabled={busy}
+                           datasetRef={datasetRef} initial={initial} updateOp={updateOp} />
+            </div>
+          )
           : <div className="mgis-gee-param-noopts">该算子没有可调参数，按顺序直接生效。</div>}
         {error && <div className="mgis-gee-op-error" role="alert">{error}</div>}
       </div>
     )
   }
 
-  const renderSessionGate = () => {
-    if (sessionBusy && !session) {
-      return (
-        <div className="mgis-gee-state" role="status">
-          <span className="mgis-gee-spinner" aria-hidden="true" />
-          <span>正在检查 GEE 会话…</span>
-        </div>
-      )
-    }
-    if (sessionError && !session) {
-      return (
-        <div className="mgis-gee-state is-error" role="alert">
-          <span>{sessionError}</span>
-          <button type="button" className="mgis-btn" onClick={reloadSession}>
-            <RefreshIcon size={13} /><span>重新检查</span>
-          </button>
-        </div>
-      )
-    }
-    if (!session || session.state !== 'ready') {
-      const initializing = session?.state === 'initializing'
-      const failed = session?.state === 'error'
-      return (
-        <div className="mgis-gee-empty">
-          <span className="mgis-gee-empty-icon" aria-hidden="true"><KeyIcon size={24} /></span>
-          <h3>
-            {initializing ? 'GEE 会话正在初始化…' : failed ? 'GEE 会话初始化失败' : 'GEE 会话还没初始化'}
-          </h3>
-          {initializing ? (
-            <p><span className="mgis-gee-spinner is-inline" aria-hidden="true" /> 等 ee 延迟导入与 Initialize 完成，好了会自动进入。</p>
-          ) : (
-            <p>
-              {failed && session?.detail
-                ? session.detail
-                : '发布与校验都要用后端的 GEE 会话。请先到开始页的「GEE 凭证」里初始化会话。'}
-            </p>
-          )}
-          {!initializing && (
-            <p className="mgis-gee-empty-hint">
-              首次初始化会延迟导入 ee，需要几秒；初始化完成后会话会保留在当前后端进程里。
-            </p>
-          )}
-          <div className="mgis-gee-empty-actions">
-            <button type="button" className="mgis-btn mgis-btn-primary" onClick={onGoStart}>
-              <GlobeIcon size={13} /><span>去开始页的「GEE 凭证」</span>
-            </button>
-            <button type="button" className="mgis-btn" onClick={reloadSession}>
-              <RefreshIcon size={13} /><span>重新检查</span>
-            </button>
-          </div>
-        </div>
-      )
-    }
-    return null
-  }
-
-  const gate = renderSessionGate()
+  const gate = session?.state === 'ready' ? null : (
+    <GeeSessionGate
+      session={session}
+      busy={sessionBusy}
+      error={sessionError}
+      purpose="发布与校验都要用后端的 GEE 会话。请先到开始页的「GEE 凭证」里初始化会话。"
+      showHint
+      onReload={reloadSession}
+      onGoStart={onGoStart}
+    />
+  )
   const isIc = activeSource?.op === 'imageCollection'
   const sourceNotice = sourceCount === 0
     ? '还缺数据源算子：请添加影像集合或单景影像。'
@@ -866,72 +599,14 @@ export function GeeServiceDialog({
                 )}
               </div>
 
-              {(runResult || runError || running) && (
-                <div ref={runResultRef}
-                     className={`mgis-gee-run-result${runStale ? ' is-stale' : ''}${running && runResult ? ' is-running' : ''}`}
-                     aria-live="polite">
-                  <div className="mgis-gee-run-head">
-                    <b>运行结果</b>
-                    {running ? (
-                      <span className="mgis-gee-run-meta">
-                        <span className="mgis-gee-spinner is-inline" aria-hidden="true" />
-                        正在向 GEE 求值…
-                      </span>
-                    ) : runError ? (
-                      <span className="mgis-gee-run-meta is-error">运行失败</span>
-                    ) : runResult ? (
-                      <span className="mgis-gee-run-meta">
-                        {runResult.layers.length > 0
-                          ? `${runResult.layers.length} 个图层预览`
-                          : `${runResult.result_type} · getInfo 对象树`}
-                        {runDurationMs !== null && ` · 用时 ${(runDurationMs / 1000).toFixed(1)}s`}
-                      </span>
-                    ) : null}
-                    {runStale && !running && (
-                      <span className="mgis-gee-run-stale">配置已变更，再运行一次更新结果</span>
-                    )}
-                  </div>
-                  {running && !runResult && (
-                    <div className="mgis-gee-run-loading">
-                      <span className="mgis-gee-spinner is-inline" aria-hidden="true" />
-                      <span>正在执行当前数据源与算子链，第一次求值可能要等几秒…</span>
-                    </div>
-                  )}
-                  {runError && (
-                    <div className="mgis-gee-svc-error" role="alert">
-                      <span>{runError}</span>
-                    </div>
-                  )}
-                  {runResult && runResult.layers.length > 0 && (
-                    <div className={`mgis-gee-run-layers${runStale ? ' is-stale' : ''}`}>
-                      {runResult.layers.map((layer) => (
-                        <figure key={layer.id} className="mgis-gee-run-layer">
-                          <div className="mgis-gee-run-thumb">
-                            <img src={layer.preview} alt={`${layer.name} 运行预览`} />
-                          </div>
-                          <figcaption>
-                            <b title={layer.name}>{layer.name}</b>
-                            <span>{layer.kind === 'visualize' ? '可视化' : '自动拉伸'}</span>
-                          </figcaption>
-                        </figure>
-                      ))}
-                    </div>
-                  )}
-                  {runResult && runResult.layers.length === 0 && (
-                    <div className={`mgis-gee-run-info${runStale ? ' is-stale' : ''}`}>
-                      <div className="mgis-gee-run-summary">
-                        <span>结果类型</span>
-                        <b>{runResult.result_type}</b>
-                        <span>按 eerepr 对象树展示，点节点可展开</span>
-                      </div>
-                      <div className="mgis-gee-repr mgis-gee-run-repr"
-                           aria-label="运行结果 getInfo 对象树">
-                        <GeeReprTree value={runResult.info} />
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
+              <GeeRunResult
+                running={running}
+                result={runResult}
+                error={runError}
+                stale={runStale}
+                durationMs={runDurationMs}
+                resultRef={runResultRef}
+              />
 
               {submitError && (
                 <div className="mgis-gee-svc-error" role="alert">
