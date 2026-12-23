@@ -185,7 +185,6 @@ export function createLeafletAdapter(): MapAdapter {
   let sketchGroup: L.LayerGroup | null = null
   let queryGroup: L.LayerGroup | null = null
   let snapLayer: L.CircleMarker | null = null
-  let snapLabel: string | null = null
   let draftKey = ''
   let queryPointRef: [number, number] | null | undefined
   let queryRectRef: MapBounds | null | undefined
@@ -502,13 +501,9 @@ export function createLeafletAdapter(): MapAdapter {
   const clearSnap = () => {
     if (snapLayer && map) map.removeLayer(snapLayer)
     snapLayer = null
-    if (snapLabel !== null) {
-      snapLabel = null
-      editorCb?.onSnapChange(null)
-    }
   }
 
-  const setSnapMarker = (ll: L.LatLng | null, label: string | null) => {
+  const setSnapMarker = (ll: L.LatLng | null) => {
     if (!map) return
     if (!ll) {
       clearSnap()
@@ -521,10 +516,6 @@ export function createLeafletAdapter(): MapAdapter {
       }).addTo(map)
     } else {
       snapLayer.setLatLng(ll)
-    }
-    if (snapLabel !== label) {
-      snapLabel = label
-      editorCb?.onSnapChange(label)
     }
   }
 
@@ -784,7 +775,7 @@ export function createLeafletAdapter(): MapAdapter {
   }
 
   const updateSnapUi = (snapped: { latlng: L.LatLng; label: string | null }) => {
-    setSnapMarker(snapped.label ? snapped.latlng : null, snapped.label)
+    setSnapMarker(snapped.label ? snapped.latlng : null)
   }
 
   /* ------------------------------------------------------------ 地图事件 */

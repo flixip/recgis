@@ -198,6 +198,13 @@ async function layersOf(
   }
 }
 
+/** 画图工具的操作说明只在切到工具时用顶部短提示说一遍，不再常驻地图。 */
+const TOOL_HINTS: Partial<Record<EditTool, string>> = {
+  point: '绘点：点击地图放置点 · 开启捕捉后会吸附到已有顶点',
+  line: '绘折线：单击加顶点 · 双击或 Enter 完成 · Backspace 撤回 · Esc 取消',
+  polygon: '绘面：单击加顶点（至少 3 个）· 双击或 Enter 闭合 · Backspace 撤回 · Esc 取消',
+}
+
 export function App() {
   const { notice, notify, clear: clearNotice } = useNotice()
   const { roots, space, view, services, setServices, refresh, refreshServices } = useCatalog(notify)
@@ -429,7 +436,6 @@ export function App() {
   /* ---------------- 矢量编辑 / 空间工具 ---------------- */
   const vectorEditor = useVectorEditor()
   const [editTool, setEditTool] = useState<EditTool>('pan')
-  const [snapLabel, setSnapLabel] = useState<string | null>(null)
   const [styleOpen, setStyleOpen] = useState(false)
   const [vectorSaveRequest, setVectorSaveRequest] = useState<{
     geojson: FeatureCollection
@@ -448,7 +454,6 @@ export function App() {
   const [queryPoint, setQueryPoint] = useState<[number, number] | null>(null)
   const [queryRect, setQueryRect] = useState<MapBounds | null>(null)
   const [queryHighlight, setQueryHighlight] = useState<FeatureCollection | null>(null)
-  const [querySummary, setQuerySummary] = useState<{ count: number; target: string } | null>(null)
   const [analysisOpen, setAnalysisOpen] = useState(false)
   const [indexOpen, setIndexOpen] = useState(false)
 
@@ -532,14 +537,14 @@ export function App() {
       return
     }
     if (queryPickMode && next !== 'query-point' && next !== 'query-box') setQueryPickMode(null)
-    if (next !== 'line' && next !== 'polygon') setSnapLabel(null)
+    const hint = TOOL_HINTS[next]
+    if (hint) notify({ kind: 'ok', text: hint })
     setEditTool(next)
   }
 
   const clearQuery = () => {
     setQueryResult(null)
     setQueryError(null)
-    setQuerySummary(null)
     setQueryPoint(null)
     setQueryRect(null)
     setQueryHighlight(null)
@@ -556,11 +561,9 @@ export function App() {
       })
       setQueryResult(data)
       setQueryHighlight(data.matches)
-      setQuerySummary({ count: data.count, target: target.label })
     } catch (error) {
       setQueryResult(null)
       setQueryHighlight(null)
-      setQuerySummary(null)
       setQueryError((error as Error).message)
     } finally {
       setQueryBusy(false)
@@ -589,7 +592,6 @@ export function App() {
     setQueryTargetId(id)
     setQueryResult(null)
     setQueryError(null)
-    setQuerySummary(null)
     setQueryHighlight(null)
   }
 
@@ -597,7 +599,6 @@ export function App() {
     setQueryPredicate(value)
     setQueryResult(null)
     setQueryError(null)
-    setQuerySummary(null)
     setQueryHighlight(null)
   }
 
@@ -690,7 +691,6 @@ export function App() {
     if (!window.confirm(`清空草稿里的 ${vectorEditor.total} 个未保存要素？`)) return
     vectorEditor.clearDraft()
     setEditTool('pan')
-    setSnapLabel(null)
   }
 
   const deleteSelectedDraft = () => {
@@ -711,7 +711,6 @@ export function App() {
     const count = vectorEditor.addFeatures(result.geojson.features, `分析_${result.op}`)
     setAnalysisOpen(false)
     setEditTool('select')
-    setSnapLabel(null)
     notify({ kind: 'ok', text: `已将分析结果加入草稿（${count} 个要素），可保存为文件` })
   }
 
@@ -768,7 +767,6 @@ export function App() {
       })
       setFit({ id: prepared[0].id, key: Date.now() })
       setEditTool('select')
-      setSnapLabel(null)
       if (request?.clearDraft) vectorEditor.clearDraft()
       await refresh()
       notify({
@@ -805,12 +803,10 @@ export function App() {
         vectorEditor.setSelected(pick)
         if (pick && pick.layerId !== DRAFT_LAYER_ID) setActiveId(pick.layerId)
       },
-      onSnapChange: (label: string | null) => setSnapLabel(label),
       onQueryPoint: handleQueryPoint,
       onQueryBox: handleQueryBox,
       onEscape: () => {
         if (queryPickMode) setQueryPickMode(null)
-        setSnapLabel(null)
         setEditTool('pan')
       },
     },
@@ -1762,25 +1758,15 @@ export function App() {
                      onHandle={(handle) => { zoomApi.current = handle }} />
         )}
 
-        {mode === 'map' && doc.ready && (
-          editTool !== 'pan' || vectorEditor.selected || querySummary || vectorEditor.total > 0
-        ) && (
+        {mode === 'map' && doc.ready && vectorEditor.selected && (
           <VectorEditHud
-            tool={queryPickMode === 'point' ? 'query-point' : queryPickMode === 'box' ? 'query-box' : editTool}
-            snapLabel={snapLabel}
-            draftTotal={vectorEditor.total}
             selected={vectorEditor.selected}
-            selectionLayerName={vectorEditor.selected
-              ? (vectorEditor.selected.layerId === DRAFT_LAYER_ID
-                ? '绘图草稿'
-                : layers.find((layer) => layer.id === vectorEditor.selected?.layerId)?.service.name ?? '图层')
-              : ''}
-            canDeleteSelected={vectorEditor.selected?.layerId === DRAFT_LAYER_ID}
+            selectionLayerName={vectorEditor.selected.layerId === DRAFT_LAYER_ID
+              ? '绘图草稿'
+              : layers.find((layer) => layer.id === vectorEditor.selected?.layerId)?.service.name ?? '图层'}
+            canDeleteSelected={vectorEditor.selected.layerId === DRAFT_LAYER_ID}
             onDeleteSelected={deleteSelectedDraft}
             onClearSelection={() => vectorEditor.setSelected(null)}
-            onSaveDraft={openSaveDraft}
-            querySummary={querySummary}
-            onClearQuery={clearQuery}
           />
         )}
 

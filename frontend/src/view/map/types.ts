@@ -78,8 +78,6 @@ export interface EditorCallbacks {
   onDraw: (geometry: GeoJsonGeometry) => void
   /** 选择工具点中要素；点空白为 null */
   onSelect: (pick: SelectedFeature | null) => void
-  /** 捕捉目标文案变了（null = 没吸上） */
-  onSnapChange: (label: string | null) => void
   onQueryPoint: (latlng: [number, number]) => void
   onQueryBox: (bounds: MapBounds) => void
   /** 画到一半或无草图时按 Esc：让上层决定切回漫游 */

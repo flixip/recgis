@@ -3561,57 +3561,13 @@ body {
 .mgis-pt-icon svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .mgis-pt-icon.is-mgis-selected { filter: drop-shadow(0 0 3px rgba(245, 158, 11, .75)); }
 
-/* 地图上的编辑提示层：不挡画布点击，只有条/卡片自身接收事件 */
+/* 地图上的选中要素卡：不挡画布点击，只有卡片自身接收事件 */
 .mgis-edit-hud {
   position: absolute;
   inset: 0;
   z-index: 1028;
   pointer-events: none;
 }
-.mgis-edit-bar {
-  position: absolute;
-  top: 44px;
-  left: 50%;
-  transform: translateX(-50%);
-  max-width: min(760px, calc(100% - 36px));
-  box-sizing: border-box;
-  padding: 6px 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  background: var(--mgis-overlay);
-  border: 1px solid var(--mgis-line-strong);
-  border-radius: var(--mgis-radius);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, .14);
-  pointer-events: auto;
-  font-size: var(--mgis-fs-sm);
-  color: var(--mgis-text-title);
-}
-.mgis-edit-hint { line-height: 1.5; }
-.mgis-edit-snap,
-.mgis-edit-count {
-  flex: none;
-  padding: 1px 7px;
-  border-radius: var(--mgis-radius-pill);
-  font-size: var(--mgis-fs-xs);
-  line-height: 1.65;
-  background: var(--mgis-accent-soft);
-  color: var(--mgis-accent);
-  white-space: nowrap;
-}
-.mgis-edit-snap { background: var(--mgis-ok-soft); color: var(--mgis-ok); }
-.mgis-edit-query {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--mgis-fs-xs);
-  color: var(--mgis-text-mid);
-  white-space: nowrap;
-}
-.mgis-edit-query b { color: var(--mgis-accent); font-variant-numeric: tabular-nums; }
-
 .mgis-select-card {
   position: absolute;
   left: 14px;
