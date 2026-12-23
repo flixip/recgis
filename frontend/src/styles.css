@@ -630,12 +630,11 @@ body {
   animation: mgis-side-pop .16s ease-out both;
 }
 .mgis-cat--dock .mgis-side { width: 100%; height: auto; max-height: inherit; }
-/* 与角上的把手同角、让开整个角队列（角有几件就往下让多深，见 CornerStack 量的
-   --mgis-corner-XX），免得面板把自己那个按钮、连同同角的兄弟按钮一起盖住 */
-.mgis-cat--tl { left: 10px; top: calc(var(--mgis-corner-tl, 42px) + 8px); }
-.mgis-cat--tr { right: 10px; top: calc(var(--mgis-corner-tr, 42px) + 8px); }
-.mgis-cat--bl { left: 10px; bottom: calc(var(--mgis-corner-bl, 42px) + 8px); }
-.mgis-cat--br { right: 10px; bottom: calc(var(--mgis-corner-br, 42px) + 8px); }
+/* 与角上的把手同角：上/下让出 50px，避免盖住角落控件 */
+.mgis-cat--tl { left: 10px; top: 50px; }
+.mgis-cat--tr { right: 10px; top: 50px; }
+.mgis-cat--bl { left: 10px; bottom: 50px; }
+.mgis-cat--br { right: 10px; bottom: 50px; }
 @keyframes mgis-side-pop {
   from { opacity: 0; transform: translateY(6px) scale(.98); }
 }
@@ -1439,30 +1438,9 @@ body {
 .mgis-app ::-webkit-scrollbar-track { background: transparent; }
 
 /* ---------------------------------------------------------------- 图层管理器 */
-/* 四角队列：每角一列 flex，不是各自 absolute。
-   absolute 各自写死 top/bottom，一样东西被关掉，底下那件不知道自己该往前挪，
-   角上就留个洞；排成一列就自动补位。上角从顶往下排，下角从底往上排（column-reverse）。 */
-.mgis-corners { position: absolute; inset: 0; z-index: 1020; pointer-events: none; }
-/* 容器只包住自己那几件：不设满高，否则 align-content 会把唯一一行顶到上边去，
-   下角就从"贴底"变成"贴顶"了。上角靠 top 生根，下角靠 bottom 生根 */
-.mgis-corner {
-  position: absolute; display: grid; gap: 8px;
-  /* 展示区开合时整块跟着栏滑出来/缩回去，而不是瞬移——这就是"被推出来"的动感 */
-  transition: left .26s cubic-bezier(.4, 0, .2, 1), right .26s cubic-bezier(.4, 0, .2, 1);
-}
-.mgis-corner > * { pointer-events: auto; min-height: 0; }
-/* 格子自己带着行号和列号（见 CornerStack），这里只决定这块从哪个角长出来：
-   下角靠行号翻转贴底，右角靠列号翻转贴右，所以四个角不用各写一套 flex 方向。
-   --mgis-tray-l/-r 由 stage 上的展示区开合给：栏一开，四角这些控件往里让一让，
-   不压在"图 / 栏"中间那条缝上——这就是"侧栏把控件推出来"的那一步 */
-.mgis-corner--tl { left: calc(10px + var(--mgis-tray-l, 0px)); top: 10px; }
-.mgis-corner--tr { right: calc(10px + var(--mgis-tray-r, 0px)); top: 10px; }
-.mgis-corner--bl { left: calc(10px + var(--mgis-tray-l, 0px)); bottom: 10px; }
-.mgis-corner--br { right: calc(10px + var(--mgis-tray-r, 0px)); bottom: 10px; }
-/* 分享页上的浮件：跟四角控件同一条定位规则（展示区开了照样往里让），
-   但一件一件摆，没有"格子"那一层。层高压在顶栏之下、底栏之上。
-   一个角一列：同角的控件按 SHARE_WIDGET_KEYS 的顺序从上往下摞（DOM 顺序就是上下顺序，
-   不再用 column-reverse 翻转——多件同角时顺序才跟清单一致） */
+/* 分享页上的浮件：定位规则跟舞台展示区联动（展示区开了照样往里让），一件一件摆。
+   层高压在顶栏之下、底栏之上。一个角一列：同角的控件按 SHARE_WIDGET_KEYS 的顺序
+   从上往下摞（DOM 顺序就是上下顺序，不再用 column-reverse 翻转——多件同角时顺序才跟清单一致） */
 .mgis-sharew {
   position: absolute; z-index: 1015;
   display: flex; flex-direction: column; gap: 8px;
@@ -1495,9 +1473,6 @@ body {
 }
 .mgis-sharew.is-tr .mgis-share-legendstack,
 .mgis-sharew.is-br .mgis-share-legendstack { align-items: flex-end; }
-/* 格子只负责站好位置：里面的按钮多大就多大，不跟着行高拉长也不居中 */
-.mgis-corner-cell { display: flex; align-items: flex-start; justify-content: flex-start; min-height: 0; }
-
 /* 缩放：自己画的 +/−，样子照 Leaflet 那个，但是普通组件，能进队列 */
 .mgis-zoom {
   display: flex; flex-direction: column; overflow: hidden;
@@ -1536,11 +1511,11 @@ body {
   overflow: hidden;
   animation: mgis-side-pop .16s ease-out both;
 }
-/* 与按钮同角、让开整个角队列（角有几件就让多深），面板就不会盖住自己那个按钮 */
-.mgis-layer-panel--tl { left: calc(10px + var(--mgis-tray-l, 0px)); top: calc(var(--mgis-corner-tl, 42px) + 8px); }
-.mgis-layer-panel--tr { right: calc(10px + var(--mgis-tray-r, 0px)); top: calc(var(--mgis-corner-tr, 42px) + 8px); }
-.mgis-layer-panel--bl { left: calc(10px + var(--mgis-tray-l, 0px)); bottom: calc(var(--mgis-corner-bl, 42px) + 8px); }
-.mgis-layer-panel--br { right: calc(10px + var(--mgis-tray-r, 0px)); bottom: calc(var(--mgis-corner-br, 42px) + 8px); }
+/* 与按钮同角：左右跟展示区让位，上下让出 50px，面板就不会盖住角落按钮 */
+.mgis-layer-panel--tl { left: calc(10px + var(--mgis-tray-l, 0px)); top: 50px; }
+.mgis-layer-panel--tr { right: calc(10px + var(--mgis-tray-r, 0px)); top: 50px; }
+.mgis-layer-panel--bl { left: calc(10px + var(--mgis-tray-l, 0px)); bottom: 50px; }
+.mgis-layer-panel--br { right: calc(10px + var(--mgis-tray-r, 0px)); bottom: 50px; }
 
 .mgis-layer-head {
   display: flex; align-items: center; gap: 6px; flex: none;

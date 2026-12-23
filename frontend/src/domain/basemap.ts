@@ -45,5 +45,3 @@ export const BASEMAPS: BaseMap[] = [
 
 /** 界面里展示的代表 URL（服务卡上那行明文）——用第一张瓦片 */
 export const baseMapUrl = (base: BaseMap): string => base.layers[0]
-
-export const DEFAULT_BASEMAP_ID: string = BASEMAPS[0].id

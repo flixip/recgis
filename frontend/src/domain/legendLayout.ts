@@ -12,7 +12,3 @@ export const legendAxis = (config: LegendConfigDto): 'rows' | 'columns' =>
 
 export const legendCount = (config: LegendConfigDto): number =>
   Math.min(3, Math.max(1, Math.round(config.columns)))
-
-/** 条目网格占几列：横向要按条目数换算（N 排 → 每列 N 个），纵向就是 N 本身 */
-export const legendColumns = (config: LegendConfigDto, itemCount: number): number =>
-  legendAxis(config) === 'columns' ? legendCount(config) : Math.max(1, Math.ceil(itemCount / legendCount(config)))

@@ -321,14 +321,6 @@ export const TableIcon = ({ size = 14, className }: IconProps) => (
   </svg>
 )
 
-/** 图表：一根底线 + 三根柱子——"从表里画出来的图"，和表（格子）不是一件东西 */
-export const ChartIcon = ({ size = 14, className }: IconProps) => (
-  <svg {...base(size)} className={className}>
-    <path d="M3.6 20.2h16.8" />
-    <path d="M7 20.2v-6.4M12 20.2V5.2M17 20.2v-9.2" />
-  </svg>
-)
-
 /** 表达式：一条折线——"在像元上算一步" */
 export const FormulaIcon = ({ size = 15, className }: IconProps) => (
   <svg {...base(size)} className={className}>

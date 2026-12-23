@@ -66,12 +66,3 @@ export function layerTitle(layer: Layer): string {
 export function keepLayers(current: Layer[], alive: Set<string>): Layer[] {
   return current.filter((layer) => alive.has(layer.service.id))
 }
-
-/** 外部瓦片层叫什么：域名就够认人了，认不出就退回原串。 */
-export function labelOfUrl(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '') || '外部瓦片'
-  } catch {
-    return url.replace(/^https?:\/\//, '').slice(0, 24) || '外部瓦片'
-  }
-}
