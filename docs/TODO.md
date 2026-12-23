@@ -1,6 +1,6 @@
 # 路线 TODO
 
-更新时间：2026-12-22
+更新时间：2026-12-23
 
 主线：以 v1 可发布状态为起点，先对外改名 `recgis`，再引入 GEE 影像数据源，最后接入 myprd 的网格 / 数据集 / 训练能力。主包保持轻量，重依赖可选、隔离。
 
@@ -41,7 +41,9 @@
 - [x] GEE 服务面板复用已发布配置并重新发布（2026-12-23）：已发布 GEE 服务的「更多」直接打开 `GeeServiceDialog` 编辑模式并完整回填数据源 + 算子链 + 已冻结矢量几何（`filterBounds` / 自定义 `clip` 可沿用旧几何，原矢量图层不在当前地图上也能回显），改一个条件即可重新发布，不用重搭算子；新增 `PUT /api/gee/services/{sid}` 更新同一服务 id，配置变化才升 `rev`（仅改名不升），远程预热成功后才替换旧配置，失败不破坏旧服务；重新发布后同步刷新地图上该服务的子图层（新 rev / 新 bounds / 新名称，保留可见性与样式），`LeafletAdapter` 随 `rev` 更新 TileLayer bounds；新增 `test/gee/test_service_update.py`，前端构建、契约检查、全量 pytest、Mock 与真实 GEE Playwright 端到端通过
 - [x] GEE 影像下载（2026-12-23）：`minigis/gee/download.py` 薄封装 geedim 2.0（`image.gd.prepareForExport(region, scale, crs)` + `prep.gd.toGeoTIFF`），给 geedim 单例 `AsyncRunner` 注入走系统代理的 aiohttp session，并用 `auto_leave_tqdm` 钩子捕获瓦片 `done/total` 推进度；单活动后台作业固定在一条常驻工作线程执行，`POST /api/gee/downloads` 与 `GET /api/gee/downloads/current` 提供启动与轮询，产物默认落目录第一个根、自动重名加 `_2`、失败清理半成品；工作台数据页 GEE 组新增「下载影像」打开 `GeeDownloadDialog`，下拉选已发布 GEE 服务与输出图层，再单独选下载波段（默认全选源影像全部波段，可清空后按点击顺序勾选子集；`GET /api/gee/services/{sid}/layers/{layer_id}/bands` 返回全部波段与地图显示波段，`POST /api/gee/downloads` 接收 `bands` 并在 geedim 前 `image.select`，作业记录实际波段），明确区分地图显示 3 波段与多波段源影像，填分辨率/坐标系/文件名，范围按图层自身 bounds 取景并预估像元；弹窗内显示进度条（准备/瓦片计数/收尾/完成路径/失败错误），面板可关闭后台继续，右下角保留缩略进度 tip 并可点回面板，完成自动刷新目录；新增 `test/gee/test_download.py` 与 Mock/真实 geedim 多瓦片进度（14 瓦片 8%→100%）及 Playwright 端到端验证
 - [x] GEE 已发布服务冻结运行记录（2026-12-23）：发布/重新发布服务时执行一次 `service_runtime.freeze_run`（compile_chain 后按出图层收集全波段、display_bands 与自身 bounds，并对最终对象 `getInfo()` 与可选 mapid 预热），完整记录作为 `Service.gee_run` 持久化到 `.minigis/services.json`，API DTO 只输出 `{frozen_at, result_type, layer_count}` 摘要；`GET /api/services/{sid}/info`、`GET /api/gee/services/{sid}/layers/{layer_id}/bands` 与下载启动的波段/范围都直接读冻结记录（无需 GEE 会话，实测会话 idle 时 getInfo 258ms、bands 12ms；真实下载复用记录范围与波段 3 波段 GeoTIFF 成功），旧服务缺记录时首次访问补冻结一次且不重跑耗时的 mapid 预热；重新发布配置变化则 `rev+1` 并原子替换配置+记录，配置未变只刷新记录；`test/gee/test_run_record.py` 等覆盖冻结、离线读取、失败保护、旧服务补冻结与下载复用，真实 GEE 新建/重新发布小服务冻结链路与浏览器弹窗实测通过
-- [ ] 先讨论并定方案：首版具体引入哪些能力（AOI / 时间 / 云量筛选、结果预览、按 AOI 下载裁切为 COG）
+- [x] GEE 项目资产浏览与直接发布（2026-12-23）：`GET /api/gee/assets` 用一次 `listAssets` 分页列出 `projects/<project>/assets`（短名 + 类型徽标 + 完整 ID + 更新时间/大小，不逐项 `getAsset`）；矢量 TABLE 资产发布时冻结本地 GeoJSON 快照（`getInfo` ≤2000 要素，否则 `computeFeatures` 分页到 `VECTOR_MAX`）到 `.minigis/gee-assets/` + `gee_run`，生成 `source="gee", kind="vector"` 服务，入图/刷新/分享复用本地快照，删服务连带清理快照；单景 IMAGE 资产发布为只读 GEE 影像服务（默认 `autovisualize` 图层 + 冻结运行记录）；IMAGE_COLLECTION 走「配置发布」预填数据源，FOLDER 进目录；`GeeAssetsDialog` 固定头尾、资产列表独立滚动并补内容内边距；`test/gee/test_assets.py` 7 项（含分享快照离线读取）与真实 GEE 列表/矢量/栅格发布、浏览器实测通过
+- [x] GEE 接入理论整理（2026-12-23）：新增 `docs/gee-theory.md`，说明算子化接入（API 防腐、类型推导级联、即时运行）、包装服务与冻结运行记录、矢量资产本地快照与只读影像服务的取舍、geedim 薄封装与波段/范围分离、会话/代理/错误边界及失败模式清单
+- [ ] 后续候选（不阻塞当前阶段）：首版之外更细的 AOI / 时间 / 云量筛选预设
 - [ ] 定接入形态：当前 `ee` 在主后端进程内延迟导入，缺包时初始化报错；后续评估是否移入独立可选环境 / 子进程，并把已定型的 GEE 能力包成工具在工作台借道加能力
 - [ ] 数据集索引检索结果接入 GEE 工具：选中数据集后的波段 / 时间 / 云量筛选、缩略图或地图预览、加入地图与加入导图
 - [ ] 查询结果列表与缩略图/地图预览
