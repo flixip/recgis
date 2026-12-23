@@ -3532,3 +3532,416 @@ body {
   .mgis-dl-info-row { flex-direction: column; gap: 2px; }
   .mgis-dl-info-row > b { text-align: left; }
 }
+
+/* ==========================================================================
+   矢量编辑（绘制 / 捕捉 / 选择 / 符号化 / 保存 / 空间工具）
+   ========================================================================== */
+
+/* 编辑工具光标：Leaflet 给容器挂了 mgis-tool-* class，画布与已画要素一起换 */
+.leaflet-container.mgis-tool-point,
+.leaflet-container.mgis-tool-point .leaflet-interactive,
+.leaflet-container.mgis-tool-line,
+.leaflet-container.mgis-tool-line .leaflet-interactive,
+.leaflet-container.mgis-tool-polygon,
+.leaflet-container.mgis-tool-polygon .leaflet-interactive,
+.leaflet-container.mgis-tool-query-point,
+.leaflet-container.mgis-tool-query-point .leaflet-interactive,
+.leaflet-container.mgis-tool-query-box,
+.leaflet-container.mgis-tool-query-box .leaflet-interactive { cursor: crosshair; }
+.leaflet-container.mgis-tool-select .leaflet-interactive { cursor: pointer; }
+/* 自绘点符号挂在 divIcon 上：必须去掉 Leaflet 默认 divIcon 的白底与边框 */
+.mgis-pt-icon {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+}
+.mgis-pt-icon svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.mgis-pt-icon.is-mgis-selected { filter: drop-shadow(0 0 3px rgba(245, 158, 11, .75)); }
+
+/* 地图上的编辑提示层：不挡画布点击，只有条/卡片自身接收事件 */
+.mgis-edit-hud {
+  position: absolute;
+  inset: 0;
+  z-index: 1028;
+  pointer-events: none;
+}
+.mgis-edit-bar {
+  position: absolute;
+  top: 44px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(760px, calc(100% - 36px));
+  box-sizing: border-box;
+  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  background: var(--mgis-overlay);
+  border: 1px solid var(--mgis-line-strong);
+  border-radius: var(--mgis-radius);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, .14);
+  pointer-events: auto;
+  font-size: var(--mgis-fs-sm);
+  color: var(--mgis-text-title);
+}
+.mgis-edit-hint { line-height: 1.5; }
+.mgis-edit-snap,
+.mgis-edit-count {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: var(--mgis-radius-pill);
+  font-size: var(--mgis-fs-xs);
+  line-height: 1.65;
+  background: var(--mgis-accent-soft);
+  color: var(--mgis-accent);
+  white-space: nowrap;
+}
+.mgis-edit-snap { background: var(--mgis-ok-soft); color: var(--mgis-ok); }
+.mgis-edit-query {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mgis-fs-xs);
+  color: var(--mgis-text-mid);
+  white-space: nowrap;
+}
+.mgis-edit-query b { color: var(--mgis-accent); font-variant-numeric: tabular-nums; }
+
+.mgis-select-card {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  width: 320px;
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
+  padding: 9px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: var(--mgis-surface);
+  border: 1px solid var(--mgis-line-strong);
+  border-radius: var(--mgis-radius);
+  box-shadow: var(--mgis-shadow);
+  pointer-events: auto;
+}
+.mgis-select-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mgis-select-head b { font-size: var(--mgis-fs-sm); color: var(--mgis-text-strong); }
+.mgis-select-head em {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-style: normal;
+  font-size: var(--mgis-fs-xs);
+  color: var(--mgis-text-weak);
+}
+.mgis-select-x {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mgis-radius-xs);
+  background: transparent;
+  color: var(--mgis-text-faint);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.mgis-select-x:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-select-props {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 148px;
+  overflow-y: auto;
+  font-size: var(--mgis-fs-xs);
+}
+.mgis-select-prop {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  line-height: 1.5;
+}
+.mgis-select-prop > span {
+  flex: none;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mgis-text-faint);
+}
+.mgis-select-prop > b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--mgis-text-title);
+}
+.mgis-select-actions { display: flex; justify-content: flex-end; }
+
+/* 符号化浮层：靠左、在缩放控件下方，内部滚动 */
+.mgis-style-panel {
+  position: absolute;
+  top: 70px;
+  left: 12px;
+  z-index: 1029;
+  width: 274px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 86px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px 9px;
+  background: var(--mgis-surface);
+  border: 1px solid var(--mgis-line-strong);
+  border-radius: var(--mgis-radius);
+  box-shadow: var(--mgis-shadow);
+  color: var(--mgis-text);
+}
+.mgis-style-head { display: flex; align-items: center; justify-content: space-between; }
+.mgis-style-head b { font-size: var(--mgis-fs); color: var(--mgis-text-strong); }
+.mgis-style-x {
+  width: 22px; height: 22px; padding: 0; border: 0;
+  border-radius: var(--mgis-radius-xs); background: transparent;
+  color: var(--mgis-text-faint); font-size: 16px; line-height: 1; cursor: pointer;
+}
+.mgis-style-x:hover { background: var(--mgis-surface-hover); color: var(--mgis-text-strong); }
+.mgis-style-target { display: flex; align-items: center; gap: 8px; font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid); }
+.mgis-style-target > span { flex: none; }
+.mgis-style-target .mgis-input { flex: 1; min-width: 0; height: 26px; font-size: var(--mgis-fs-xs); }
+.mgis-style-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.mgis-style-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface-2, var(--mgis-surface));
+}
+.mgis-style-sec > header {
+  display: flex; align-items: center; gap: 6px;
+  font-size: var(--mgis-fs-xs); font-weight: 600; color: var(--mgis-text-title);
+}
+.mgis-style-sec > header i {
+  width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--mgis-line-strong);
+}
+.mgis-style-row {
+  display: flex; align-items: center; gap: 7px;
+  font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid);
+}
+.mgis-style-row > span:first-child { flex: none; width: 38px; }
+.mgis-style-row > input[type="range"] { flex: 1; min-width: 0; accent-color: var(--mgis-accent); height: 16px; }
+.mgis-style-row > em { flex: none; width: 34px; text-align: right; font-style: normal; color: var(--mgis-text-weak); font-variant-numeric: tabular-nums; }
+.mgis-style-row .mgis-input { flex: 1; min-width: 0; height: 25px; font-size: var(--mgis-fs-xs); }
+.mgis-style-row > input[type="color"] {
+  flex: none; width: 28px; height: 22px; padding: 0;
+  border: 1px solid var(--mgis-line-strong); border-radius: var(--mgis-radius-xs);
+  background: none; cursor: pointer;
+}
+.mgis-style-sub { flex: none !important; width: auto !important; color: var(--mgis-text-faint); }
+.mgis-style-reset { align-self: flex-start; font-size: var(--mgis-fs-xs); }
+.mgis-style-empty {
+  padding: 12px 8px;
+  font-size: var(--mgis-fs-xs);
+  line-height: 1.65;
+  color: var(--mgis-text-weak);
+}
+
+/* 保存矢量弹窗 */
+.mgis-vec-save { gap: 9px; }
+.mgis-vec-save .mgis-crumbs .mgis-btn { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mgis-vec-save-dirs {
+  height: 180px;
+  min-height: 120px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface);
+}
+.mgis-vec-save-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface-2, var(--mgis-surface));
+}
+.mgis-vec-save-row { display: flex; align-items: center; gap: 8px; font-size: var(--mgis-fs-sm); color: var(--mgis-text-mid); }
+.mgis-vec-save-row > span { flex: none; width: 52px; }
+.mgis-vec-save-row .mgis-input { flex: 1; min-width: 0; }
+.mgis-vec-save-row > em { flex: none; font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
+.mgis-vec-save-note { font-size: var(--mgis-fs-xs); line-height: 1.55; color: var(--mgis-text-faint); }
+.mgis-vec-save-overwrite { font-size: var(--mgis-fs-sm); }
+.mgis-vec-save-path {
+  min-width: 0; max-width: 330px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: Consolas, "Courier New", monospace; font-size: var(--mgis-fs-xs);
+}
+
+/* 空间查询 / 分析 / 索引弹窗 */
+.mgis-spatial { gap: 10px; }
+.mgis-spatial-empty {
+  padding: 22px 14px;
+  text-align: center;
+  font-size: var(--mgis-fs-sm);
+  line-height: 1.7;
+  color: var(--mgis-text-mid);
+  border: 1px dashed var(--mgis-line);
+  border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface);
+}
+.mgis-spatial-form { display: flex; flex-direction: column; gap: 8px; }
+.mgis-spatial-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--mgis-fs-sm);
+  color: var(--mgis-text-mid);
+}
+.mgis-spatial-row > span { flex: none; width: 76px; }
+.mgis-spatial-row .mgis-input { flex: 1; min-width: 0; }
+.mgis-spatial-unit { flex: none; font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
+.mgis-spatial-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 2px;
+}
+.mgis-spatial-modes .mgis-btn { width: 100%; justify-content: center; }
+.mgis-spatial-note { font-size: var(--mgis-fs-xs); line-height: 1.6; color: var(--mgis-text-weak); }
+.mgis-spatial-result {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface);
+}
+.mgis-spatial-stats {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--mgis-fs-sm);
+  color: var(--mgis-text-mid);
+}
+.mgis-spatial-stats b { color: var(--mgis-accent); font-variant-numeric: tabular-nums; }
+.mgis-spatial-stats em { font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
+.mgis-spatial-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--mgis-line-soft);
+  border-radius: var(--mgis-radius-xs);
+}
+.mgis-spatial-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--mgis-line-soft);
+  font-size: var(--mgis-fs-xs);
+}
+.mgis-spatial-item:last-child { border-bottom: 0; }
+.mgis-spatial-item-id { flex: none; min-width: 42px; color: var(--mgis-text-faint); font-variant-numeric: tabular-nums; }
+.mgis-spatial-item-props {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--mgis-text-mid);
+}
+.mgis-op-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.mgis-op-tab {
+  flex: 1 1 72px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface);
+  color: var(--mgis-text-mid);
+  font-size: var(--mgis-fs-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.mgis-op-tab:hover { border-color: var(--mgis-line-strong); color: var(--mgis-text-strong); background: var(--mgis-surface-hover); }
+.mgis-op-tab.is-on {
+  border-color: var(--mgis-accent-soft-line);
+  background: var(--mgis-accent-soft);
+  color: var(--mgis-accent);
+  font-weight: 600;
+}
+.mgis-analysis-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 11px;
+  border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface);
+}
+.mgis-analysis-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.mgis-analysis-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border: 1px solid var(--mgis-line-soft);
+  border-radius: var(--mgis-radius-xs);
+  background: var(--mgis-surface-2, var(--mgis-surface));
+}
+.mgis-analysis-stat em { font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+.mgis-analysis-stat b { font-size: var(--mgis-fs); color: var(--mgis-text-strong); font-variant-numeric: tabular-nums; }
+.mgis-analysis-stat span { font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
+.mgis-analysis-counts { font-size: var(--mgis-fs-xs); color: var(--mgis-text-mid); line-height: 1.6; }
+.mgis-analysis-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mgis-index-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 12px;
+  border: 1px solid var(--mgis-line);
+  border-radius: var(--mgis-radius-sm);
+  background: var(--mgis-surface);
+}
+.mgis-index-hero { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.mgis-index-hero > div {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--mgis-line-soft);
+  border-radius: var(--mgis-radius-xs);
+  background: var(--mgis-surface-2, var(--mgis-surface));
+}
+.mgis-index-hero em { font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-faint); }
+.mgis-index-hero b { font-size: var(--mgis-fs); color: var(--mgis-text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mgis-index-hero b.is-cached { color: var(--mgis-ok); }
+.mgis-index-hero b.is-built { color: var(--mgis-accent); }
+.mgis-index-list { margin: 0; display: flex; flex-direction: column; gap: 6px; font-size: var(--mgis-fs-sm); }
+.mgis-index-list > div { display: flex; align-items: baseline; gap: 10px; }
+.mgis-index-list dt { flex: none; width: 78px; color: var(--mgis-text-faint); font-size: var(--mgis-fs-xs); }
+.mgis-index-list dd { margin: 0; flex: 1; min-width: 0; color: var(--mgis-text-title); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.mgis-index-note { font-size: var(--mgis-fs-xs); line-height: 1.6; color: var(--mgis-text-weak); }

@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '../contract/api'
 import { BASEMAPS } from '../domain/basemap'
@@ -8,6 +8,9 @@ import { LAYER_COLORS, legendVisibleOf } from '../domain/layers'
 import { TABLE_LIMIT } from '../domain/table'
 import { MapCanvas } from '../view/MapCanvas'
 import { mapEngineOf } from '../view/map/engine'
+import type {
+  EditTool, EditorState, GeoJsonGeometry, MapBounds, MapHandle, SelectedFeature,
+} from '../view/map/types'
 import { ZoomPad } from '../view/ZoomPad'
 import { AddDataDialog } from './AddDataDialog'
 import { GeeDatasetDialog } from './GeeDatasetDialog'
@@ -35,6 +38,13 @@ import { PreferenceDialog } from './PreferenceDialog'
 import { isDesktopShell } from '../view/WindowControls'
 import { InfoDialog } from './info/InfoDialog'
 import { ServiceDialog, type ServiceTab } from './info/ServiceDialog'
+import { VectorEditHud } from './VectorEditHud'
+import { VectorSaveDialog } from './VectorSaveDialog'
+import { VectorStylePanel } from './VectorStylePanel'
+import { SpatialAnalysisDialog } from './SpatialAnalysisDialog'
+import { SpatialIndexDialog } from './SpatialIndexDialog'
+import { SpatialQueryDialog, type VectorTarget } from './SpatialQueryDialog'
+import { DRAFT_LAYER_ID, useVectorEditor } from './state/useVectorEditor'
 import { applyTheme, initialTheme, type Theme } from '../theme'
 import { useNotice } from './state/notice'
 import { useCatalog } from './state/useCatalog'
@@ -49,8 +59,9 @@ import {
 import { cornerAllowed, initialPrefs, resolveCorner, savePrefs, type Prefs, type QueueAxis } from './state/prefs'
 import type { Corner, LayerForm, RightTab, SideX } from './state/prefs'
 import type {
-  CogStateDto, GeeDownloadJobDto, Layer, MapDimension, MapDto, MapViewDto, RasterInfoDto,
-  ResourceDto, ServiceDto, TableDto, TablePageDto, TableStateDto, VectorInfoDto,
+  CogStateDto, FeatureCollection, GeeDownloadJobDto, Layer, MapDimension, MapDto, MapViewDto,
+  RasterInfoDto, ResourceDto, ServiceDto, SpatialAnalysisDto, SpatialQueryDto, SpatialSourceDto,
+  TableDto, TablePageDto, TableStateDto, VectorInfoDto, VectorSaveDto, VectorStyle,
 } from '../contract/types'
 
 /** 哪个 prefs 字段记着"这件控件落在哪个角"：挪的时候要看它是从哪挪过来的 */
@@ -411,9 +422,64 @@ export function App() {
   /** 窗格拖着时的临时宽度：拖动中只改渲染，松手才写偏好（每移一像素就落盘会卡） */
   const [dragW, setDragW] = useState<{ key: 'layers' | 'catalog'; width: number } | null>(null)
   /** 自己画的缩放按钮要摸到中性地图句柄（原生缩放控件关掉了） */
-  const zoomApi = useRef<{ in: () => void; out: () => void } | null>(null)
+  const zoomApi = useRef<MapHandle | null>(null)
   /** 工具条收起后的方块画在角队列里，展开时借它的矩形做起飞点 */
   const dockCube = useRef<HTMLButtonElement>(null)
+
+  /* ---------------- 矢量编辑 / 空间工具 ---------------- */
+  const vectorEditor = useVectorEditor()
+  const [editTool, setEditTool] = useState<EditTool>('pan')
+  const [snapLabel, setSnapLabel] = useState<string | null>(null)
+  const [styleOpen, setStyleOpen] = useState(false)
+  const [vectorSaveRequest, setVectorSaveRequest] = useState<{
+    geojson: FeatureCollection
+    defaultName: string
+    title?: string
+    clearDraft: boolean
+    style?: VectorStyle
+  } | null>(null)
+  const [queryOpen, setQueryOpen] = useState(false)
+  const [queryTargetId, setQueryTargetId] = useState('')
+  const [queryPredicate, setQueryPredicate] = useState<'intersects' | 'within' | 'contains'>('intersects')
+  const [queryResult, setQueryResult] = useState<SpatialQueryDto | null>(null)
+  const [queryError, setQueryError] = useState<string | null>(null)
+  const [queryBusy, setQueryBusy] = useState(false)
+  const [queryPickMode, setQueryPickMode] = useState<'point' | 'box' | null>(null)
+  const [queryPoint, setQueryPoint] = useState<[number, number] | null>(null)
+  const [queryRect, setQueryRect] = useState<MapBounds | null>(null)
+  const [queryHighlight, setQueryHighlight] = useState<FeatureCollection | null>(null)
+  const [querySummary, setQuerySummary] = useState<{ count: number; target: string } | null>(null)
+  const [analysisOpen, setAnalysisOpen] = useState(false)
+  const [indexOpen, setIndexOpen] = useState(false)
+
+  /** 空间查询/分析/索引能选的目标：地图上的矢量图层（本地或 GEE 矢量） + 未保存草稿 */
+  const vectorTargets = useMemo<VectorTarget[]>(() => {
+    const list: VectorTarget[] = []
+    for (const layer of layers) {
+      if (layer.kind !== 'vector') continue
+      const label = layer.sublayerName
+        ? `${layer.service.name} · ${layer.sublayerName}`
+        : layer.service.name
+      const source: SpatialSourceDto = (layer.service.source === 'local' && layer.service.path)
+        ? { path: layer.service.path, layer: layer.sublayer ?? null }
+        : { geojson: layer.feature ?? { type: 'FeatureCollection', features: [] } }
+      list.push({ id: layer.id, label, source })
+    }
+    if (vectorEditor.draft.features.length > 0) {
+      list.unshift({
+        id: DRAFT_LAYER_ID,
+        label: `绘图草稿（${vectorEditor.draft.features.length} 个要素）`,
+        source: { geojson: vectorEditor.draft },
+      })
+    }
+    return list
+  }, [layers, vectorEditor.draft])
+
+  /** 草稿在列表/保存对话框里被清空或目标消失后，查询目标回到第一个可用项 */
+  useEffect(() => {
+    if (queryTargetId && vectorTargets.some((item) => item.id === queryTargetId)) return
+    setQueryTargetId(vectorTargets[0]?.id ?? '')
+  }, [vectorTargets, queryTargetId])
 
   const updatePrefs = (patch: Partial<Prefs>) => setPrefs((current) => {
     let next: Prefs = { ...current, ...patch }
@@ -458,6 +524,297 @@ export function App() {
       setBusy(null)
     }
   }
+
+  /* ---------------- 矢量编辑 / 空间工具：交互与请求 ---------------- */
+  const selectEditTool = (next: EditTool) => {
+    if (doc.dimension === '3d') {
+      notify({ kind: 'error', text: '矢量绘制与空间编辑目前只在 2D 地图可用' })
+      return
+    }
+    if (queryPickMode && next !== 'query-point' && next !== 'query-box') setQueryPickMode(null)
+    if (next !== 'line' && next !== 'polygon') setSnapLabel(null)
+    setEditTool(next)
+  }
+
+  const clearQuery = () => {
+    setQueryResult(null)
+    setQueryError(null)
+    setQuerySummary(null)
+    setQueryPoint(null)
+    setQueryRect(null)
+    setQueryHighlight(null)
+    setQueryPickMode(null)
+  }
+
+  const executeQuery = async (target: VectorTarget, geometry: GeoJsonGeometry) => {
+    setQueryBusy(true)
+    setQueryError(null)
+    setQueryOpen(true)
+    try {
+      const data = await api.spatialQuery({
+        source: target.source, geometry, predicate: queryPredicate,
+      })
+      setQueryResult(data)
+      setQueryHighlight(data.matches)
+      setQuerySummary({ count: data.count, target: target.label })
+    } catch (error) {
+      setQueryResult(null)
+      setQueryHighlight(null)
+      setQuerySummary(null)
+      setQueryError((error as Error).message)
+    } finally {
+      setQueryBusy(false)
+    }
+  }
+
+  const openSpatialQuery = () => {
+    if (doc.dimension === '3d') {
+      notify({ kind: 'error', text: '空间查询目前只在 2D 地图可用' })
+      return
+    }
+    setQueryError(null)
+    if (queryTargetId && !vectorTargets.some((item) => item.id === queryTargetId)) {
+      setQueryTargetId(vectorTargets[0]?.id ?? '')
+    } else if (!queryTargetId) {
+      setQueryTargetId(vectorTargets[0]?.id ?? '')
+    }
+    setQueryOpen(true)
+  }
+
+  const currentQueryTarget = () => (
+    vectorTargets.find((item) => item.id === queryTargetId) ?? vectorTargets[0]
+  )
+
+  const changeQueryTarget = (id: string) => {
+    setQueryTargetId(id)
+    setQueryResult(null)
+    setQueryError(null)
+    setQuerySummary(null)
+    setQueryHighlight(null)
+  }
+
+  const changeQueryPredicate = (value: 'intersects' | 'within' | 'contains') => {
+    setQueryPredicate(value)
+    setQueryResult(null)
+    setQueryError(null)
+    setQuerySummary(null)
+    setQueryHighlight(null)
+  }
+
+  const startQueryPick = (pick: 'point' | 'box') => {
+    const target = currentQueryTarget()
+    if (!target) {
+      setQueryError('还没有可查询的矢量数据源')
+      return
+    }
+    setQueryPickMode(pick)
+    setQueryOpen(false)
+    setEditTool(pick === 'point' ? 'query-point' : 'query-box')
+  }
+
+  const handleQueryPoint = (latlng: [number, number]) => {
+    if (queryPickMode !== 'point') return
+    const target = currentQueryTarget()
+    setQueryPickMode(null)
+    setEditTool('select')
+    if (!target) return
+    setQueryPoint(latlng)
+    setQueryRect(null)
+    void executeQuery(target, { type: 'Point', coordinates: [latlng[1], latlng[0]] })
+  }
+
+  const handleQueryBox = (bounds: MapBounds) => {
+    if (queryPickMode !== 'box') return
+    const target = currentQueryTarget()
+    setQueryPickMode(null)
+    setEditTool('select')
+    if (!target) return
+    setQueryRect(bounds)
+    setQueryPoint(null)
+    const [[south, west], [north, east]] = bounds
+    void executeQuery(target, {
+      type: 'Polygon',
+      coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
+    })
+  }
+
+  const runQueryViewport = () => {
+    const target = currentQueryTarget()
+    if (!target) return
+    const bounds = zoomApi.current?.getBounds?.()
+    if (!bounds) {
+      setQueryError('当前地图拿不到视野范围（3D 地图暂不支持）')
+      setQueryOpen(true)
+      return
+    }
+    const [[south, west], [north, east]] = bounds
+    void executeQuery(target, {
+      type: 'Polygon',
+      coordinates: [[[west, south], [east, south], [east, north], [west, north], [west, south]]],
+    })
+  }
+
+  const runQuerySelected = () => {
+    const target = currentQueryTarget()
+    if (!target) return
+    if (!vectorEditor.selected) {
+      setQueryError('请先在地图上选择一个要素')
+      setQueryOpen(true)
+      return
+    }
+    void executeQuery(target, vectorEditor.selected.geometry as GeoJsonGeometry)
+  }
+
+  const addQueryResultToDraft = () => {
+    if (!queryResult) return
+    const count = vectorEditor.addFeatures(queryResult.matches.features, '查询命中')
+    clearQuery()
+    setQueryOpen(false)
+    setEditTool('select')
+    notify({ kind: 'ok', text: `已把 ${count} 个查询命中要素加入草稿` })
+  }
+
+  const openSaveDraft = () => {
+    if (vectorEditor.empty) return
+    setVectorSaveRequest({
+      geojson: vectorEditor.draft,
+      defaultName: '绘图草稿.geojson',
+      title: '保存矢量草稿',
+      clearDraft: true,
+      style: vectorEditor.draftStyle,
+    })
+  }
+
+  const clearDraft = () => {
+    if (vectorEditor.empty) return
+    if (!window.confirm(`清空草稿里的 ${vectorEditor.total} 个未保存要素？`)) return
+    vectorEditor.clearDraft()
+    setEditTool('pan')
+    setSnapLabel(null)
+  }
+
+  const deleteSelectedDraft = () => {
+    const draftId = vectorEditor.selected?.draftId
+    if (!draftId) return
+    vectorEditor.removeDraftFeature(draftId)
+  }
+
+  const onStyleLayer = (layerId: string, next: VectorStyle) => {
+    patchLayer(layerId, (layer) => ({
+      ...layer,
+      color: next.line.color,
+      vectorStyle: next,
+    }))
+  }
+
+  const showAnalysisOnMap = (result: SpatialAnalysisDto) => {
+    const count = vectorEditor.addFeatures(result.geojson.features, `分析_${result.op}`)
+    setAnalysisOpen(false)
+    setEditTool('select')
+    setSnapLabel(null)
+    notify({ kind: 'ok', text: `已将分析结果加入草稿（${count} 个要素），可保存为文件` })
+  }
+
+  const saveAnalysisResult = (result: SpatialAnalysisDto) => {
+    const labels: Record<string, string> = {
+      buffer: '缓冲区', clip: '裁剪', intersect: '相交', union: '合并', difference: '差集',
+    }
+    const label = labels[result.op] ?? result.op
+    setAnalysisOpen(false)
+    setVectorSaveRequest({
+      geojson: result.geojson,
+      defaultName: `分析_${label}.geojson`,
+      title: `保存分析结果（${label}）`,
+      clearDraft: false,
+    })
+  }
+
+  /** 保存弹窗落盘成功后的收口：目录没挂载就挂上，服务已存在就复用，再把结果层铺进地图 */
+  const onVectorSaved = (saved: VectorSaveDto, path: string) => {
+    const request = vectorSaveRequest
+    setVectorSaveRequest(null)
+    void run('vector-save', async () => {
+      const norm = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+      const dir = path.replace(/[\\/][^\\/]*$/, '')
+      const dirKey = norm(dir)
+      const covered = roots.some((root) => {
+        const key = norm(root)
+        return dirKey === key || dirKey.startsWith(`${key}/`)
+      })
+      if (dir && !covered) {
+        try {
+          await api.mount(dir)
+        } catch {
+          // 目录挂载失败不挡保存结果：服务仍可直接发布
+        }
+      }
+      const { services: fresh } = await api.services()
+      setServices(fresh)
+      const existing = fresh.find((item) => item.path && norm(item.path) === norm(path))
+      const service = existing ?? await api.publish(path)
+      if (!existing) await refreshServices()
+      register(service)
+      const { layers: prepared } = await layersOf(service)
+      if (prepared.length === 0) {
+        notify({ kind: 'ok', text: `已保存到 ${saved.path}，但这个文件没有可画的矢量图层` })
+        return
+      }
+      prepared.forEach((layer, index) => {
+        addLayer({
+          ...layer,
+          color: LAYER_COLORS[(layers.length + index) % LAYER_COLORS.length],
+          ...(request?.style && layer.kind === 'vector' ? { vectorStyle: request.style } : {}),
+        })
+      })
+      setFit({ id: prepared[0].id, key: Date.now() })
+      setEditTool('select')
+      setSnapLabel(null)
+      if (request?.clearDraft) vectorEditor.clearDraft()
+      await refresh()
+      notify({
+        kind: 'ok',
+        text: `已保存 ${saved.feature_count} 个要素并发布服务：${service.name}`,
+      })
+    })
+  }
+
+  /** 编辑器状态与回调：只在主图模式挂到地图上；分享页不会进编辑态 */
+  const mapEditor = mode === 'map' && doc.dimension !== '3d' ? {
+    state: {
+      tool: editTool,
+      draft: vectorEditor.draft,
+      selected: vectorEditor.selected
+        ? {
+          layerId: vectorEditor.selected.layerId,
+          index: vectorEditor.selected.index,
+          ...(vectorEditor.selected.draftId ? { draftId: vectorEditor.selected.draftId } : {}),
+        }
+        : null,
+      snap: vectorEditor.snap,
+      draftStyle: vectorEditor.draftStyle,
+      queryPoint,
+      queryRect,
+      highlight: queryHighlight,
+    },
+    callbacks: {
+      onDraw: (geometry: GeoJsonGeometry) => {
+        vectorEditor.setSelected(null)
+        vectorEditor.addGeometry(geometry)
+      },
+      onSelect: (pick: SelectedFeature | null) => {
+        vectorEditor.setSelected(pick)
+        if (pick && pick.layerId !== DRAFT_LAYER_ID) setActiveId(pick.layerId)
+      },
+      onSnapChange: (label: string | null) => setSnapLabel(label),
+      onQueryPoint: handleQueryPoint,
+      onQueryBox: handleQueryBox,
+      onEscape: () => {
+        if (queryPickMode) setQueryPickMode(null)
+        setSnapLabel(null)
+        setEditTool('pan')
+      },
+    },
+  } : null
 
   const onMount = (path: string) => run('mount', async () => {
     await api.mount(path)
@@ -1219,6 +1576,20 @@ export function App() {
                 prefs.dockVisible && prefs.dockForm === 'right' && rightTab === 'tools'
                   ? { dockVisible: false }
                   : { dockVisible: true, dockForm: 'right', rightTab: 'tools', dockClosed: false })}
+              edit={{
+                tool: editTool,
+                onTool: selectEditTool,
+                snap: vectorEditor.snap,
+                onSnap: () => vectorEditor.setSnap((value) => !value),
+                draftCount: vectorEditor.total,
+                onSaveDraft: openSaveDraft,
+                onClearDraft: clearDraft,
+                styleOpen,
+                onStyle: () => setStyleOpen((value) => !value),
+                onQuery: openSpatialQuery,
+                onAnalysis: () => setAnalysisOpen(true),
+                onIndex: () => setIndexOpen(true),
+              }}
               toolOn={prefs.dockVisible && prefs.dockForm === 'float' && !prefs.dockClosed}
               onToolBar={() => updatePrefs(prefs.dockVisible && prefs.dockForm === 'float' && !prefs.dockClosed
                 ? { dockVisible: false }
@@ -1386,8 +1757,43 @@ export function App() {
         {doc.ready && (
           <MapCanvas layers={layers} fit={fit} base={base} jump={jump}
                      engine={mapEngineOf(doc.dimension)}
+                     editor={mapEditor}
                      onView={setCamera}
                      onHandle={(handle) => { zoomApi.current = handle }} />
+        )}
+
+        {mode === 'map' && doc.ready && (
+          editTool !== 'pan' || vectorEditor.selected || querySummary || vectorEditor.total > 0
+        ) && (
+          <VectorEditHud
+            tool={queryPickMode === 'point' ? 'query-point' : queryPickMode === 'box' ? 'query-box' : editTool}
+            snapLabel={snapLabel}
+            draftTotal={vectorEditor.total}
+            selected={vectorEditor.selected}
+            selectionLayerName={vectorEditor.selected
+              ? (vectorEditor.selected.layerId === DRAFT_LAYER_ID
+                ? '绘图草稿'
+                : layers.find((layer) => layer.id === vectorEditor.selected?.layerId)?.service.name ?? '图层')
+              : ''}
+            canDeleteSelected={vectorEditor.selected?.layerId === DRAFT_LAYER_ID}
+            onDeleteSelected={deleteSelectedDraft}
+            onClearSelection={() => vectorEditor.setSelected(null)}
+            onSaveDraft={openSaveDraft}
+            querySummary={querySummary}
+            onClearQuery={clearQuery}
+          />
+        )}
+
+        {mode === 'map' && styleOpen && (
+          <VectorStylePanel
+            layers={layers}
+            activeId={activeId}
+            draftCount={vectorEditor.total}
+            draftStyle={vectorEditor.draftStyle}
+            onDraftStyle={vectorEditor.setDraftStyle}
+            onLayerStyle={onStyleLayer}
+            onClose={() => setStyleOpen(false)}
+          />
         )}
 
         {/* 左右展示区：**分享页专属**——工作区（主图）里不渲染展示区，也没有展示区开关。
@@ -1695,6 +2101,57 @@ export function App() {
           job={geeDownloadJob}
           onOpen={() => setGeeDownloadOpen(true)}
           onDismiss={() => setGeeDownloadDismissed(geeDownloadJob.id)} />
+      )}
+
+      {/* 矢量保存：草稿或分析结果写盘后直接发布（或复用已有服务）并铺回地图 */}
+      {vectorSaveRequest && (
+        <VectorSaveDialog
+          geojson={vectorSaveRequest.geojson}
+          defaultName={vectorSaveRequest.defaultName}
+          defaultDir={space || roots[0] || null}
+          roots={roots}
+          title={vectorSaveRequest.title}
+          onClose={() => setVectorSaveRequest(null)}
+          onSaved={onVectorSaved}
+        />
+      )}
+
+      {queryOpen && (
+        <SpatialQueryDialog
+          targets={vectorTargets}
+          targetId={queryTargetId}
+          onTargetId={changeQueryTarget}
+          predicate={queryPredicate}
+          onPredicate={changeQueryPredicate}
+          result={queryResult}
+          error={queryError}
+          busy={queryBusy}
+          hasSelection={!!vectorEditor.selected}
+          viewportAvailable={doc.dimension !== '3d'}
+          onPickPoint={() => startQueryPick('point')}
+          onPickBox={() => startQueryPick('box')}
+          onRunViewport={runQueryViewport}
+          onRunSelected={runQuerySelected}
+          onAddToDraft={addQueryResultToDraft}
+          onClose={() => { setQueryOpen(false); setQueryError(null) }}
+        />
+      )}
+
+      {analysisOpen && (
+        <SpatialAnalysisDialog
+          targets={vectorTargets}
+          onClose={() => setAnalysisOpen(false)}
+          onShowOnMap={showAnalysisOnMap}
+          onSave={saveAnalysisResult}
+        />
+      )}
+
+      {indexOpen && (
+        <SpatialIndexDialog
+          targets={vectorTargets}
+          initialTargetId={vectorTargets.some((item) => item.id === activeId) ? activeId : queryTargetId}
+          onClose={() => setIndexOpen(false)}
+        />
       )}
     </div>
   )

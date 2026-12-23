@@ -10,7 +10,7 @@ import { boundsOfFeatureCollection } from './map/bounds'
 import { createCesiumAdapter } from './map/cesiumAdapter'
 import { createLeafletAdapter } from './map/leafletAdapter'
 import type {
-  CanvasLayer, MapAdapter, MapEngine, MapHandle, MapViewport,
+  CanvasLayer, EditorCallbacks, EditorState, MapAdapter, MapEngine, MapHandle, MapViewport,
 } from './map/types'
 
 export type { CanvasLayer } from './map/types'
@@ -30,10 +30,12 @@ interface Props {
   onView?: (view: MapViewport) => void
   /** 显式指定引擎：由地图文档的维度映射而来，不在画布层从地址猜 */
   engine: MapEngine
+  /** 编辑态：绘制/选择/捕捉/查询拾取；分享页只读不传 */
+  editor?: { state: EditorState; callbacks: EditorCallbacks } | null
 }
 
 export function MapCanvas({
-  layers, fit, base, onHandle, view, jump, onView, engine,
+  layers, fit, base, onHandle, view, jump, onView, engine, editor,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const adapterRef = useRef<MapAdapter | null>(null)
@@ -54,6 +56,8 @@ export function MapCanvas({
   jumpRef.current = jump
   const viewRef = useRef(view)
   viewRef.current = view
+  const editorRef = useRef(editor)
+  editorRef.current = editor
 
   useEffect(() => {
     const host = hostRef.current
@@ -73,12 +77,15 @@ export function MapCanvas({
         if (cancelled) return
         adapter.setBase(baseRef.current)
         adapter.setLayers(layersRef.current)
+        const initialEditor = editorRef.current
+        if (initialEditor) adapter.setEditor?.(initialEditor.state, initialEditor.callbacks)
         const initialJump = jumpRef.current
         if (initialJump) adapter.setView(initialJump, { animate: false })
         adapter.resize()
         onHandleRef.current?.({
           in: () => adapter.zoomBy(1),
           out: () => adapter.zoomBy(-1),
+          getBounds: () => adapter.getBounds(),
         })
         setReadyTick((value) => value + 1)
       })
@@ -108,6 +115,10 @@ export function MapCanvas({
   useEffect(() => {
     adapterRef.current?.setLayers(layers)
   }, [layers])
+
+  useEffect(() => {
+    adapterRef.current?.setEditor?.(editor?.state ?? null, editor?.callbacks)
+  }, [editor])
 
   useEffect(() => {
     if (!jump) return

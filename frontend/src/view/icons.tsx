@@ -365,3 +365,67 @@ export const GearIcon = ({ size = 14, className }: IconProps) => (
     <circle cx="12" cy="12" r="3.1" />
   </svg>
 )
+
+/** 选择：鼠标指针箭头 */
+export const CursorIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M5.2 3.8 18.6 12l-5.5 1.5-2.9 5.2z" />
+  </svg>
+)
+
+/** 漫游：手掌 */
+export const HandIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M8.4 11V6.2a1.4 1.4 0 0 1 2.8 0V10" />
+    <path d="M11.2 10V4.8a1.4 1.4 0 0 1 2.8 0V10" />
+    <path d="M14 10V5.8a1.4 1.4 0 0 1 2.8 0V12" />
+    <path d="M16.8 11.2a1.4 1.4 0 0 1 2.8 0v3.2c0 3.1-2.1 5.6-5.2 5.6h-1.6c-2 0-3.4-.8-4.6-2.5L5 13.4a1.4 1.4 0 0 1 2.2-1.8l1.2 1.4" />
+  </svg>
+)
+
+/** 绘点：圆点 + 中心 */
+export const PointIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <circle cx="12" cy="12" r="5.2" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" />
+  </svg>
+)
+
+/** 绘折线：折线和节点 */
+export const LineIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="m4.6 16.8 4.6-7.2 5 3.8 5.2-7" />
+    <circle cx="4.6" cy="16.8" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="9.2" cy="9.6" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="14.2" cy="13.4" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="19.4" cy="6.4" r="1.4" fill="currentColor" stroke="none" />
+  </svg>
+)
+
+/** 绘面：五边形轮廓 */
+export const PolygonIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 3.8 19.4 9.5 16.6 18.4H7.4L4.6 9.5z" />
+    <circle cx="12" cy="3.8" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="19.4" cy="9.5" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="7.4" cy="18.4" r="1.2" fill="currentColor" stroke="none" />
+  </svg>
+)
+
+/** 捕捉：马蹄形磁铁 */
+export const SnapIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M5.2 5v7.2a6.8 6.8 0 0 0 13.6 0V5h-4v7.2a2.8 2.8 0 0 1-5.6 0V5z" />
+    <path d="M5.2 8.6h4M14.8 8.6h4" />
+  </svg>
+)
+
+/** 符号化：调色盘 + 三个色点 */
+export const PaletteIcon = ({ size = 14, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M12 3.8c4.6 0 8.2 3.4 8.2 7.5 0 2.6-1.8 4.2-3.8 4.2h-1.3c-1.1 0-1.8.7-1.5 1.7.3 1.2-.4 2.5-1.6 2.5-4.6 0-8.2-3.7-8.2-8.1S7.4 3.8 12 3.8z" />
+    <circle cx="8.2" cy="10.2" r="1" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="7.8" r="1" fill="currentColor" stroke="none" />
+    <circle cx="15.8" cy="10.2" r="1" fill="currentColor" stroke="none" />
+  </svg>
+)

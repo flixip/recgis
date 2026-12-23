@@ -334,6 +334,32 @@ export interface GeeDownloadJobDto {
   finished_at: number | null
 }
 
+/** 矢量符号化：点/线/面各自一套样式（只影响显示，不写回服务/工程）。 */
+export interface VectorStyleDto {
+  point: {
+    shape: 'circle' | 'square' | 'triangle' | 'diamond'
+    size: number
+    color: string
+    fill: string
+    opacity: number
+  }
+  line: {
+    color: string
+    width: number
+    dash: 'solid' | 'dashed' | 'dotted'
+    opacity: number
+  }
+  polygon: {
+    color: string
+    fill: string
+    width: number
+    opacity: number
+    fillOpacity: number
+  }
+}
+
+export type VectorStyle = VectorStyleDto
+
 /** 地图上的一层：一个服务 = 一层（显示参数在这里，不在服务里）。
  *
  * 数组顺序 = 叠放顺序（0 在最下）。tiles 是"服务 + rev"派生出来的快照，
@@ -354,6 +380,8 @@ export interface Layer {
    *  true/false = 在这张图上单独开/关过，只归这张图，不动服务配置 */
   legendVisible?: boolean
   color: string                // 列表小方块 / 矢量描边色
+  /** 矢量符号化覆盖：没有就用默认按 color 生成的一套 */
+  vectorStyle?: VectorStyle
   spec: SpecDto | null         // 栅格：渲染三元组
   feature: FeatureCollection | null  // 矢量：WGS84 GeoJSON
   tiles: string                // Leaflet 用的瓦片模板（含 {z}/{x}/{y}）
@@ -612,6 +640,62 @@ export interface VectorDto {
     truncated: boolean
     geojson: FeatureCollection
   }
+}
+
+/** 矢量保存（POST /api/vector/save） */
+export interface VectorSaveDto {
+  path: string
+  format: string
+  feature_count: number
+  geometry_counts: GeometryCountDto
+  crs: string
+  fields: string[]
+  bytes: number
+}
+
+/** 空间接口的数据源：本地矢量文件（可挑层）或前端手里的 GeoJSON（草稿/GEE 快照） */
+export interface SpatialSourceDto {
+  path?: string
+  layer?: string | null
+  geojson?: FeatureCollection
+}
+
+export interface SpatialIndexDto {
+  source: string
+  index: string
+  count: number
+  geometry_counts: GeometryCountDto
+  bounds: [number, number, number, number] | null
+  cached: boolean
+  build_ms: number
+  created_at: number
+}
+
+export interface SpatialQueryDto {
+  predicate: 'intersects' | 'within' | 'contains'
+  source: string
+  source_count: number
+  count: number
+  returned: number
+  truncated: boolean
+  matches: FeatureCollection
+  elapsed_ms: number
+}
+
+export type SpatialAnalysisOp = 'buffer' | 'clip' | 'intersect' | 'union' | 'difference'
+
+export interface SpatialAnalysisDto {
+  op: SpatialAnalysisOp
+  source_a: string
+  source_b: string | null
+  input_count: number
+  second_count: number | null
+  result_count: number
+  geometry_counts: GeometryCountDto
+  area_m2: number
+  length_m: number
+  elapsed_ms: number
+  geojson: FeatureCollection
 }
 
 /** GET /api/catalog/browse 的返回：选文件夹/选数据集的目录树 */

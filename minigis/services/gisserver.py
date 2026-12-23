@@ -30,6 +30,7 @@ from .api.render_api import router as render_router
 from .api.tools_api import router as tools_router
 from .api.gee_api import router as gee_router
 from .api.data_api import router as data_router
+from .api.spatial_api import router as spatial_router
 from .api.pages import router as pages_router
 
 app = FastAPI(title="minigis gisserver")
@@ -84,6 +85,7 @@ app.include_router(render_router)
 app.include_router(tools_router)
 app.include_router(gee_router)
 app.include_router(data_router)
+app.include_router(spatial_router)
 app.include_router(pages_router)
 
 

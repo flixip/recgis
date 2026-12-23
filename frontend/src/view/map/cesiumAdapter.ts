@@ -535,5 +535,8 @@ export function createCesiumAdapter(): MapAdapter {
       viewCallback = cb
       return () => { if (viewCallback === cb) viewCallback = null }
     },
+    getBounds() {
+      return null
+    },
   }
 }

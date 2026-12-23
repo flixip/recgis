@@ -13,11 +13,13 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
-  BackIcon, BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, DownloadIcon, FolderIcon, FolderOpenIcon,
-  FormulaIcon, GearIcon, GlobeIcon, LocateIcon, MapIcon, MinusIcon, MosaicIcon, MoonIcon, PanelIcon,
-  PlusIcon, PublishIcon, RefreshIcon, SaveIcon, SearchIcon, ServiceIcon, ShareIcon, StackIcon, SunIcon,
-  TableIcon, ToolIcon, XIcon,
+  BackIcon, BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, CursorIcon, DownloadIcon, FolderIcon,
+  FolderOpenIcon, FormulaIcon, GearIcon, GlobeIcon, HandIcon, LineIcon, LocateIcon, MapIcon,
+  MinusIcon, MosaicIcon, MoonIcon, PaletteIcon, PanelIcon, PlusIcon, PointIcon, PolygonIcon,
+  PublishIcon, RefreshIcon, SaveIcon, SearchIcon, ServiceIcon, ShareIcon, SnapIcon, StackIcon,
+  SunIcon, TableIcon, ToolIcon, TrashIcon, XIcon,
 } from '../view/icons'
+import type { EditTool } from '../view/map/types'
 import type { MapDimension } from '../contract/types'
 import type { Theme } from '../theme'
 import { BASEMAPS } from '../domain/basemap'
@@ -64,11 +66,12 @@ export type CatalogTab = Tab
  *  「文件」不在里面：它不是页签，是一整页后台页（新建/打开/保存/共享那里都有）。
  *  控件开关（目录/图层/图例/缩放）还在，只是从"横栏上一排"挪到「视图」页签里——
  *  打开窗格是"视图"的事，不是"开始"的事。 */
-type RibbonTab = 'home' | 'data' | 'analysis' | 'view' | 'share'
+type RibbonTab = 'home' | 'data' | 'edit' | 'analysis' | 'view' | 'share'
 
 const RIBBON_TABS: { id: RibbonTab; label: string; hint: string }[] = [
   { id: 'home', label: '开始', hint: '地图文件、共享、外观' },
   { id: 'data', label: '数据', hint: '添加数据与服务、连接文件夹、刷新目录、底图' },
+  { id: 'edit', label: '编辑', hint: '选择、绘制点线面、捕捉、符号化、空间查询与分析' },
   { id: 'analysis', label: '分析', hint: '算子：转 COG / 镶嵌 / 波段表达式' },
   { id: 'view', label: '视图', hint: '窗格开关、工具条与工具位置' },
 ]
@@ -243,6 +246,22 @@ export function NavBar(props: {
   /** 「分析」页签的快捷入口：工具箱窗格（右侧窗格那一列）开没开、点它开/关 */
   toolsOn: boolean
   onTools: () => void
+
+  /** 「编辑」页签：选择/漫游、点线面创建、捕捉、符号化、空间查询/分析/索引 */
+  edit: {
+    tool: EditTool
+    onTool: (tool: EditTool) => void
+    snap: boolean
+    onSnap: () => void
+    draftCount: number
+    onSaveDraft: () => void
+    onClearDraft: () => void
+    styleOpen: boolean
+    onStyle: () => void
+    onQuery: () => void
+    onAnalysis: () => void
+    onIndex: () => void
+  }
 
   /** 「视图」页签的「工具」组：工具条是工作区里唯一的"控件"——只在本工作区出现，不跟共享页出去。
    *  toolOn = 浮条形态开着；工具箱（窗格形态）在 panes 里，和图层/目录排在一起 */
@@ -529,6 +548,72 @@ export function NavBar(props: {
                 <RButton icon={<GlobeIcon size={17} />} label="底图" hold on={pop === 'base'}
                          title="加一张底图：点击出现下拉，选一张挂到这张图上"
                          onClick={() => setPop(pop === 'base' ? null : 'base')} />
+              </RGroup>
+            </>
+          )}
+
+          {activeTab === 'edit' && (
+            <>
+              <RGroup name="选择与漫游">
+                <RButton icon={<CursorIcon size={17} />} label="选择"
+                         on={props.edit.tool === 'select'}
+                         title="选择工具：点击要素查看属性"
+                         onClick={() => props.edit.onTool('select')} />
+                <RButton icon={<HandIcon size={17} />} label="漫游"
+                         on={props.edit.tool === 'pan'}
+                         title="漫游工具：拖动平移地图"
+                         onClick={() => props.edit.onTool('pan')} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="创建图元">
+                <RButton icon={<PointIcon size={17} />} label="点"
+                         on={props.edit.tool === 'point'}
+                         title="绘点：点击地图放置点"
+                         onClick={() => props.edit.onTool('point')} />
+                <RButton icon={<LineIcon size={17} />} label="折线"
+                         on={props.edit.tool === 'line'}
+                         title="绘折线：单击加顶点，双击或 Enter 完成"
+                         onClick={() => props.edit.onTool('line')} />
+                <RButton icon={<PolygonIcon size={17} />} label="面"
+                         on={props.edit.tool === 'polygon'}
+                         title="绘面：单击加顶点，双击或 Enter 闭合"
+                         onClick={() => props.edit.onTool('polygon')} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="草稿">
+                <RButton icon={<SaveIcon size={17} />} label="保存草稿"
+                         disabled={props.edit.draftCount === 0}
+                         title="把草稿保存为 GeoJSON / GPKG / SHP 并发布成服务"
+                         onClick={props.edit.onSaveDraft} />
+                <RButton icon={<TrashIcon size={17} />} label="清空"
+                         disabled={props.edit.draftCount === 0}
+                         title="清空未保存的草稿要素"
+                         onClick={props.edit.onClearDraft} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="捕捉与符号">
+                <RButton icon={<SnapIcon size={17} />} label="捕捉"
+                         on={props.edit.snap}
+                         title={props.edit.snap
+                           ? '对象捕捉已开启：绘制时吸附到已有顶点/边（再点关闭）'
+                           : '对象捕捉已关闭：点击开启，绘制时吸附到顶点/边'}
+                         onClick={props.edit.onSnap} />
+                <RButton icon={<PaletteIcon size={17} />} label="符号化"
+                         on={props.edit.styleOpen}
+                         title="调整当前矢量图层或草稿的点/线/面符号样式"
+                         onClick={props.edit.onStyle} />
+              </RGroup>
+              <span className="mgis-rsep" />
+              <RGroup name="空间工具">
+                <RButton icon={<SearchIcon size={17} />} label="空间查询"
+                         title="拾取点 / 框选 / 当前视野 / 已选要素，走 STRtree 查目标图层"
+                         onClick={props.edit.onQuery} />
+                <RButton icon={<ToolIcon size={17} />} label="空间分析"
+                         title="缓冲区、裁剪、相交、合并、差集"
+                         onClick={props.edit.onAnalysis} />
+                <RButton icon={<StackIcon size={17} />} label="空间索引"
+                         title="查看或重建矢量源的空间索引"
+                         onClick={props.edit.onIndex} />
               </RGroup>
             </>
           )}

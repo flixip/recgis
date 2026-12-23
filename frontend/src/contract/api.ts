@@ -10,9 +10,10 @@ import type {
   GeeCredentialDto, GeeDatasetIndexDto, GeeDatasetSearchDto, GeeDatasetType,
   GeeDownloadJobDto, GeeLayerBandsDto, GeeServiceConfigDto, GeeServiceInfoDto, GeeRunResultDto, GeeSessionDto,
   LegendConfigDto, LegendDto, MapDimension, MapDto, MapLayoutDto, MapsDto, MosaicDto, RampDto, RasterInfoDto,
-  ServiceDto, ShareViewDto, SpaceDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto,
+  ServiceDto, ShareViewDto, SpaceDto, SpatialAnalysisDto, SpatialAnalysisOp, SpatialIndexDto,
+  SpatialQueryDto, SpatialSourceDto, SpecDto, TableDto, TablePageDto, TableStateDto, ToolCheckDto,
   ToolInfoDto,
-  ToolJobDto, VectorDto, VectorInfoDto, VectorStateDto, ViewDto,
+  ToolJobDto, VectorDto, VectorInfoDto, VectorSaveDto, VectorStateDto, ViewDto,
 } from './types'
 
 /** 服务地址：构建期定的默认值，运行期还能被 setBase 改（插件页从 ?base= 拿）。 */
@@ -300,6 +301,33 @@ export const api = {
   vectorTable: (path: string, layer: string | null | undefined, offset: number, limit: number) =>
     request<TableDto>(`/api/vector/table?path=${encodeURIComponent(path)}&offset=${offset}&limit=${limit}`
       + (layer ? `&layer=${encodeURIComponent(layer)}` : '')),
+
+  /** 把编辑草稿 / 分析结果写成矢量文件 */
+  vectorSave: (body: {
+    path: string
+    geojson: unknown
+    overwrite?: boolean
+  }) => request<VectorSaveDto>('/api/vector/save', json(body)),
+
+  /** 空间索引状态 / 重建 */
+  spatialIndex: (source: SpatialSourceDto, rebuild = false) =>
+    request<SpatialIndexDto>('/api/spatial/index', json({ source, rebuild })),
+
+  /** 空间查询：按 STRtree 索引找满足谓词的要素 */
+  spatialQuery: (body: {
+    source: SpatialSourceDto
+    geometry: unknown
+    predicate?: 'intersects' | 'within' | 'contains'
+    limit?: number
+  }) => request<SpatialQueryDto>('/api/spatial/query', json(body)),
+
+  /** 空间分析：buffer / clip / intersect / union / difference */
+  spatialAnalysis: (body: {
+    op: SpatialAnalysisOp
+    source_a: SpatialSourceDto
+    source_b?: SpatialSourceDto | null
+    distance?: number
+  }) => request<SpatialAnalysisDto>('/api/spatial/analysis', json(body)),
 
   /* -------------------------------------------------------------- 表（不是地理数据） */
   /* 表不上地图：它只有结构与行，entry 是 /api/table/state，没有 spec / tiles。 */

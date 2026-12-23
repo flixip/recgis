@@ -1,6 +1,13 @@
 /** 地图适配层的公共类型：这里只谈画布语义，不暴露 Leaflet / Cesium 对象。 */
 import type { BaseMap } from '../../domain/basemap'
-import type { FeatureCollection, ResourceKind } from '../../contract/types'
+import type { FeatureCollection, ResourceKind, VectorStyle } from '../../contract/types'
+
+export type GeoJsonFeature = FeatureCollection['features'][number]
+export type GeoJsonGeometry = NonNullable<GeoJsonFeature['geometry']>
+
+/** 编辑工具：漫游 / 选择 / 画点线面 / 空间查询拾取点、框 */
+export type EditTool =
+  | 'pan' | 'select' | 'point' | 'line' | 'polygon' | 'query-point' | 'query-box'
 
 /** 前端的两种地图引擎：默认 2D Leaflet，3D 走 Cesium。 */
 export type MapEngine = 'leaflet' | 'cesium'
@@ -19,11 +26,15 @@ export interface CanvasLayer {
   tiles?: string
   /** 数据自己的经纬度范围 `[[south, west], [north, east]]` */
   bounds?: [[number, number], [number, number]] | null
-  /** 矢量描边色 */
+  /** 矢量描边色（图层未自定义符号化时作为默认色） */
   color: string
+  /** 矢量符号化覆盖：点形/线宽虚线/面填充都在这里 */
+  vectorStyle?: VectorStyle
   feature: FeatureCollection | null
   /** 名字与来源：只用于归属标注和一个朝向数据的快捷缩放 */
   service: { name: string; source: string; path?: string | null }
+  /** GEE 输出图层名：捕捉/提示里用来区分同一服务的多个子图层 */
+  sublayerName?: string
 }
 
 /** 二维视角，也是当前 MapDoc 里 `MapViewDto` 的形状（`center` 为 `[lat, lng]`）。 */
@@ -35,10 +46,51 @@ export interface MapViewport {
 /** `[[south, west], [north, east]]`，与现有 `/api/bounds` 契约一致。 */
 export type MapBounds = [[number, number], [number, number]]
 
-/** 给外壳用的最小控制句柄：缩放按钮只依赖这两个动作。 */
+/** 选中的要素：草稿用 draftId，已发布图层用 layerId + 要素下标 */
+export interface FeatureRef {
+  layerId: string
+  index: number
+  draftId?: string
+}
+
+export interface SelectedFeature extends FeatureRef {
+  properties: Record<string, unknown>
+  geometry: GeoJsonGeometry
+}
+
+/** 地图上的编辑态：适配器只读这些值来决定画什么、点击归谁 */
+export interface EditorState {
+  tool: EditTool
+  /** 未保存草稿（点/线/面混在一个草稿层里） */
+  draft: FeatureCollection
+  selected: FeatureRef | null
+  snap: boolean
+  draftStyle: VectorStyle
+  /** 空间查询的拾取结果，任务完成后留在地图上给个视觉锚点 */
+  queryPoint?: [number, number] | null   // [lat, lng]
+  queryRect?: MapBounds | null
+  /** 空间查询命中的要素：在查询面板/结果关闭后仍可在地图上高亮 */
+  highlight?: FeatureCollection | null
+}
+
+export interface EditorCallbacks {
+  /** 一次绘制完成（点单击 / 线、面双击或 Enter） */
+  onDraw: (geometry: GeoJsonGeometry) => void
+  /** 选择工具点中要素；点空白为 null */
+  onSelect: (pick: SelectedFeature | null) => void
+  /** 捕捉目标文案变了（null = 没吸上） */
+  onSnapChange: (label: string | null) => void
+  onQueryPoint: (latlng: [number, number]) => void
+  onQueryBox: (bounds: MapBounds) => void
+  /** 画到一半或无草图时按 Esc：让上层决定切回漫游 */
+  onEscape: () => void
+}
+
+/** 给外壳用的最小控制句柄：缩放按钮只依赖这两个动作，编辑面板另用 getBounds */
 export interface MapHandle {
   in: () => void
   out: () => void
+  getBounds?: () => MapBounds | null
 }
 
 /**
@@ -53,7 +105,11 @@ export interface MapAdapter {
   setView(view: MapViewport, opts?: { animate?: boolean }): void
   getView(): MapViewport
   fitBounds(bounds: MapBounds, opts?: { padding?: number }): void
+  /** 当前视野范围 `[[south, west], [north, east]]`；3D 没有 2D 等价范围时返回 null */
+  getBounds(): MapBounds | null
   zoomBy(delta: 1 | -1): void
   resize(): void
   onView(cb: (view: MapViewport) => void): () => void
+  /** 编辑态同步：2D Leaflet 实现；3D Cesium 没有这一路。传 null 退出编辑态 */
+  setEditor?(state: EditorState | null, cb?: EditorCallbacks): void
 }
