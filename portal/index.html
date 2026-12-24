@@ -253,26 +253,14 @@ h1 .grad{
   aspect-ratio:1;
   animation:globeIn 1.35s .18s var(--ease) both;
 }
-.globe-stage::before{
-  content:""; position:absolute; inset:2%; border-radius:50%;
-  background:radial-gradient(circle at 50% 50%, rgba(52,112,255,.36) 0%, rgba(56,96,255,.16) 44%, rgba(10,20,55,0) 70%);
-  filter:blur(26px);
-  transform:scale(1.12);
-}
-.globe-stage::after{
-  content:""; position:absolute; inset:-2.5%; border-radius:50%;
-  border:1px solid rgba(120,160,255,.13);
-  box-shadow:0 0 60px rgba(52,110,255,.16);
-  pointer-events:none;
-}
 .globe-float{
-  position:relative; z-index:1;
+  position:relative;
   width:100%; height:100%;
   animation:globeFloat 7.5s ease-in-out infinite alternate;
 }
 .globe-float img{
   display:block; width:100%; height:100%; object-fit:contain;
-  filter:drop-shadow(0 26px 52px rgba(0,0,0,.62)) drop-shadow(0 0 46px rgba(52,118,255,.28));
+  filter:drop-shadow(0 24px 46px rgba(0,0,0,.5));
   user-select:none;
 }
 .globe-caption{
@@ -657,10 +645,10 @@ html.js .case-media.is-in figcaption{opacity:1}
       <div class="hero-visual">
         <div class="globe-stage">
           <div class="globe-float">
-            <img src="assets/hero-globe.png" width="900" height="900" alt="面向亚洲的国际航线三维地球，发光航线从中国枢纽向全球辐射" fetchpriority="high" decoding="async">
+            <img src="assets/hero-globe.png" width="1000" height="1000" alt="从太空遥望的地球全貌，蓝色海洋、大陆与云层清晰可见" fetchpriority="high" decoding="async">
           </div>
         </div>
-        <div class="globe-caption"><span class="dot" aria-hidden="true"></span>国际航线网络 · 379 条航线 / 89 个枢纽</div>
+        <div class="globe-caption"><span class="dot" aria-hidden="true"></span>地球全貌 · 从一幅影像，到三维地球</div>
       </div>
     </div>
     <div class="scroll-cue" aria-hidden="true"><span>SCROLL TO EXPLORE</span><i></i></div>
