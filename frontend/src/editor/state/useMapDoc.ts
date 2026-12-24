@@ -71,6 +71,8 @@ interface Input {
   layers: Layer[]
   /** 相机：画布拖到哪儿就是哪儿 */
   view: MapViewDto
+  /** 三维地图绑定的地形服务（本地单波段 DEM）；null = 不启用 */
+  terrain: string | null
   basemap: string | null
   /** 挂在这张图上的底图（一组引用；`basemap` 是其中正在显示的那一张） */
   basemaps: string[]
@@ -113,7 +115,7 @@ export interface MapDoc {
 }
 
 export function useMapDoc(input: Input): MapDoc {
-  const { layers, view, basemap, basemaps, layout } = input
+  const { layers, view, terrain, basemap, basemaps, layout } = input
   const share = layout.share
   const [maps, setMaps] = useState<MapDto[]>([])
   const [id, setId] = useState<string | null>(null)
@@ -139,14 +141,14 @@ export function useMapDoc(input: Input): MapDoc {
   newRef.current = input.onNew
 
   const draft = useMemo<Draft>(() => ({
-    name, dimension, layers: refsOf(layers), tables: tablesState, view, basemap, basemaps, charts,
+    name, dimension, terrain, layers: refsOf(layers), tables: tablesState, view, basemap, basemaps, charts,
     layout: { share },
-  }), [name, dimension, layers, tablesState, view, basemap, basemaps, charts, share])
+  }), [name, dimension, terrain, layers, tablesState, view, basemap, basemaps, charts, share])
 
   /** 有改动：还没存过的草稿只要"有内容"就算；存过的跟上次保存那一下比 */
   const live = fingerprint(draft)
   const seeded = id === null && layers.length === 0 && tablesState.length === 0
-    && charts.length === 0 && name === defaultMapName(dimension)
+    && charts.length === 0 && terrain === null && name === defaultMapName(dimension)
   const dirty = !switching && (base === null ? !seeded : live !== base)
 
   const reload = useCallback(async () => {
@@ -181,6 +183,7 @@ export function useMapDoc(input: Input): MapDoc {
     setBase(fingerprint({
       name: doc.name,
       dimension: doc.dimension === '3d' ? '3d' : '2d',
+      terrain: doc.terrain ?? null,
       layers: doc.layers,
       tables: doc.tables ?? [],
       view: doc.view,
@@ -269,6 +272,7 @@ export function useMapDoc(input: Input): MapDoc {
       const body = {
         name: name2,
         dimension,
+        terrain,
         layers: refsOf(layers),
         tables: tablesState,
         view,
@@ -297,7 +301,7 @@ export function useMapDoc(input: Input): MapDoc {
     } finally {
       setSaving(false)
     }
-  }, [basemap, basemaps, charts, dimension, id, layers, name, restLayout, share, tablesState, view])
+  }, [basemap, basemaps, charts, dimension, id, layers, name, restLayout, share, tablesState, terrain, view])
 
   const remove = useCallback(async (target: string) => {
     await api.mapDelete(target)

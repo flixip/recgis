@@ -304,6 +304,23 @@ export const MosaicIcon = ({ size = 15, className }: IconProps) => (
   </svg>
 )
 
+/** 地形：两座起伏的山峰——"DEM 转出来的立体地形" */
+export const TerrainIcon = ({ size = 15, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M2.8 18.6 9.2 8.4l3.4 5.4 2.2-3.2 6.4 8z" />
+    <path d="M7.4 11.4 9.2 8.4l1.6 2.5" />
+  </svg>
+)
+
+/** 坡度：一段斜坡配一条角度弧——"由 DEM 算地表倾斜" */
+export const SlopeIcon = ({ size = 15, className }: IconProps) => (
+  <svg {...base(size)} className={className}>
+    <path d="M3 18.6h18" />
+    <path d="M3 18.6 18.2 6.4" />
+    <path d="M11.4 18.6a8.4 8.4 0 0 1 2.6-6.1" />
+  </svg>
+)
+
 /** 转 COG：三层叠起来的瓦片——"重排成一摞带概览的" */
 export const StackIcon = ({ size = 15, className }: IconProps) => (
   <svg {...base(size)} className={className}>

@@ -26,7 +26,7 @@ function layer(overrides: Partial<Layer> = {}): Layer {
 function draft(overrides: Partial<Draft> = {}): Draft {
   return {
     name: '图', dimension: '2d', layers: [], tables: [], view: { center: [34.8, 113.9], zoom: 6 },
-    basemap: null, basemaps: [], charts: [],
+    basemap: null, basemaps: [], terrain: null, charts: [],
     layout: { share: shareOf(null) }, ...overrides,
   }
 }
@@ -61,6 +61,7 @@ describe('mapdoc.fingerprint', () => {
     expect(fingerprint({ ...base, layout: { share: moved } })).not.toBe(fingerprint(base))
 
     expect(fingerprint({ ...base, dimension: '3d' })).not.toBe(fingerprint(base))
+    expect(fingerprint({ ...base, terrain: 'dem1' })).not.toBe(fingerprint(base))
   })
 })
 
@@ -78,6 +79,7 @@ describe('mapdoc.emptyDraft', () => {
     expect(made.layers).toEqual([])
     expect(made.tables).toEqual([])
     expect(made.dimension).toBe('2d')
+    expect(made.terrain).toBeNull()
     expect(made.name).toBe('未命名地图')
     const made3d = emptyDraft(null, { share: shareOf(null) }, '3d')
     expect(made3d.dimension).toBe('3d')

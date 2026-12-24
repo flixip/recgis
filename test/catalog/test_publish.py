@@ -126,7 +126,8 @@ def test_stale_when_source_gone(store, tif):
 
 VECTOR_STYLE = {
     "point": {"shape": "square", "size": 10, "color": "#E8590C", "fill": "#FFD43B", "opacity": 0.8},
-    "line": {"color": "#7048E8", "width": 3.5, "dash": "dashed", "opacity": 0.9},
+    "line": {"color": "#7048E8", "width": 3.5, "dash": "dashed", "opacity": 0.9,
+             "raised3d": True},
     "polygon": {"color": "#0C8599", "fill": "#A5D8FF", "width": 2, "opacity": 1,
                 "fillOpacity": 0.3},
 }
@@ -143,6 +144,7 @@ def test_vector_style_persists_without_bumping_rev(store, tmp_path):
     assert updated.vector_style["point"]["shape"] == "square"
     assert updated.vector_style["point"]["color"] == "#e8590c"   # 颜色归一成小写
     assert updated.vector_style["line"]["width"] == 3.5
+    assert updated.vector_style["line"]["raised3d"] is True
 
     reloaded = ServiceStore(store.path).get(service.id)
     assert reloaded is not None and reloaded.vector_style == updated.vector_style
@@ -165,6 +167,22 @@ def test_vector_style_rejects_bad_values_and_non_vector_services(store, tif, tmp
     raster = store.create(path=tif, render_raw={"mode": "continuous", "bidx": [1]})
     with pytest.raises(ServiceError, match="只有矢量服务"):
         store.update(raster.id, vector_style_raw=VECTOR_STYLE)
+
+
+def test_vector_style_raised3d_defaults_false_and_requires_bool(store, tmp_path):
+    path = tmp_path / "lines.geojson"
+    path.write_text('{"type":"FeatureCollection","features":[]}', encoding="utf-8")
+    vector = store.create(path=path)
+
+    legacy = json.loads(json.dumps(VECTOR_STYLE))
+    legacy["line"].pop("raised3d", None)
+    saved = store.update(vector.id, vector_style_raw=legacy)
+    assert saved.vector_style["line"]["raised3d"] is False
+
+    bad = json.loads(json.dumps(VECTOR_STYLE))
+    bad["line"]["raised3d"] = "yes"
+    with pytest.raises(ServiceError, match="3D 突起线"):
+        store.update(vector.id, vector_style_raw=bad)
 
 
 def test_broken_row_does_not_kill_the_table(store, tif):

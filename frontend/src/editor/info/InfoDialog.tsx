@@ -37,7 +37,7 @@ interface Props {
 }
 
 const KIND_TEXT: Record<ResourceDto['kind'], string> = {
-  raster: '栅格', vector: '矢量', mosaic: '镶嵌', table: '表', map: '工程文件',
+  raster: '栅格', vector: '矢量', mosaic: '镶嵌', table: '表', map: '工程文件', terrain: '地形',
 }
 
 export function InfoDialog(props: Props) {

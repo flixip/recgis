@@ -6,13 +6,20 @@ export const DEFAULT_DRAFT_COLOR = '#2f6fed'
 export function defaultVectorStyle(color: string): VectorStyle {
   return {
     point: { shape: 'circle', size: 8, color, fill: color, opacity: 0.95 },
-    line: { color, width: 2, dash: 'solid', opacity: 1 },
+    line: { color, width: 2, dash: 'solid', opacity: 1, raised3d: false },
     polygon: { color, fill: color, width: 1.6, opacity: 1, fillOpacity: 0.25 },
   }
 }
 
+/** 兼容旧服务/旧地图里存的样式：缺 raised3d 的按贴地线算，不让新字段变成 undefined。 */
 export function styleOfLayer(layer: { color: string; vectorStyle?: VectorStyle }): VectorStyle {
-  return layer.vectorStyle ?? defaultVectorStyle(layer.color)
+  const base = defaultVectorStyle(layer.color)
+  if (!layer.vectorStyle) return base
+  return {
+    point: { ...base.point, ...layer.vectorStyle.point },
+    line: { ...base.line, ...layer.vectorStyle.line, raised3d: layer.vectorStyle.line?.raised3d === true },
+    polygon: { ...base.polygon, ...layer.vectorStyle.polygon },
+  }
 }
 
 export const POINT_SHAPES: { id: VectorStyle['point']['shape']; label: string }[] = [

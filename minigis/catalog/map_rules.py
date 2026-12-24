@@ -29,6 +29,8 @@ def check_new_layers(doc: Any, layers: Iterable[Any], get_service: ServiceLookup
             raise MapError(f"没有这个服务：{layer.service}（先发布，再放进地图）")
         if service.kind == "table":
             raise MapError(f"表不是图层：{service.name} 没有范围，不进地图（图表走另一条线）")
+        if service.kind == "terrain":
+            raise MapError(f"地形不是叠加图层：「{service.name}」加入三维地图会直接作为地形，不要放进图层列表")
         if service.source == "gee":
             config = service.gee if isinstance(service.gee, dict) else {}
             sublayers = [item.get("id") for item in (config.get("layers") or [])
@@ -41,6 +43,22 @@ def check_new_layers(doc: Any, layers: Iterable[Any], get_service: ServiceLookup
                 raise MapError(f"「{service.name}」没有输出图层：{layer.sublayer}")
         elif layer.sublayer:
             raise MapError("只有 GEE 服务支持子图层（sublayer）")
+
+
+def check_terrain(terrain: str | None, doc: Any, get_service: ServiceLookup) -> None:
+    """三维地形绑定的服务必须是「DEM 转地形」发布的本地地形服务；老文档里已有的引用不重查。"""
+    if terrain is None:
+        return
+    if doc is not None and getattr(doc, "terrain", None) == terrain:
+        return
+    service = get_service(terrain)
+    if service is None:
+        raise MapError(f"没有这个服务：{terrain}（地形要绑定已发布的本地地形服务，先做「DEM 转地形」）")
+    if service.kind != "terrain" or service.source != "local":
+        raise MapError(
+            f"地形只支持本地地形服务（用「DEM 转地形」生成）：{service.name} 是 {service.source}/{service.kind}，不是地形服务")
+    if service.path is None or service.stale:
+        raise MapError(f"地形服务「{service.name}」的地形文件不在了，请重新用 DEM 转地形生成并发布")
 
 
 def chart_table_path(chart: Any, get_service: ServiceLookup) -> str:

@@ -1,4 +1,4 @@
-r'''tools：三个算子的校验语义 + 作业表。
+r'''tools：四个算子的校验语义 + 作业表。
 
 校验是面板上"能不能点"的那一层，所以测试盯的是**文案里最关键的一句**：
 填错了要说清是哪个字段、为什么、怎么改。真跑（gdal_translate / .mosjson）各留
@@ -10,14 +10,16 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
+import pytest
 
 from minigis import tools
 from minigis.catalog import cog as cog_io
 from minigis.catalog import mosaic as mosaic_index
 from minigis.catalog.scan import Rule
-from minigis.tools import CogParams, ExpressionParams, MosaicParams
+from minigis.tools import CogParams, ExpressionParams, MosaicParams, SlopeParams, TerrainParams
 from minigis.tools.base import Job, Jobs, Params, Tool
 
 
@@ -254,6 +256,184 @@ class TestExpressionParams:
         assert result["span"][0] is not None
 
 
+class TestTerrainParams:
+    """DEM 转地形：和另外三个算子吃同一套 Params/Check/Job 契约。"""
+
+    def _dem(self, tmp_path, name="dem.tif", crs="EPSG:4326", bands=1):
+        import rasterio
+        from rasterio.transform import from_origin
+
+        path = tmp_path / name
+        values = np.full((bands, 32, 32), 100.0, dtype=np.float32)
+        with rasterio.open(
+            path, "w", driver="GTiff", width=32, height=32, count=bands,
+            dtype="float32", crs=crs, transform=from_origin(113.0, 34.8, 0.001, 0.001),
+        ) as dst:
+            dst.write(values)
+        return path
+
+    def test_empty_path_blocks(self):
+        check = TerrainParams.from_form({}).validate()
+        assert not check.ok
+        assert "path" in _fields(check, "error")
+
+    def test_missing_file_blocks(self, tmp_path):
+        check = TerrainParams.from_form({"path": str(tmp_path / "nope.tif")}).validate()
+        assert not check.ok
+        assert "文件不存在" in _messages(check, "error")
+
+    def test_non_wgs84_blocks(self, tmp_path):
+        check = TerrainParams.from_form({"path": str(self._dem(tmp_path, crs="EPSG:32650"))}).validate()
+        assert not check.ok
+        assert "EPSG:4326" in _messages(check, "error")
+
+    def test_multi_band_blocks(self, tmp_path):
+        check = TerrainParams.from_form({"path": str(self._dem(tmp_path, bands=3))}).validate()
+        assert not check.ok
+        assert "单波段" in _messages(check, "error")
+
+    def test_dem_detail_shows_meta(self, tmp_path):
+        dem = self._dem(tmp_path)
+        check = TerrainParams.from_form({"path": str(dem)}).validate()
+        assert check.ok
+        assert check.detail["width"] == 32 and check.detail["height"] == 32
+        assert check.detail["bounds"][0] == [pytest.approx(34.768), pytest.approx(113.0)]
+        assert check.detail["elevation"] == {"min": 100.0, "max": 100.0}
+
+    def test_run_writes_mgterrain(self, tmp_path, monkeypatch):
+        from minigis import terrain
+
+        monkeypatch.setenv("MINIGIS_HOME", str(tmp_path / "home"))
+        terrain.clear_memory_cache()
+        dem = self._dem(tmp_path)
+        params = TerrainParams.from_form({"path": str(dem), "name": "测试地形"})
+        steps: list[str] = []
+        result = tools.get("terrain").run(params, lambda step, pct: steps.append(step))
+        target = Path(result["target"])
+        assert target.exists() and target.suffix == ".mgterrain"
+        assert target.parent == tmp_path / "home" / "terrain"
+        assert result["name"] == "测试地形"
+        assert result["width"] == 32 and result["height"] == 32
+        assert result["size"] == target.stat().st_size
+        assert result["bounds"][0] == [pytest.approx(34.768), pytest.approx(113.0)]
+        assert "读取 DEM" in steps and "写入地形文件" in steps
+        assert terrain.probe(target).maxzoom == result["maxzoom"]
+
+
+class TestSlopeParams:
+    """坡度：DEM → 独立坡度 GeoTIFF；校验 + 算得对 + 默认色带。"""
+
+    def _dem(self, tmp_path, name="dem.tif", crs="EPSG:4326", bands=1,
+             values=None, nodata=None):
+        import rasterio
+        from rasterio.transform import from_origin
+
+        path = tmp_path / name
+        height, width = 32, 32
+        data = values if values is not None else np.tile(
+            (np.arange(width, dtype=np.float32) * 10.0), (height, 1))
+        if bands > 1:
+            data = np.stack([data] * bands)
+        else:
+            data = data[None, :, :]
+        with rasterio.open(
+            path, "w", driver="GTiff", width=width, height=height, count=bands,
+            dtype="float32", crs=crs, transform=from_origin(113.0, 34.8, 0.001, 0.001),
+            nodata=nodata,
+        ) as dst:
+            dst.write(data)
+        return path
+
+    def test_empty_path_blocks(self):
+        check = SlopeParams.from_form({}).validate()
+        assert not check.ok
+        assert "path" in _fields(check, "error")
+
+    def test_missing_file_blocks(self, tmp_path):
+        check = SlopeParams.from_form({"path": str(tmp_path / "nope.tif")}).validate()
+        assert not check.ok
+        assert "文件不存在" in _messages(check, "error")
+
+    def test_multi_band_blocks(self, tmp_path):
+        check = SlopeParams.from_form(
+            {"path": str(self._dem(tmp_path, bands=3))}).validate()
+        assert not check.ok
+        assert "单波段" in _messages(check, "error")
+
+    def test_no_crs_blocks(self, tmp_path):
+        check = SlopeParams.from_form({"path": str(self._dem(tmp_path, crs=None))}).validate()
+        assert not check.ok
+        assert "坐标系" in _messages(check, "error")
+
+    def test_projected_crs_is_accepted(self, tmp_path):
+        check = SlopeParams.from_form(
+            {"path": str(self._dem(tmp_path, crs="EPSG:32650"))}).validate()
+        assert check.ok, _messages(check, "error")
+        assert check.detail["crs"] == "EPSG:32650"
+
+    def test_target_defaults_beside_source(self, tmp_path):
+        dem = self._dem(tmp_path)
+        params = SlopeParams.from_form({"path": str(dem)})
+        assert params.target() == dem.with_name("dem_slope.tif")
+
+    def test_existing_target_blocks_until_overwrite(self, tmp_path):
+        dem = self._dem(tmp_path)
+        taken = dem.with_name("dem_slope.tif")
+        taken.write_bytes(b"")
+        params = SlopeParams.from_form({"path": str(dem), "overwrite": False})
+        check = params.validate()
+        assert not check.ok
+        assert "overwrite" in _fields(check, "error")
+        again = SlopeParams.from_form({"path": str(dem), "overwrite": True}).validate()
+        assert again.ok
+
+    def test_filename_cannot_carry_path(self, tmp_path):
+        dem = self._dem(tmp_path)
+        check = SlopeParams.from_form(
+            {"path": str(dem), "filename": "sub/x.tif"}).validate()
+        assert "filename" in _fields(check, "error")
+
+    def test_run_writes_slope_geotiff(self, tmp_path):
+        import rasterio
+
+        dem = self._dem(tmp_path)
+        params = SlopeParams.from_form({"path": str(dem), "name": "测试坡度"})
+        steps: list[str] = []
+        result = tools.get("slope").run(params, lambda step, pct: steps.append(step))
+        target = Path(result["target"])
+        assert target.exists() and target.name == "dem_slope.tif"
+        assert result["name"] == "测试坡度"
+        assert result["width"] == 32 and result["height"] == 32
+        assert result["size"] == target.stat().st_size
+        assert "计算坡度" in steps and "写入坡度 GeoTIFF" in steps
+        assert result["render"]["colormap"] == "turbo"
+        assert result["render"]["rescale"] == "0:10"
+        with rasterio.open(target) as ds:
+            assert ds.count == 1 and ds.dtypes[0] == "float32"
+            assert ds.nodata == -9999.0
+            assert ds.crs.to_epsg() == 4326
+            band = ds.read(1)
+        # 平面：每列 +10 m；中心像元的坡度 = atan(10 / 经向米距)
+        lat = 34.8 - (16 + 0.5) * 0.001
+        dx = 0.001 * 111320.0 * np.cos(np.deg2rad(lat))
+        expected = float(np.degrees(np.arctan(10.0 / dx)))
+        assert band[16, 16] == pytest.approx(expected, rel=2e-3)
+        assert 0 <= band[16, 16] <= 90
+
+    def test_nodata_neighbors_become_nodata(self, tmp_path):
+        import rasterio
+
+        values = np.tile(np.arange(32, dtype=np.float32) * 10.0, (32, 1))
+        values[:, 10] = -9999.0
+        dem = self._dem(tmp_path, name="holes.tif", values=values, nodata=-9999.0)
+        params = SlopeParams.from_form({"path": str(dem)})
+        tools.get("slope").run(params, lambda step, pct: None)
+        with rasterio.open(dem.with_name("holes_slope.tif")) as ds:
+            band = ds.read(1)
+        assert band[16, 9] == -9999.0 and band[16, 10] == -9999.0 and band[16, 11] == -9999.0
+        assert band[16, 12] > 0
+
+
 class TestJobs:
     def test_submit_poll_done(self):
         @dataclass
@@ -307,9 +487,9 @@ class TestJobs:
         assert job.state == "error"
         assert "磁盘满了" in job.error
 
-    def test_registry_lists_three(self):
+    def test_registry_lists_tools(self):
         ids = [item["id"] for item in tools.catalog()]
-        assert ids == ["cog", "mosaic", "expression"]
+        assert ids == ["cog", "mosaic", "expression", "terrain", "slope"]
         assert all(item.get("brief") for item in tools.catalog())
         assert isinstance(tools.JOBS, Jobs)
         assert isinstance(Job, type)

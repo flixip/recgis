@@ -16,8 +16,8 @@ import {
   BackIcon, BoardLeftIcon, BoardRightIcon, ChevronLeftIcon, CursorIcon, DownloadIcon, FolderIcon,
   FolderOpenIcon, FormulaIcon, GearIcon, GlobeIcon, HandIcon, LineIcon, LocateIcon, MapIcon,
   MinusIcon, MosaicIcon, MoonIcon, PaletteIcon, PanelIcon, PlusIcon, PointIcon, PolygonIcon,
-  PublishIcon, RefreshIcon, SaveIcon, SearchIcon, ServiceIcon, ShareIcon, SnapIcon, StackIcon,
-  SunIcon, TableIcon, ToolIcon, TrashIcon, XIcon,
+  PublishIcon, RefreshIcon, SaveIcon, SearchIcon, ServiceIcon, ShareIcon, SlopeIcon, SnapIcon,
+  StackIcon, SunIcon, TableIcon, TerrainIcon, ToolIcon, TrashIcon, XIcon,
 } from '../view/icons'
 import type { EditTool } from '../view/map/types'
 import type { MapDimension, VectorStyle } from '../contract/types'
@@ -73,7 +73,7 @@ const RIBBON_TABS: { id: RibbonTab; label: string; hint: string }[] = [
   { id: 'home', label: '开始', hint: '地图文件、共享、外观' },
   { id: 'data', label: '数据', hint: '添加数据与服务、连接文件夹、刷新目录、底图' },
   { id: 'edit', label: '编辑', hint: '选择、绘制点线面、捕捉、符号化、空间查询与分析' },
-  { id: 'analysis', label: '分析', hint: '算子：转 COG / 镶嵌 / 波段表达式' },
+  { id: 'analysis', label: '分析', hint: '算子：转 COG / 镶嵌 / 波段表达式 / DEM 转地形 / 坡度' },
   { id: 'view', label: '视图', hint: '窗格开关、工具条与工具位置' },
 ]
 
@@ -246,8 +246,8 @@ export function NavBar(props: {
   /** 点一张底图 = 把这个底图服务加到这张图，再把它显示出来 */
   onBasemapPick: (id: string) => void
 
-  /** 「分析」页签：三个算子直接点名打开工具条，不用先在条上再找一遍 */
-  onTool: (op: 'cog' | 'mosaic' | 'expression') => void
+  /** 「分析」页签：算子直接点名打开工具条，不用先在条上再找一遍 */
+  onTool: (op: 'cog' | 'mosaic' | 'expression' | 'terrain' | 'slope') => void
   /** 「分析」页签的快捷入口：工具箱窗格（右侧窗格那一列）开没开、点它开/关 */
   toolsOn: boolean
   onTools: () => void
@@ -669,6 +669,7 @@ export function NavBar(props: {
               <span className="mgis-rsep" />
               <RGroup name="线">
                 <LineStyleFields style={props.edit.style} onChange={props.edit.onStyleChange}
+                                 dimension={props.map.dimension}
                                  disabled={props.edit.styleSaving} />
               </RGroup>
               <span className="mgis-rsep" />
@@ -707,6 +708,12 @@ export function NavBar(props: {
                 <RButton icon={<FormulaIcon size={17} />} label="表达式"
                          title="读瓦片后算一步 band math（如 NDVI）"
                          onClick={() => props.onTool('expression')} />
+                <RButton icon={<TerrainIcon size={17} />} label="DEM转地形"
+                         title="单波段 EPSG:4326 DEM 生成 .mgterrain 地形文件并发布为独立地形服务；地形服务加入三维地图就是地形"
+                         onClick={() => props.onTool('terrain')} />
+                <RButton icon={<SlopeIcon size={17} />} label="坡度"
+                         title="单波段 DEM 算坡度（度）出独立 GeoTIFF，发布成栅格服务；到服务可视化里换色带就能当贴图"
+                         onClick={() => props.onTool('slope')} />
               </RGroup>
               <span className="mgis-rsep" />
               {/* 快捷入口：和「数据 → 目录」一个路子——一点就把工具箱窗格（右侧那一列）亮出来，

@@ -21,9 +21,10 @@ import {
   ArrowDownIcon, ArrowUpIcon, ChevronIcon, EyeIcon, EyeOffIcon, LocateIcon, MoreIcon,
   RasterIcon, StackIcon, TableIcon, VectorIcon, XIcon,
 } from '../view/icons'
-import type { Layer, ServiceDto } from '../contract/types'
+import type { Layer, MapDimension, ServiceDto } from '../contract/types'
 import type { TileIssue } from '../view/map/types'
 import { BASE_TILE_ID } from '../view/map/types'
+
 import { PaneResizer } from './PaneResizer'
 import type { Corner } from './state/prefs'
 import { MAP_DATA_TITLE } from './state/mapdoc'
@@ -43,6 +44,14 @@ interface Props {
   /** 当前底图的 id，null = 不要底图 */
   baseId: string | null
   onBase: (id: string | null) => void
+  /** 三维地图当前绑定的地形（地形服务加入地图后直接成为地形）；2D 地图不显示「地形」分组 */
+  dimension?: MapDimension
+  terrainId?: string | null
+  terrainName?: string | null
+  /** 从这张图撤掉当前地形（地形服务本身不删） */
+  onClearTerrain?: () => void
+  /** 三维地形的瓦片探活失败（顶层提示条同时在显示） */
+  terrainIssue?: TileIssue
   /** 这张图上挂着的底图 id（0..8 张）。不传 = 三张候选全挂着（插件页那种只读场景） */
   bases?: string[]
   /** 叉掉一张底图：只是从这张图的底图组里去掉，服务本身不删 */
@@ -65,7 +74,7 @@ interface Props {
 
 /** 表进不了图层面板：这里的映射只为了类型闭合，不会真的渲染出"表" */
 const KIND_LABEL: Record<Layer['kind'], string> = {
-  raster: '栅', vector: '矢', mosaic: '镶', table: '表', map: '工程',
+  raster: '栅', vector: '矢', mosaic: '镶', table: '表', map: '工程', terrain: '地',
 }
 
 export function LayerPanel(props: Props) {
@@ -78,6 +87,7 @@ export function LayerPanel(props: Props) {
   const baseIssue = props.tileIssues?.find((item) => item.id === BASE_TILE_ID)
   /** 各块各自能收：图层一多，底图那几行就是纯占地方 */
   const [openBase, setOpenBase] = useState(true)
+  const [openTerrain, setOpenTerrain] = useState(true)
   const [openLayers, setOpenLayers] = useState(true)
   const [openTables, setOpenTables] = useState(true)
   const [dragId, setDragId] = useState<string | null>(null)
@@ -162,6 +172,48 @@ export function LayerPanel(props: Props) {
           </div>
         )}
 
+        {/* 三维地形：只在 3D 地图出现。地形是独立地形服务，加入地图就直接成为地形，
+            这里不再从 DEM 栅格里挑候选，只显示当前地形并可撤掉 */}
+        {props.dimension === '3d' && (
+          <>
+            <button className="mgis-layer-group" aria-expanded={openTerrain}
+                    onClick={() => setOpenTerrain((value) => !value)}>
+              <ChevronIcon className={`mgis-caret${openTerrain ? ' is-open' : ''}`} />
+              <span>地形</span>
+              <em>{props.terrainId ? '已启用' : '无'}</em>
+            </button>
+            {openTerrain && (
+              <div className="mgis-bm-list" role="list" aria-label="地形">
+                {!props.terrainId && (
+                  <div className="mgis-layer-empty">
+                    用「数据 → DEM 转地形」生成地形服务，再把地形服务加入地图就是地形
+                  </div>
+                )}
+                {props.terrainId && (
+                  <div className="mgis-bm-item is-on" role="listitem"
+                       title="地形服务直接作为三维地形；撤掉不会删除地形服务">
+                    <span className="mgis-radio" />
+                    <span className="mgis-layer-name">{props.terrainName || '地形服务'}</span>
+                    {props.terrainIssue && (
+                      <span className="mgis-layer-tag is-error" title={props.terrainIssue.message}>瓦片失败</span>
+                    )}
+                    {props.onClearTerrain && (
+                      <button className="mgis-bm-x" aria-label="撤掉地形"
+                              title="从这张图撤掉地形：地形服务本身还在「目录 → 服务」里"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                props.onClearTerrain?.()
+                              }}>
+                        <XIcon size={11} />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
         <button className="mgis-layer-group" aria-expanded={openLayers}
                 onClick={() => setOpenLayers((value) => !value)}>
           <ChevronIcon className={`mgis-caret${openLayers ? ' is-open' : ''}`} />
@@ -233,6 +285,9 @@ export function LayerPanel(props: Props) {
                 )}
                 {layer.service.source === 'external' && <span className="mgis-layer-tag">外部</span>}
                 {layer.service.source === 'gee' && <span className="mgis-layer-tag">GEE</span>}
+                {props.dimension === '3d' && props.terrainId === layer.service.id && (
+                  <span className="mgis-layer-tag is-terrain" title="这份 DEM 正在作为三维地形">地形</span>
+                )}
                 {layer.service.stale && <span className="mgis-layer-tag is-warn">失效</span>}
                 {tileIssue && (
                   <span className="mgis-layer-tag is-error" title={tileIssue.message}>瓦片失败</span>
@@ -331,6 +386,7 @@ export function LayerPane(props: Props & {
 }) {
   const { layers } = props
   const total = layers.length + (props.tables?.length ?? 0)
+    + (props.dimension === '3d' && props.terrainId ? 1 : 0)
   return (
     <aside className={`mgis-pane mgis-pane--${props.side}`} aria-label={`${MAP_DATA_TITLE}窗格`}
            style={props.width ? { width: `${props.width}px` } : undefined}>
@@ -360,6 +416,11 @@ export function LayerPane(props: Props & {
                   bases={props.bases}
                   onBase={props.onBase}
                   onRemoveBase={props.onRemoveBase}
+                  dimension={props.dimension}
+                  terrainId={props.terrainId}
+                  terrainName={props.terrainName}
+                  onClearTerrain={props.onClearTerrain}
+                  terrainIssue={props.terrainIssue}
                   onActive={props.onActive}
                   onToggle={props.onToggle}
                   onOpacity={props.onOpacity}
@@ -369,7 +430,8 @@ export function LayerPane(props: Props & {
                   onLocate={props.onLocate}
                   onOpen={props.onOpen}
                   onRemove={props.onRemove}
-                  onClear={props.onClear} />
+                  onClear={props.onClear}
+                  tileIssues={props.tileIssues} />
     </aside>
   )
 }

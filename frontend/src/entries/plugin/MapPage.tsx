@@ -16,7 +16,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../../contract/api'
 import type {
-  LegendDto, MapDto, MapViewDto, ServiceDto, ShareLayerDto, ShareViewDto,
+  LegendDto, MapDimension, MapDto, MapViewDto, ServiceDto, ShareLayerDto, ShareViewDto,
 } from '../../contract/types'
 import { Viewer } from '../../view/Viewer'
 import {
@@ -45,7 +45,7 @@ export function MapPage({ mapId, map, services, roots, onBack, onChanged, onCrea
   /** 新草稿存下来了：以后从属性面板"返回地图"要认得这个 id */
   onCreated: (id: string) => void
   /** 行尾 ⋯：去那个服务的属性面板（可视化页），返回时回到这张图 */
-  onOpenService: (id: string) => void
+  onOpenService: (id: string, dimension: MapDimension) => void
 }) {
   const [projection, setProjection] = useState<ShareViewDto | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -359,7 +359,7 @@ export function MapPage({ mapId, map, services, roots, onBack, onChanged, onCrea
           : undefined}
         onLayerRemove={removeLayer}
         onLayerMove={moveLayer}
-        onLayerMore={onOpenService}
+        onLayerMore={(id) => onOpenService(id, draft?.dimension === '3d' ? '3d' : '2d')}
         onLayerState={editing ? patch : undefined}
         onCamera={onCamera}
       />

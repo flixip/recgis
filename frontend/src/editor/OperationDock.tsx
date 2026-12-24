@@ -26,7 +26,9 @@ import { api } from '../contract/api'
 import type {
   ServiceDto, ToolCheckDto, ToolIssueDto, ToolJobDto,
 } from '../contract/types'
-import { ChevronIcon, FormulaIcon, MosaicIcon, StackIcon, ToolIcon, XIcon } from '../view/icons'
+import {
+  ChevronIcon, FormulaIcon, MosaicIcon, SlopeIcon, StackIcon, TerrainIcon, ToolIcon, XIcon,
+} from '../view/icons'
 import { PathPicker } from './PathPicker'
 import type { DockAxis, DockForm, SideX, SideY } from './state/prefs'
 
@@ -37,11 +39,11 @@ interface OpArg {
 }
 
 interface Operation {
-  id: 'cog' | 'mosaic' | 'expression'
+  id: 'cog' | 'mosaic' | 'expression' | 'terrain' | 'slope'
   name: string
   label: string
   brief: string
-  /** 图标各不相同：三个算子都长一个样，条上就只剩三个同样的方块 */
+  /** 图标各不相同：几个算子都长一个样，条上就只剩几个同样的方块 */
   Icon: (props: { size?: number }) => ReactElement
   args: OpArg[]
   out: OpArg
@@ -74,6 +76,24 @@ const OPERATIONS: Operation[] = [
     Icon: FormulaIcon,
     args: [{ name: '数据', type: '栅格' }, { name: '公式', type: '表达式' }],
     out: { name: '渲染参数', type: '渲染' },
+  },
+  {
+    id: 'terrain',
+    name: 'DEM 转地形',
+    label: 'DEM转地形',
+    brief: '单波段 EPSG:4326 DEM 转成自包含 .mgterrain 地形文件；产物另写一份，不动源，也不自动入图。',
+    Icon: TerrainIcon,
+    args: [{ name: 'DEM', type: 'DEM 栅格' }, { name: '名称', type: '可选' }],
+    out: { name: '地形服务', type: '地形' },
+  },
+  {
+    id: 'slope',
+    name: '坡度',
+    label: '坡度',
+    brief: '单波段 DEM 算坡度（度），写成独立 GeoTIFF 并附 turbo 连续色带；产物另写一份，不动源，也不自动入图。',
+    Icon: SlopeIcon,
+    args: [{ name: 'DEM', type: 'DEM 栅格' }],
+    out: { name: '坡度栅格', type: 'GeoTIFF' },
   },
 ]
 
@@ -209,6 +229,8 @@ export function OperationDock(props: Props) {
         {active.id === 'cog' && <CogForm {...props} />}
         {active.id === 'mosaic' && <MosaicForm {...props} />}
         {active.id === 'expression' && <ExpressionForm {...props} />}
+        {active.id === 'terrain' && <TerrainForm {...props} />}
+        {active.id === 'slope' && <SlopeForm {...props} />}
       </div>
     </div>
   )
@@ -919,6 +941,364 @@ function ExpressionForm({ roots, onAddService, notify }: FormProps) {
             引用 b{done.indexes.join(', b')}
             {publishing ? ' · 正在发布…' : published ? ` · 已加入地图（v${published.rev}）` : ''}
           </span>
+        </div>
+      )}
+      <Loose issues={issuesLoose(check)} />
+    </div>
+  )
+}
+
+/* -------------------------------------------------------------- DEM 转地形
+ *
+ * 第四个注册工具（后端 minigis/tools/terrain.py）：DEM 路径 → 自包含 .mgterrain。
+ * 作业跑完自动发布成地形服务，但**不**调用 onAddService——不偷偷把地形绑进当前地图；
+ * 发布完刷新服务列表，用户到「目录 → 服务」点地形服务加入三维地图，它就是地形。
+ */
+
+interface TerrainCheckDetail {
+  bounds?: [[number, number], [number, number]]
+  elevation?: { min: number; max: number }
+  width?: number
+  height?: number
+  maxzoom?: number
+}
+
+interface TerrainResult extends TerrainCheckDetail {
+  source: string
+  target: string
+  dir: string
+  file: string
+  name: string
+  size: number
+  width: number
+  height: number
+  maxzoom: number
+  bounds: [[number, number], [number, number]]
+  elevation: { min: number; max: number }
+}
+
+function terrainBoundsText(bounds: TerrainCheckDetail['bounds']): string {
+  if (!bounds) return '—'
+  const [[south, west], [north, east]] = bounds
+  return `${west.toFixed(4)}, ${south.toFixed(4)} → ${east.toFixed(4)}, ${north.toFixed(4)}`
+}
+
+function terrainSize(bytes: number): string {
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 ** 2).toFixed(1)} MB`
+}
+
+function TerrainForm({ roots, onRefresh, notify }: FormProps) {
+  const [path, setPath] = useState('')
+  const [name, setName] = useState('')
+  const [published, setPublished] = useState<ServiceDto | null>(null)
+  const [publishing, setPublishing] = useState(false)
+  const [publishError, setPublishError] = useState('')
+
+  const form = { path, name }
+  const { check, checking } = useCheck('terrain', form)
+  const { job, error, busy, run, reset } = useJob('terrain')
+  const done = job?.state === 'done' ? (job.result as unknown as TerrainResult) : null
+  const blocked = (check?.errors.length ?? 1) > 0
+  const detail = (check?.detail ?? {}) as TerrainCheckDetail
+  const width = Number(detail.width ?? 0)
+  const height = Number(detail.height ?? 0)
+  const maxzoom = Number(detail.maxzoom ?? 0)
+  const defaultName = path ? `${stemOf(shortName(path))} 地形` : ''
+
+  /** 改源就作废上一次结果与发布状态，避免图/面板还挂着上一份 DEM */
+  const touch = () => {
+    reset()
+    setPublished(null)
+    setPublishError('')
+  }
+
+  const publish = async (result: TerrainResult) => {
+    setPublishing(true)
+    setPublishError('')
+    try {
+      const service = await api.publish(result.target, null, name.trim() || result.name)
+      setPublished(service)
+      notify({
+        kind: 'ok',
+        text: `已生成地形服务「${service.name}」：到「目录 → 服务」点它加入三维地图，就是地形`,
+      })
+      void onRefresh()
+    } catch (cause) {
+      setPublishError((cause as Error).message)
+      notify({ kind: 'error', text: (cause as Error).message })
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  // 作业交差后自动发布成地形服务（不自动加入当前地图）
+  const finishedId = job?.state === 'done' ? job.id : ''
+  useEffect(() => {
+    if (!finishedId) return
+    const result = job?.result as unknown as TerrainResult | undefined
+    if (!result || published || publishing) return
+    void publish(result)
+    // publish 每次渲染都是新函数，靠 finishedId + published 两把锁
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finishedId, published])
+
+  return (
+    <div className="mgis-tool-form">
+      <Field label="DEM 文件" issues={issuesOf(check, 'path')} wide>
+        <PathField value={path} onChange={(value) => { setPath(value); touch() }}
+                   roots={roots} ariaLabel="DEM 栅格"
+                   placeholder="写一个 DEM 栅格路径，或点右边选" />
+      </Field>
+
+      {width > 0 && height > 0 && detail.bounds && (
+        <div className="mgis-tool-result mgis-terrain-meta" aria-label="DEM 信息">
+          <div><em>范围</em><span>{terrainBoundsText(detail.bounds)}</span></div>
+          <div>
+            <em>高程</em>
+            <span>
+              {detail.elevation
+                ? `${Math.round(detail.elevation.min)} ~ ${Math.round(detail.elevation.max)} m`
+                : '—'}
+            </span>
+          </div>
+          <div>
+            <em>格网</em>
+            <span>{width} × {height}{maxzoom ? ` · 最大 z${maxzoom}` : ''}</span>
+          </div>
+        </div>
+      )}
+
+      <Field label="服务名" issues={[]} wide>
+        <input className="mgis-tool-input" value={name} spellCheck={false} aria-label="服务名"
+               disabled={busy || publishing || !!published}
+               placeholder={defaultName ? `可选，默认：${defaultName}` : '可选，默认：<文件名> 地形'}
+               onChange={(event) => setName(event.target.value)} />
+      </Field>
+
+      <div className="mgis-tool-actions">
+        <button className="mgis-tool-go" disabled={blocked || busy || publishing || checking}
+                onClick={() => { setPublished(null); setPublishError(''); void run(form) }}>
+          {busy ? '正在生成地形…' : publishing ? '正在发布地形服务…' : '生成地形并发布'}
+        </button>
+        <span className="mgis-tool-hint">
+          生成独立 .mgterrain 地形文件，不自动加入当前地图；发布后在「目录 → 服务」点它加入三维地图
+        </span>
+      </div>
+
+      {error && <span className="mgis-tool-line is-error">{error}</span>}
+      {job && <Progress job={job} />}
+      {job?.state === 'error' && <span className="mgis-tool-line is-error">{job.error}</span>}
+
+      {done && (
+        <div className="mgis-tool-result">
+          <div className="mgis-tool-result-head">
+            <span className="mgis-tool-name">{published?.name ?? done.name}</span>
+            <span className="mgis-tool-chip is-out">{terrainSize(done.size)}</span>
+          </div>
+          <span className="mgis-tool-meta">
+            {done.width} × {done.height} · 最大 z{done.maxzoom} · 独立 .mgterrain（不依赖原 DEM）
+            {publishing
+              ? ' · 正在发布…'
+              : published
+                ? ` · 已发布服务「${published.name}」：到「目录 → 服务」点它加入三维地图`
+                : ''}
+          </span>
+          {publishError && (
+            <div className="mgis-tool-actions">
+              <span className="mgis-tool-line is-error">{publishError}</span>
+              <button className="mgis-tool-link" disabled={publishing}
+                      onClick={() => void publish(done)}>重试发布</button>
+            </div>
+          )}
+        </div>
+      )}
+      <Loose issues={issuesLoose(check)} />
+    </div>
+  )
+}
+
+/* ------------------------------------------------------------------ 坡度
+ *
+ * 第五个注册工具（后端 minigis/tools/slope.py）：DEM → 独立坡度 GeoTIFF。
+ * 作业跑完自动发布成栅格服务（带上后端给的 turbo 连续色带），但不调用
+ * onAddService——不偷偷改相机把当前图缩到整幅范围；用户到「目录 → 服务」
+ * 点它入图，再到服务可视化里随心情换色带。
+ */
+
+interface SlopeCheckDetail extends TerrainCheckDetail {
+  crs?: string
+  dtype?: string
+  pixels?: number
+  valid_ratio?: number
+}
+
+interface SlopeResult extends SlopeCheckDetail {
+  source: string
+  target: string
+  dir: string
+  file: string
+  name: string
+  size: number
+  width: number
+  height: number
+  crs: string
+  unit: string
+  method: string
+  slope: { min: number; max: number; mean: number; p2: number; p50: number; p98: number }
+  render: Record<string, unknown>
+}
+
+function SlopeForm({ roots, onRefresh, notify }: FormProps) {
+  const [path, setPath] = useState('')
+  const [destDir, setDestDir] = useState('')
+  const [filename, setFilename] = useState('')
+  const [name, setName] = useState('')
+  const [overwrite, setOverwrite] = useState(false)
+  const [published, setPublished] = useState<ServiceDto | null>(null)
+  const [publishing, setPublishing] = useState(false)
+  const [publishError, setPublishError] = useState('')
+
+  const form = { path, dest_dir: destDir, filename, name, overwrite }
+  const { check, checking } = useCheck('slope', form)
+  const { job, error, busy, run, reset } = useJob('slope')
+  const done = job?.state === 'done' ? (job.result as unknown as SlopeResult) : null
+  const blocked = (check?.errors.length ?? 1) > 0
+  const detail = (check?.detail ?? {}) as SlopeCheckDetail
+  const width = Number(detail.width ?? 0)
+  const height = Number(detail.height ?? 0)
+  const sourceDir = path ? folderOf(path) : ''
+  const stem = path ? stemOf(shortName(path)) : ''
+  const defaultFile = stem ? `${stem}_slope.tif` : ''
+  const defaultName = stem ? `${stem} 坡度` : ''
+  const disabled = busy || publishing || !!published
+
+  const touch = () => {
+    reset()
+    setPublished(null)
+    setPublishError('')
+  }
+
+  const publish = async (result: SlopeResult) => {
+    setPublishing(true)
+    setPublishError('')
+    try {
+      const service = await api.publish(result.target, result.render, name.trim() || result.name)
+      setPublished(service)
+      notify({
+        kind: 'ok',
+        text: `已发布坡度服务「${service.name}」：到「目录 → 服务」点它加入地图，在服务可视化里调色带`,
+      })
+      void onRefresh()
+    } catch (cause) {
+      setPublishError((cause as Error).message)
+      notify({ kind: 'error', text: (cause as Error).message })
+    } finally {
+      setPublishing(false)
+    }
+  }
+
+  // 作业交差后自动发布（不自动加入当前地图）
+  const finishedId = job?.state === 'done' ? job.id : ''
+  useEffect(() => {
+    if (!finishedId) return
+    const result = job?.result as unknown as SlopeResult | undefined
+    if (!result || published || publishing) return
+    void publish(result)
+    // publish 每次渲染都是新函数，靠 finishedId + published 两把锁
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finishedId, published])
+
+  return (
+    <div className="mgis-tool-form">
+      <Field label="DEM 文件" issues={issuesOf(check, 'path')} wide>
+        <PathField value={path} onChange={(value) => { setPath(value); touch() }}
+                   roots={roots} ariaLabel="坡度 DEM 栅格"
+                   placeholder="写一个 DEM 栅格路径，或点右边选" />
+      </Field>
+
+      {width > 0 && height > 0 && detail.bounds && (
+        <div className="mgis-tool-result mgis-terrain-meta" aria-label="DEM 信息">
+          <div><em>范围</em><span>{terrainBoundsText(detail.bounds)}</span></div>
+          <div>
+            <em>高程</em>
+            <span>
+              {detail.elevation
+                ? `${Math.round(detail.elevation.min)} ~ ${Math.round(detail.elevation.max)} m`
+                : '—'}
+            </span>
+          </div>
+          <div>
+            <em>格网</em>
+            <span>{width} × {height}{detail.crs ? ` · ${detail.crs}` : ''}</span>
+          </div>
+        </div>
+      )}
+
+      <Field label="输出目录" issues={issuesOf(check, 'dest_dir')} wide>
+        <input className="mgis-tool-input" value={destDir} spellCheck={false} aria-label="输出目录"
+               disabled={disabled}
+               placeholder={sourceDir ? `默认：${sourceDir}` : '默认：源文件所在目录'}
+               onChange={(event) => { setDestDir(event.target.value); touch() }} />
+      </Field>
+      <Field label="文件名" issues={issuesOf(check, 'filename')} wide>
+        <input className="mgis-tool-input" value={filename} spellCheck={false} aria-label="文件名"
+               disabled={disabled}
+               placeholder={defaultFile ? `默认：${defaultFile}` : '默认：<原名>_slope.tif'}
+               onChange={(event) => { setFilename(event.target.value); touch() }} />
+      </Field>
+      <Field label="服务名" issues={[]} wide>
+        <input className="mgis-tool-input" value={name} spellCheck={false} aria-label="服务名"
+               disabled={disabled}
+               placeholder={defaultName ? `可选，默认：${defaultName}` : '可选，默认：<文件名> 坡度'}
+               onChange={(event) => setName(event.target.value)} />
+      </Field>
+      <label className="mgis-tool-check">
+        <input type="checkbox" checked={overwrite} disabled={disabled}
+               onChange={(event) => { setOverwrite(event.target.checked); setPublished(null) }} />
+        <span>覆盖已存在的目标</span>
+        {issuesOf(check, 'overwrite').map((item, index) => (
+          <em key={index} className={`mgis-tool-line is-${item.level}`}>{item.message}</em>
+        ))}
+      </label>
+
+      <div className="mgis-tool-actions">
+        <button className="mgis-tool-go" disabled={blocked || busy || publishing || checking}
+                onClick={() => { setPublished(null); setPublishError(''); void run(form) }}>
+          {busy ? '正在计算坡度…' : publishing ? '正在发布坡度服务…' : '计算坡度并发布'}
+        </button>
+        <span className="mgis-tool-hint">
+          输出带 nodata 的坡度 GeoTIFF（度），另写一份不动源；发布后在「目录 → 服务」点它加入地图，再在服务可视化里换色带
+        </span>
+      </div>
+
+      {error && <span className="mgis-tool-line is-error">{error}</span>}
+      {job && <Progress job={job} />}
+      {job?.state === 'error' && <span className="mgis-tool-line is-error">{job.error}</span>}
+
+      {done && (
+        <div className="mgis-tool-result">
+          <div className="mgis-tool-result-head">
+            <span className="mgis-tool-name">{published?.name ?? done.name}</span>
+            <span className="mgis-tool-chip is-out">
+              坡度均值 {done.slope.mean.toFixed(1)}°
+            </span>
+          </div>
+          <span className="mgis-tool-meta">
+            {done.width} × {done.height} · {done.slope.min.toFixed(1)}°–{done.slope.max.toFixed(1)}° · {terrainSize(done.size)}
+            {publishing
+              ? ' · 正在发布…'
+              : published
+                ? ` · 已发布服务「${published.name}」：到「目录 → 服务」点它加入地图`
+                : ''}
+          </span>
+          {publishError && (
+            <div className="mgis-tool-actions">
+              <span className="mgis-tool-line is-error">{publishError}</span>
+              <button className="mgis-tool-link" disabled={publishing}
+                      onClick={() => void publish(done)}>重试发布</button>
+            </div>
+          )}
         </div>
       )}
       <Loose issues={issuesLoose(check)} />

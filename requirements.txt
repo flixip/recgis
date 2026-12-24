@@ -23,6 +23,10 @@ numexpr==2.14.2
 Pillow==10.4.0
 tqdm==4.66.5
 
+# --- 三维地形（DEM → quantized-mesh-1.0）---
+pymartini==0.6.0
+quantized-mesh-encoder==0.5.0
+
 # --- [GEE] 可选：凭证 / 会话 / 资产 / 服务 / 影像下载 ---
 earthengine-api==1.6.15
 geedim==2.0.0

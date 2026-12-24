@@ -93,6 +93,14 @@ export interface MapHandle {
 
 /** 底图瓦片在探活事件里的保留 id（底图不进 layers 数组，单独用一个不会撞的键）。 */
 export const BASE_TILE_ID = '__base__'
+/** 三维地形瓦片在探活事件里的保留 id（地形是独立于图层的 DEM 服务）。 */
+export const TERRAIN_TILE_ID = '__terrain__'
+
+/** 三维地形来源：layer.json 地址 + 给人看的名字（探活提示/重试按它解释）。 */
+export interface TerrainSource {
+  name: string
+  url: string
+}
 
 /** 单个瓦片加载失败 / 成功：适配器只报"哪一层、哪张图出了事"，原因由外壳再确认。 */
 export interface TileEvent {
@@ -132,6 +140,8 @@ export interface MapAdapter {
   onTileEvent(cb: (event: TileEvent) => void): () => void
   /** 让指定层（或全部层）的瓦片重新请求一遍：服务恢复后不用刷新整页 */
   retryTiles?(id?: string): void
+  /** 三维地形：传 layer.json 地址启用，null 回到椭球默认地形。2D 不实现 */
+  setTerrain?(url: string | null): void
   /** 编辑态同步：2D Leaflet 实现；3D Cesium 没有这一路。传 null 退出编辑态 */
   setEditor?(state: EditorState | null, cb?: EditorCallbacks): void
 }

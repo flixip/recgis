@@ -1,4 +1,4 @@
-"""工具层：三个算子的入参校验、作业提交与轮询。"""
+"""工具层：注册算子的入参校验、作业提交与轮询（cog/mosaic/expression/terrain）。"""
 from __future__ import annotations
 
 from typing import Any

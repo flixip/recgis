@@ -408,7 +408,7 @@ function build(input: ChartInput): ChartConfiguration {
             ticks: {
               color: theme.ink.label, font: tickFont, autoSkip: false,
               callback(this: { getLabelForValue: (v: number) => string }, value: unknown) {
-                return clip(this.getLabelForValue(Number(value)), width < 240 ? 3 : 5)
+                return clip(this.getLabelForValue(Number(value)), width < 240 ? 4 : 10)
               },
             },
           }

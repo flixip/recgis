@@ -13,7 +13,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../contract/api'
 import type {
-  CogStateDto, LegendConfigDto, RasterInfoDto, ServiceDto, SpecDto, TableStateDto,
+  CogStateDto, LegendConfigDto, MapDimension, RasterInfoDto, ServiceDto, SpecDto, TableStateDto,
   VectorInfoDto, VectorStyle, ViewDto,
 } from '../../contract/types'
 import { TABLE_LIMIT } from '../../domain/table'
@@ -34,9 +34,11 @@ const DEFAULT_LEGEND: LegendConfigDto = {
   direction: 'horizontal', columns: 2, numbers: true,
 }
 
-export function PropertyPanel({ target, services, initialTab, backLabel, onBack, onChanged, onUnmount, onDeleteService, onPublish }: {
+export function PropertyPanel({ target, services, initialTab, backLabel, onBack, onChanged, onUnmount, onDeleteService, onPublish, dimension }: {
   target: Target
   services: ServiceDto[]
+  /** 从地图里覆盖打开时带上那张图的维度：二维地图里线符号的「3D 突起线」置灰 */
+  dimension?: MapDimension
   /** 从图层行尾那个 ⋯ 进来时直接落在"可视化"上 */
   initialTab?: PropTab
   /** 从地图里点开时回到地图，不回到列表：按钮上带个字，写清楚退回哪儿去 */
@@ -111,7 +113,7 @@ export function PropertyPanel({ target, services, initialTab, backLabel, onBack,
           />
         )}
         {tab === 'attrs' && <AttrsTab target={target} service={service} />}
-        {tab === 'visual' && <VisualTab target={target} service={service} onChanged={onChanged} />}
+        {tab === 'visual' && <VisualTab target={target} service={service} dimension={dimension} onChanged={onChanged} />}
       </div>
     </div>
   )
@@ -358,9 +360,10 @@ function AttrsTab({ target, service }: { target: Target; service: ServiceDto | n
  * 矢量的点/线/面符号化也是服务的可视化内容（`VectorVisualForm`，和工作台共用）。
  * 文件（还没发布）没有渲染档可存：只报服务端推荐档，发布按钮在 general 页。
  */
-function VisualTab({ target, service, onChanged }: {
+function VisualTab({ target, service, dimension, onChanged }: {
   target: Target
   service: ServiceDto | null
+  dimension?: MapDimension
   onChanged: () => void
 }) {
   const [spec, setSpec] = useState<SpecDto | null>(null)
@@ -442,6 +445,7 @@ function VisualTab({ target, service, onChanged }: {
           style={service.vector_style ?? null}
           legend={service.legend ?? DEFAULT_LEGEND}
           serviceName={service.name}
+          dimension={dimension}
           saving={saving}
           error={error}
           onSave={(style, legend) => { void save(null, legend, style) }}

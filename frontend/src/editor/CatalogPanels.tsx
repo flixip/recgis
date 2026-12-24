@@ -12,7 +12,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { BASEMAPS, baseMapUrl } from '../domain/basemap'
 import {
   ChevronIcon, FolderIcon, FolderOpenIcon, GlobeIcon, MapIcon, MoreIcon, PlusIcon, PublishIcon,
-  RasterIcon, ServiceIcon, TableIcon, TrashIcon, VectorIcon, XIcon,
+  RasterIcon, ServiceIcon, TableIcon, TerrainIcon, TrashIcon, VectorIcon, XIcon,
 } from '../view/icons'
 import { buildMounts, type DirNode, type MountNode } from '../domain/tree'
 import type { ResourceDto, ServiceDto, ViewDto } from '../contract/types'
@@ -165,12 +165,14 @@ export function FilesPanel(props: CatalogProps) {
           {resource.kind === 'vector'
             ? <VectorIcon />
             : resource.kind === 'table' ? <TableIcon />
-              : resource.kind === 'map' ? <MapIcon /> : <RasterIcon />}
+              : resource.kind === 'map' ? <MapIcon />
+                : resource.kind === 'terrain' ? <TerrainIcon /> : <RasterIcon />}
         </span>
         <span className="mgis-row-name">{resource.name}</span>
         {resource.kind === 'mosaic' && <span className="mgis-tag">镶嵌</span>}
         {resource.kind === 'table' && <span className="mgis-tag">表</span>}
         {resource.kind === 'map' && <span className="mgis-tag">工程</span>}
+        {resource.kind === 'terrain' && <span className="mgis-tag">地形</span>}
         {'has_external_overview' in resource && resource.has_external_overview && (
           <span className="mgis-tag">.ovr</span>
         )}
@@ -337,6 +339,7 @@ export function ServicesPanel(props: CatalogProps) {
         )}
         {services.map((service) => {
           const isTable = service.kind === 'table'
+          const isTerrain = service.kind === 'terrain'
           const isGee = service.source === 'gee'
           const isGeeVector = isGee && service.kind === 'vector'
           const geeLayers = isGee ? (service.gee?.layers ?? []) : []
@@ -348,25 +351,29 @@ export function ServicesPanel(props: CatalogProps) {
               : (service.source === 'external' ? service.url : service.path)
           const clickHint = isTable
             ? '表不是地理数据：点开看结构与列摘要'
-            : isGeeVector
-              ? '点击加入地图（本地 GeoJSON 快照）'
-              : geeInfoOnly
-                ? '点击查看 getInfo 结果树'
-                : isGee
-                  ? `点击加入地图（${geeLayers.length} 个输出图层）`
-                  : '点击加入地图'
+            : isTerrain
+              ? '点击加入三维地图：直接作为地形（不进叠加图层）'
+              : isGeeVector
+                ? '点击加入地图（本地 GeoJSON 快照）'
+                : geeInfoOnly
+                  ? '点击查看 getInfo 结果树'
+                  : isGee
+                    ? `点击加入地图（${geeLayers.length} 个输出图层）`
+                    : '点击加入地图'
           return (
             <div key={service.id}
                  className={`mgis-row mgis-row--svc${service.stale ? ' is-stale' : ''}`}
                  title={`${service.name}\n${sourceLine}\n${clickHint}`}
                  onClick={() => (isTable ? props.onOpenService(service) : props.onAddService(service))}>
               <span className={`mgis-row-icon is-service${service.source === 'external' ? ' is-external' : ''}`}>
-                <ServiceIcon />
+                {isTerrain ? <TerrainIcon /> : <ServiceIcon />}
               </span>
               <span className="mgis-row-name">{service.name}</span>
               {isTable
                 ? <span className="mgis-tag">表</span>
-                : isGee
+                : isTerrain
+                  ? <span className="mgis-tag">地形</span>
+                  : isGee
                   ? <span className="mgis-tag">{isGeeVector ? 'GEE 矢量' : (geeInfoOnly ? 'GEE 结果' : `GEE ${geeLayers.length}`)}</span>
                   : service.source === 'external'
                     ? <span className="mgis-tag">外部</span>
@@ -374,7 +381,7 @@ export function ServicesPanel(props: CatalogProps) {
               {service.stale && <span className="mgis-tag mgis-tag--warn">失效</span>}
               <span className="mgis-row-ops">
                 <button className="mgis-icon-btn"
-                        title={isGeeVector ? '查看 GEE 矢量资产快照与 getInfo' : (isGee ? '编辑 GEE 服务（基于已发布配置重新发布）' : '属性与渲染参数')}
+                        title={isGeeVector ? '查看 GEE 矢量资产快照与 getInfo' : (isGee ? '编辑 GEE 服务（基于已发布配置重新发布）' : isTerrain ? '查看地形服务' : '属性与渲染参数')}
                         aria-label={`打开服务：${service.name}`}
                         onClick={(event) => { event.stopPropagation(); props.onOpenService(service) }}>
                   <MoreIcon />

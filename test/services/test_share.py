@@ -277,6 +277,35 @@ def test_republishing_refreshes_the_same_token(root, registry):
         == [a["id"], b["id"]]
 
 
+def test_share_tile_cache_follows_render_rev(root, registry, monkeypatch):
+    """重拍换了色带：分享瓦片缓存键必须跟着 rev 走，不能还发上一版渲染的瓦片。"""
+    from fastapi import Response
+    from minigis.services.api import tiles_api
+
+    seen = []
+
+    def fake_tile_response(key, url):
+        seen.append(key)
+        return Response(content=b"png", media_type="image/png")
+
+    monkeypatch.setattr(tiles_api, "_tile_response", fake_tile_response)
+    a = publish(root / "cat" / "a.tif")
+    mid = client.post("/api/maps", json={"layers": [a["id"]]}).json()["id"]
+    token = client.post(f"/api/maps/{mid}/share").json()["token"]
+    assert client.get(f"/api/share/{token}/tiles/{a['id']}/0/0/0.png").status_code == 200
+
+    patched = client.patch(f"/api/services/{a['id']}", json={
+        "render": {"mode": "continuous", "bidx": [1], "colormap": "viridis", "rescale": "1:2"},
+    })
+    assert patched.status_code == 200, patched.text
+    assert client.post(f"/api/maps/{mid}/share").json()["token"] == token
+    assert client.get(f"/api/share/{token}/tiles/{a['id']}/0/0/0.png").status_code == 200
+
+    assert len(seen) == 2 and seen[0] != seen[1]
+    assert seen[0][0] == "share" and seen[0][2] == 1
+    assert seen[1][0] == "share" and seen[1][2] == 2
+
+
 def test_snapshot_keeps_what_was_deleted_from_the_workspace(root, registry):
     """删服务是工作区里的事：快照里那层还站着，连真源路径与那份画法都还留着。"""
     a = publish(root / "cat" / "a.tif")

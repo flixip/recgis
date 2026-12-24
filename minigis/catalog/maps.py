@@ -216,6 +216,24 @@ def parse_dimension(raw: Any, *, strict: bool = False) -> str:
     return text
 
 
+def parse_terrain(raw: Any) -> str | None:
+    """三维地图绑定的地形服务 id；null / 空 = 不启用地形。"""
+    if raw is None:
+        return None
+    if isinstance(raw, dict):
+        raw = raw.get("service")
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise MapError("terrain 要是服务 id 或 null")
+    text = raw.strip()
+    if not text:
+        return None
+    if len(text) > 64:
+        raise MapError("terrain 的服务 id 太长")
+    return text
+
+
 def parse_layout(raw: Any) -> Layout:
     """布局只做"认不认识"，不因为一个装饰性字段把整张图读不出来：不认识就回默认。"""
     if isinstance(raw, Layout):
@@ -318,6 +336,8 @@ class MapDoc:
     basemap: str | None
     # 创建时选定的地图维度：2d / 3d，之后只读（不在项目内切换）
     dimension: str = DEFAULT_DIMENSION
+    # 三维地图绑定的地形服务（本地单波段 DEM）；None = 不启用椭球默认地形
+    terrain: str | None = None
     # 这张图上挂着的那几张底图（0..8 张）：底图也是一份只读服务，
     # 所以它跟图层一样是"挂在这张图上的一组引用"，`basemap` 只是其中"正在显示的那一张"。
     # None = 旧文档没记过这个字段，交给前端按默认两张开局
@@ -339,6 +359,7 @@ class MapDoc:
                 "charts": [chart.to_dict() for chart in self.charts],
                 "view": self.view.to_dict(), "basemap": self.basemap,
                 "dimension": self.dimension,
+                "terrain": self.terrain,
                 "basemaps": list(self.basemaps) if self.basemaps is not None else None,
                 "layout": self.layout.to_dict(),
                 "created_at": self.created_at, "updated_at": self.updated_at,
@@ -466,6 +487,7 @@ def _doc_from_row(row: dict[str, Any], path: Path | None = None) -> MapDoc:
         view=parse_view(row.get("view")),
         basemap=_basemap(row.get("basemap")),
         dimension=parse_dimension(row.get("dimension")),
+        terrain=parse_terrain(row.get("terrain")),
         basemaps=_basemaps(row.get("basemaps")),
         tables=parse_tables(row.get("tables")),
         charts=parse_charts(row.get("charts")),
@@ -665,7 +687,7 @@ class MapStore:
 
     def create(self, *, name: str | None = None, layers: Any = None,
                view: Any = None, basemap: Any = None, basemaps: Any = UNSET,
-               dimension: Any = DEFAULT_DIMENSION,
+               dimension: Any = DEFAULT_DIMENSION, terrain: Any = None,
                tables: Any = None, charts: Any = None, layout: Any = None,
                path: str | Path | None = None) -> MapDoc:
         with self._lock:
@@ -682,6 +704,7 @@ class MapStore:
                 view=parse_view(view),
                 basemap=_basemap(basemap),
                 dimension=dim,
+                terrain=parse_terrain(terrain),
                 basemaps=_basemaps(basemaps) if basemaps is not UNSET else None,
                 tables=parse_tables(tables),
                 charts=parse_charts(charts),
@@ -705,6 +728,7 @@ class MapStore:
 
     def update(self, mid: str, *, name: Any = UNSET, layers: Any = UNSET,
                view: Any = UNSET, basemap: Any = UNSET, basemaps: Any = UNSET,
+               terrain: Any = UNSET,
                tables: Any = UNSET, charts: Any = UNSET, layout: Any = UNSET) -> MapDoc:
         with self._lock:
             index = self._ensure()
@@ -726,6 +750,8 @@ class MapStore:
                 changed = replace(changed, view=parse_view(view))
             if basemap is not UNSET:
                 changed = replace(changed, basemap=_basemap(basemap))
+            if terrain is not UNSET:
+                changed = replace(changed, terrain=parse_terrain(terrain))
             if basemaps is not UNSET:
                 changed = replace(changed, basemaps=_basemaps(basemaps))
             if layout is not UNSET:

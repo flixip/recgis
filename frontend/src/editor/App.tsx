@@ -10,8 +10,9 @@ import { TABLE_LIMIT } from '../domain/table'
 import { MapCanvas } from '../view/MapCanvas'
 import { mapEngineOf } from '../view/map/engine'
 import type {
-  EditTool, EditorState, GeoJsonGeometry, MapBounds, MapHandle, SelectedFeature, TileIssue,
+  EditTool, EditorState, GeoJsonGeometry, MapBounds, MapHandle, SelectedFeature, TerrainSource, TileIssue,
 } from '../view/map/types'
+import { TERRAIN_TILE_ID } from '../view/map/types'
 import { ZoomPad } from '../view/ZoomPad'
 import { AddDataDialog } from './AddDataDialog'
 import { GeeDatasetDialog } from './GeeDatasetDialog'
@@ -230,6 +231,7 @@ const sameVectorStyle = (a: VectorStyle, b: VectorStyle): boolean => (
   && a.point.opacity === b.point.opacity
   && a.line.color === b.line.color && a.line.width === b.line.width
   && a.line.dash === b.line.dash && a.line.opacity === b.line.opacity
+  && (a.line.raised3d ?? false) === (b.line.raised3d ?? false)
   && a.polygon.color === b.polygon.color && a.polygon.fill === b.polygon.fill
   && a.polygon.width === b.polygon.width && a.polygon.opacity === b.polygon.opacity
   && a.polygon.fillOpacity === b.polygon.fillOpacity
@@ -273,6 +275,8 @@ export function App() {
   /** 这张图上挂着哪几张底图（0..8）。底图是只读服务，所以它跟图层一样是"一组引用"，
    *  `baseId` 只是其中正在显示的那一张；叉掉一张 = 从这一组里去掉，服务本身还在「目录 → 服务」里 */
   const [basemapIds, setBasemapIds] = useState<string[]>(() => [...ALL_BASEMAPS])
+  /** 三维地图绑定的地形服务 id（由「DEM 转地形」发布）；null = 椭球默认地形。跟着文档 terrain 字段落盘 */
+  const [terrainId, setTerrainId] = useState<string | null>(null)
 
   /** 把一份文档铺到工作台上：层要现取（spec / 要素 / 范围），所以是异步的。
    *  取不到的那一层先不画——服务面板里会显示"真源不在"，改完再打开一次。
@@ -281,7 +285,8 @@ export function App() {
    *  打开却是空的"——文档没坏，是查不到服务而已。 */
   const hydrate = useCallback(async (doc: MapDto) => {
     let known = new Map(services.map((service) => [service.id, service]))
-    if (doc.layers.some((ref) => !known.has(ref.service))) {
+    if (doc.layers.some((ref) => !known.has(ref.service))
+        || (doc.terrain && !known.has(doc.terrain))) {
       try {
         const { services: fresh } = await api.services()
         setServices(fresh)
@@ -314,6 +319,9 @@ export function App() {
     setActiveId(null)
     setBaseId(doc.basemap ?? null)
     setBasemapIds(doc.basemaps ?? [...ALL_BASEMAPS])
+    const terrainRef = doc.terrain ? known.get(doc.terrain) : null
+    setTerrainId(terrainRef && terrainRef.kind === 'terrain' && terrainRef.source === 'local'
+      ? (doc.terrain as string) : null)
     setShareView(shareOf(doc.layout?.share))
     setCamera({ center: [doc.view.center[0], doc.view.center[1]], zoom: doc.view.zoom })
     setJump({
@@ -328,6 +336,7 @@ export function App() {
     setActiveId(null)
     setBaseId(null)
     setBasemapIds([])
+    setTerrainId(null)
     setShareView({ ...DEFAULT_SHARE })
     setCamera({ center: [...home.center] as [number, number], zoom: home.zoom })
     setJump({ center: [...home.center] as [number, number], zoom: home.zoom, key: Date.now() })
@@ -344,10 +353,26 @@ export function App() {
     view: camera,
     basemap: baseId,
     basemaps: basemapIds,
+    terrain: terrainId,
     layout: { share: shareView },
     onOpen: hydrate,
     onNew: resetTo,
   })
+
+  /** 三维地形只认「DEM 转地形」发布的本地地形服务：地形服务加入地图即绑定地形，
+    不再从图上的 DEM 栅格自动生成或列出地形候选 */
+  const terrainService = useMemo(() => {
+    if (!terrainId) return null
+    const found = services.find((item) => item.id === terrainId)
+    return found && found.kind === 'terrain' && found.source === 'local' ? found : null
+  }, [terrainId, services])
+
+  const canvasTerrain = useMemo<TerrainSource | null>(() => {
+    if (doc.dimension !== '3d' || !terrainId || !terrainService || terrainService.stale) return null
+    return { name: terrainService.name, url: api.terrainLayerUrl(terrainService.id, terrainService.rev) }
+  }, [doc.dimension, terrainId, terrainService])
+  const terrainIssue = tileIssues.find((item) => item.id === TERRAIN_TILE_ID)
+
   const legendOps = useLegends({ patch: patchLayer, notify })
   const chartOpsHook = useChartOps({ setCharts: doc.setCharts, notify })
   const {
@@ -1048,6 +1073,30 @@ export function App() {
       notify({ kind: 'ok', text: `已把表「${service.name}」加入图上数据（不进图层，只能看属性、出图表）` })
       return
     }
+    if (service.kind === 'terrain') {
+      // 地形服务不是叠加图层：加入三维地图就直接成为地形（不挂 layers、不自动改相机）
+      if (service.stale) {
+        notify({ kind: 'error', text: `地形服务「${service.name}」的地形文件不在了，请重新用 DEM 转地形生成` })
+        return
+      }
+      if (doc.dimension !== '3d') {
+        notify({ kind: 'error', text: `地形服务只能加入三维地图：「${service.name}」先新建或打开一张三维地图再加` })
+        return
+      }
+      if (terrainId === service.id) {
+        notify({ kind: 'ok', text: `「${service.name}」已经是这张图的地形` })
+        return
+      }
+      const hadTerrain = Boolean(terrainId)
+      setTerrainId(service.id)
+      notify({
+        kind: 'ok',
+        text: hadTerrain
+          ? `已把三维地形换成「${service.name}」`
+          : `已把「${service.name}」加入地图，直接作为三维地形`,
+      })
+      return
+    }
     if (service.source === 'gee' && (service.gee?.layers.length ?? 0) === 0) {
       // 无出图层算子的 GEE 链：不产瓦片，点击 = 看最终对象的 getInfo 结果树
       setGeeInfoService(service)
@@ -1223,6 +1272,7 @@ export function App() {
       await api.deleteService(service.id)
       // GEE 服务可能占多个子图层，按服务 id 一次摘干净
       removeLayersOfService(service.id)
+      if (service.kind === 'terrain' && terrainId === service.id) setTerrainId(null)
       // 服务没了：图上的「表」和用它出数的图表也跟着摘掉，别留指向空气的引用
       doc.setTables((current) => current.filter((id) => id !== service.id))
       doc.setCharts((current) => current.filter((chart) => chart.service !== service.id))
@@ -1550,11 +1600,16 @@ export function App() {
   }, [])
 
   /** 功能区的「分析」点名开算子：先保证工具条在（整条显示 + 没被收起），再点它那一项 */
-  const openTool = useCallback((op: 'cog' | 'mosaic' | 'expression') => {
+  const openTool = useCallback((op: 'cog' | 'mosaic' | 'expression' | 'terrain' | 'slope') => {
     setWantOp({ op, key: Date.now() })
     // 右侧窗格形态下还要把页签拨到「工具」，不然算子开在背后那一页上
     updatePrefs({ dockVisible: true, dockClosed: false, rightTab: 'tools' })
   }, [])
+
+  /** 工具条里产物落盘/发布后的统一刷新：目录能看见新文件，服务列表能看见新地形服务 */
+  const refreshDock = useCallback(async () => {
+    await Promise.all([refresh(), refreshServices()])
+  }, [refresh, refreshServices])
 
   /** 「数据 → 连接文件夹」：先亮出目录（接完就在眼前），再挑目录 */
   const connectFolder = useCallback(() => {
@@ -1858,6 +1913,11 @@ export function App() {
             bases={basemapIds}
             onBase={chooseBase}
             onRemoveBase={removeBase}
+            dimension={doc.dimension}
+            terrainId={terrainService?.id ?? null}
+            terrainName={terrainService?.name ?? null}
+            onClearTerrain={() => setTerrainId(null)}
+            terrainIssue={terrainIssue}
             onActive={setActiveId}
             onToggle={toggle}
             onOpacity={setOpacity}
@@ -1894,7 +1954,7 @@ export function App() {
                 want={wantOp}
                 roots={roots}
                 onAddService={onAddService}
-                onRefresh={refresh}
+                onRefresh={refreshDock}
                 notify={notify}
               />
             ) : null}
@@ -1937,6 +1997,7 @@ export function App() {
         {doc.ready && (
           <MapCanvas layers={layers} fit={fit} base={base} jump={jump}
                      engine={mapEngineOf(doc.dimension)}
+                     terrain={canvasTerrain}
                      editor={mapEditor}
                      onView={setCamera}
                      onTileIssuesChange={setTileIssues}
@@ -2001,6 +2062,11 @@ export function App() {
             bases={basemapIds}
             onBase={chooseBase}
             onRemoveBase={removeBase}
+            dimension={doc.dimension}
+            terrainId={terrainService?.id ?? null}
+            terrainName={terrainService?.name ?? null}
+            onClearTerrain={() => setTerrainId(null)}
+            terrainIssue={terrainIssue}
             onActive={setActiveId}
             onToggle={toggle}
             onOpacity={setOpacity}
@@ -2028,7 +2094,7 @@ export function App() {
             want={wantOp}
             roots={roots}
             onAddService={onAddService}
-            onRefresh={refresh}
+            onRefresh={refreshDock}
             notify={notify}
           />
         )}
@@ -2061,7 +2127,7 @@ export function App() {
             want={wantOp}
             roots={roots}
             onAddService={onAddService}
-            onRefresh={refresh}
+            onRefresh={refreshDock}
             notify={notify}
           />
         )}
@@ -2221,6 +2287,7 @@ export function App() {
       {serviceOpen && (
         <ServiceDialog
           service={serviceOpen.service}
+          dimension={doc.dimension}
           initialTab={serviceOpen.tab}
           onClose={() => setServiceOpen(null)}
           onSaved={(updated) => { void onServiceSaved(updated) }}

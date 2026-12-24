@@ -339,6 +339,14 @@ def _need_publishable(path: str) -> str:
     target = Path(path)
     if not target.exists():
         raise HTTPException(404, f"文件不存在：{path}")
+    if target.name.lower().endswith(".mgterrain"):
+        from minigis import terrain
+
+        try:
+            terrain.probe(target)                    # 坏地形文件在这里就报，别等三维去拉瓦片
+        except terrain.TerrainError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return "terrain"
     if target.name.lower().endswith(".mosjson"):
         from minigis.catalog import mosaic as mosaic_index
 

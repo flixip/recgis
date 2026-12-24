@@ -132,6 +132,11 @@ export const api = {
     `${BASE}/api/services/${encodeURIComponent(serviceId)}/layers/${encodeURIComponent(layerId)}`
     + `/tiles/{z}/{x}/{y}.png?rev=${rev}`,
 
+  /** 三维地形：CesiumTerrainProvider.fromUrl 吃的地形目录地址（它自己会拼 /layer.json 与相对瓦片模板）。
+ *  `rev` 只用来让重新发布后 provider 换地址重拉 layer.json；瓦片模板里的 rev 由 layer.json 自己给 */
+  terrainLayerUrl: (serviceId: string, rev: number) =>
+    `${BASE}/api/services/${encodeURIComponent(serviceId)}/terrain?rev=${rev}`,
+
   /** 列出当前 GEE 项目资产目录；parent 缺省为项目资产根 */
   geeAssets: (parent?: string) =>
     request<GeeAssetsDto>(
@@ -205,7 +210,8 @@ export const api = {
 
   mapCreate: (body: {
     name?: string; layers?: unknown[]; tables?: unknown[]; charts?: unknown[]; view?: unknown
-    basemap?: string | null; dimension?: MapDimension; layout?: MapLayoutDto
+    basemap?: string | null; basemaps?: string[]; dimension?: MapDimension
+    terrain?: string | null; layout?: MapLayoutDto
     /** 存到哪儿：folder = 目录（文件名按图名起）；path = 就存成这个文件 */
     folder?: string; path?: string
   }) => request<MapDto>('/api/maps', json(body)),

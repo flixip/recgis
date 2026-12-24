@@ -11,12 +11,12 @@ export type Target =
   | { kind: 'service'; id: string }
 
 export const KIND_LABEL: Record<ResourceKind, string> = {
-  raster: '栅', vector: '矢', mosaic: '镶', table: '表', map: '工程',
+  raster: '栅', vector: '矢', mosaic: '镶', table: '表', map: '工程', terrain: '地形',
 }
 
-/** 小标签的颜色分档：四种资源各一档，别让它们长得一样 */
+/** 小标签的颜色分档：五种资源各一档，别让它们长得一样 */
 export const KIND_TONE: Record<ResourceKind, string> = {
-  raster: 'raster', vector: 'vector', mosaic: 'mosaic', table: 'table', map: 'map',
+  raster: 'raster', vector: 'vector', mosaic: 'mosaic', table: 'table', map: 'map', terrain: 'terrain',
 }
 
 /** 属性面板的三个页签：栅格没有属性表，就别给它一个空页签 */

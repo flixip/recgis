@@ -46,6 +46,15 @@ def _choice(value: Any, label: str, allowed: tuple[str, ...]) -> str:
     return str(value)
 
 
+def _flag(value: Any, label: str) -> bool:
+    """可选开关：旧样式没存这个字段时按关闭算，存了就必须是真正的布尔值。"""
+    if value is None:
+        return False
+    if not isinstance(value, bool):
+        raise VectorStyleError(f"{label}必须是 true / false")
+    return value
+
+
 def check_vector_style(raw: Any) -> dict[str, Any]:
     """把提交上来的符号化折成规范结构；缺字段、越界、乱颜色都在这里报。"""
     if not isinstance(raw, dict):
@@ -68,6 +77,7 @@ def check_vector_style(raw: Any) -> dict[str, Any]:
             "width": _number(line.get("width"), "线宽", 1, 10),
             "dash": _choice(line.get("dash"), "线型", LINE_DASHES),
             "opacity": _number(line.get("opacity"), "线不透明度", 0, 1),
+            "raised3d": _flag(line.get("raised3d"), "3D 突起线"),
         },
         "polygon": {
             "color": _color(polygon.get("color"), "面描边色"),

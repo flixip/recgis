@@ -11,8 +11,8 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../contract/api'
 import type {
-  ChartDto, ChartSlotDto, ChartSpecDto, LegendConfigDto, RasterInfoDto, ServiceDto, SpecDto,
-  TableDto, TablePageDto, TableStateDto, VectorInfoDto, VectorStyle,
+  ChartDto, ChartSlotDto, ChartSpecDto, LegendConfigDto, MapDimension, RasterInfoDto, ServiceDto,
+  SpecDto, TableDto, TablePageDto, TableStateDto, VectorInfoDto, VectorStyle,
 } from '../../contract/types'
 import { TABLE_LIMIT } from '../../domain/table'
 import { Modal } from '../Modal'
@@ -30,6 +30,8 @@ type Tab = ServiceTab
 
 interface Props {
   service: ServiceDto
+  /** 打开弹窗时地图的维度：二维地图的线符号面板里「3D 突起线」置灰 */
+  dimension?: MapDimension
   /** 打开时落在哪一页：从图上数据里点「表」那一行进来时直接落在「属性表」 */
   initialTab?: Tab
   onClose: () => void
@@ -46,12 +48,14 @@ const MODE_LABEL: Record<string, string> = {
 }
 
 export function ServiceDialog({
-  service, initialTab, onClose, onSaved, onAddToMap, charts, onAttachChart, onDetachChart,
+  service, dimension, initialTab, onClose, onSaved, onAddToMap, charts, onAttachChart, onDetachChart,
 }: Props) {
   const isExternal = service.source === 'external'
   const isVector = service.kind === 'vector'
   /** 表服务：和矢量一样"属性从真源继承"，但它连渲染页都没有（图表是文档的事） */
   const isTable = service.kind === 'table'
+  /** 地形服务：由「DEM 转地形」从 DEM 生成的自包含 .mgterrain + terrain 服务；不是叠加图层 */
+  const isTerrain = service.kind === 'terrain'
 
   const [tab, setTab] = useState<Tab>(initialTab ?? 'general')
   const [spec, setSpec] = useState<SpecDto | null>(null)
@@ -60,13 +64,13 @@ export function ServiceDialog({
   const [tableState, setTableState] = useState<TableStateDto | null>(null)
   const [table, setTable] = useState<TableDto | TablePageDto | null>(null)
   const [tableBusy, setTableBusy] = useState(false)
-  const [loading, setLoading] = useState(!isExternal)
+  const [loading, setLoading] = useState(!isExternal && !isTerrain)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
   useEffect(() => {
-    if (isExternal || !service.path) return
+    if (isExternal || !service.path || isTerrain) return
     let alive = true
     setLoading(true)
     setError(null)
@@ -108,7 +112,7 @@ export function ServiceDialog({
     }
     void load()
     return () => { alive = false }
-  }, [service.id, service.path, isExternal, isVector, isTable])
+  }, [service.id, service.path, isExternal, isVector, isTable, isTerrain])
 
   const pageTable = async (offset: number) => {
     if (!service.path) return
@@ -161,7 +165,7 @@ export function ServiceDialog({
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: 'general', label: 'General' },
     // 表的顺序按用户的说法：general / 属性表 / 可视化——先看数据，再决定怎么画
-    ...(!isExternal && !isTable ? [{ id: 'render' as Tab, label: '可视化' }] : []),
+    ...(!isExternal && !isTable && !isTerrain ? [{ id: 'render' as Tab, label: '可视化' }] : []),
     ...(!isExternal && (isVector || isTable)
       ? [{ id: 'table' as Tab, label: '属性表', count: table?.total }]
       : []),
@@ -171,7 +175,7 @@ export function ServiceDialog({
   const subtitle = (
     <>
       <span className={`mgis-kind mgis-kind--${service.kind}`} />
-      {isTable ? '表服务' : isVector ? '矢量服务' : '栅格服务'} ·{' '}
+      {isTable ? '表服务' : isTerrain ? '地形服务' : isVector ? '矢量服务' : '栅格服务'} ·{' '}
       {isExternal ? '外部（只读）' : `v${service.rev}`}
       {service.mode && <> · {MODE_LABEL[service.mode] ?? service.mode}</>}
       {service.stale && <span className="mgis-tag mgis-tag--warn">真源失效</span>}
@@ -189,8 +193,12 @@ export function ServiceDialog({
           {/* 表不进图层：同样的位置换个说法——「加入图上数据」只是把表挂到这张图上
               （看属性、给图表出数），不会变成一层 */}
           <button className="mgis-btn" onClick={() => onAddToMap(service)}
-                  title={isTable ? '表不进图层：只挂在图上，看属性、给图表出数' : undefined}>
-            {isTable ? '加入图上数据' : '加入地图'}
+                  title={isTable
+                    ? '表不进图层：只挂在图上，看属性、给图表出数'
+                    : isTerrain
+                      ? '加入三维地图后直接作为地形，不进叠加图层'
+                      : undefined}>
+            {isTable ? '加入图上数据' : isTerrain ? '加入三维地图' : '加入地图'}
           </button>
           <span className="mgis-spacer" />
           <button className="mgis-btn" onClick={onClose}>关闭</button>
@@ -220,6 +228,18 @@ export function ServiceDialog({
                 它没有真源：没有属性、没有渲染参数，也不能改。要改就去改上游的瓦片服务。
               </div>
             </Section>
+          ) : isTerrain ? (
+            <Section title="地形服务">
+              <div className="mgis-kv">
+                <Row label="类型" value="独立地形服务（DEM 转地形生成）" />
+                <Row label="地形文件" value={service.path} />
+                <Row label="版本" value={`v${service.rev}`} />
+              </div>
+              <div className="mgis-note">
+                自包含 .mgterrain 文件，已不依赖原 DEM。点「加入三维地图」后它就是这张图的地形，
+                不会作为叠加图层出现；可在图层管理器的「地形」里撤掉。
+              </div>
+            </Section>
           ) : isTable ? (
             tableState
               ? <TableGeneral table={tableState} />
@@ -247,6 +267,7 @@ export function ServiceDialog({
                 style={service.vector_style ?? null}
                 legend={service.legend}
                 serviceName={service.name}
+                dimension={dimension}
                 saving={saving}
                 error={error}
                 onSave={(style, legend) => void saveService(null, legend, style)}

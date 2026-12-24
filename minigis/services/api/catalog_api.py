@@ -261,6 +261,10 @@ def api_service_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
             if body.get("render"):
                 raise HTTPException(422, "表服务没有渲染参数（表格不上地图，只当属性表与图表的源）")
             render_raw = None
+        elif kind == "terrain":
+            if body.get("render"):
+                raise HTTPException(422, "地形服务没有渲染参数（只用于三维地形）")
+            render_raw = None
         elif body.get("render"):
             raise HTTPException(422, "矢量服务没有栅格渲染参数（点/线的符号样式走 vector_style）")
         else:

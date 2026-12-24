@@ -6,7 +6,7 @@
 /** 五种资源：table 不是地理数据——没有范围、不进地图，只当属性表与图表的源；
  *  map 是工程文件（`*.mapjson`）——它是"一张图"的落盘形态，不是一个数据集，
  *  能打开、不能发布。 */
-export type ResourceKind = 'raster' | 'vector' | 'mosaic' | 'table' | 'map'
+export type ResourceKind = 'raster' | 'vector' | 'mosaic' | 'table' | 'map' | 'terrain'
 
 export interface SidecarDto {
   path: string
@@ -226,7 +226,7 @@ export interface ServiceDto {
   id: string
   name: string
   source: 'local' | 'external' | 'gee'
-  kind: ResourceKind | 'mosaic'   // raster = 瓦片服务；vector = 要素服务（无栅格渲染，符号化走 vector_style）；mosaic = 多个 COG 拼的虚拟栅格
+  kind: ResourceKind | 'mosaic' | 'terrain'   // raster = 瓦片服务；vector = 要素服务；mosaic = 虚拟栅格；terrain = DEM 转地形生成的独立地形服务（只作三维地形，不进图层）
   path: string | null
   url: string | null
   render: Record<string, unknown> | null
@@ -350,6 +350,8 @@ export interface VectorStyleDto {
     width: number
     dash: 'solid' | 'dashed' | 'dotted'
     opacity: number
+    /** 三维地图里把线拱起成离开球面的立体曲线；二维地图始终忽略 */
+    raised3d: boolean
   }
   polygon: {
     color: string
@@ -452,6 +454,8 @@ export interface MapDto {
   basemap: string | null
   /** 创建时选定的地图维度（老文档缺省按 2d） */
   dimension: MapDimension
+  /** 三维地图绑定的地形服务 id（由「DEM 转地形」发布）；null/缺省 = 不启用地形 */
+  terrain?: string | null
   /** 挂在这张图上的底图（0..8 张）。底图也是一份只读服务，所以它是一组引用，
    *  `basemap` 只是其中"正在显示的那一张"。null/缺省 = 老文档没记过，按默认两张开局 */
   basemaps?: string[] | null
@@ -514,6 +518,8 @@ export interface ShareViewDto {
   map: { id: string; name: string; view: MapViewDto; basemap: string | null
          /** 地图维度：决定只读页用 2D 还是 3D 画布；老快照缺省按 2d */
          dimension?: MapDimension
+         /** 三维地形 layer.json 地址（已按分享/实时作用域拼好）；没有地形就是 null */
+         terrain?: string | null
          /** 发布者当初的布局：观看者看到的就是那一版（缺省按 float / sidebar） */
          layout?: MapLayoutDto }
   layers: ShareLayerDto[]

@@ -14,7 +14,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../contract/api'
-import type { MapDto, ServiceDto, ViewDto } from '../../contract/types'
+import type { MapDimension, MapDto, ServiceDto, ViewDto } from '../../contract/types'
 import { CatalogTab } from './CatalogTab'
 import { FolderPicker } from './FolderPicker'
 import { MapDocTab } from './MapDocTab'
@@ -71,7 +71,7 @@ export function PluginApp() {
   const [pendingBusy, setPendingBusy] = useState(false)
   const [pendingError, setPendingError] = useState<string | null>(null)
   /** 地图页上面那层属性面板（服务详情 / 渲染参数）；不占页栈，关掉就回到原图 */
-  const [cover, setCover] = useState<{ target: Target; tab?: PropTab } | null>(null)
+  const [cover, setCover] = useState<{ target: Target; tab?: PropTab; dimension?: MapDimension } | null>(null)
   const seed = useRef(0)
 
   const load = useCallback(async () => {
@@ -159,11 +159,12 @@ export function PluginApp() {
 
   /** 属性面板：catalog 里点开是整页；从地图里点开是盖在图上的一层（底下的草稿不动） */
   const propsPanel = (target: Target, tab2: PropTab | undefined, onBack: () => void,
-    backLabel?: string) => (
+    backLabel?: string, dimension?: MapDimension) => (
     <PropertyPanel
       target={target}
       initialTab={tab2}
       backLabel={backLabel}
+      dimension={dimension}
       services={services}
       onBack={onBack}
       onChanged={refresh}
@@ -245,11 +246,13 @@ export function PluginApp() {
             onChanged={refresh}
             onCreated={(id) => setPage((current) => (
               current.name === 'map' ? { ...current, id } : current))}
-            onOpenService={(id) => setCover({ target: { kind: 'service', id }, tab: 'visual' })}
+            onOpenService={(id, dimension) => setCover({
+              target: { kind: 'service', id }, tab: 'visual', dimension,
+            })}
           />
           {cover && (
             <div className="mgis-pl-cover">
-              {propsPanel(cover.target, cover.tab, () => setCover(null), '地图')}
+              {propsPanel(cover.target, cover.tab, () => setCover(null), '地图', cover.dimension)}
             </div>
           )}
         </>

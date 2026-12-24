@@ -9,11 +9,11 @@ from typing import Any
 from fastapi import APIRouter, Body, HTTPException
 from starlette.requests import Request
 
-from minigis import render
+from minigis import render, terrain as terrain_lib
 from minigis.catalog import (
     MAP_UNSET, MapDoc, MapError, MapLayer, Snapshot,
     parse_chart_spec, parse_map_charts, parse_map_dimension, parse_map_layers,
-    parse_map_tables, parse_map_view, map_rules,
+    parse_map_tables, parse_map_terrain, parse_map_view, map_rules,
 )
 from . import state
 from .common import _auto, _fit_view, _mosaic_first, _service_source, _wgs84_bounds
@@ -49,6 +49,22 @@ def _check_charts(charts, doc=None) -> None:
 
 def _check_tables(tables, doc=None) -> None:
     map_rules.check_tables(tables, doc, state.SERVICES.get)
+
+
+def _check_terrain(terrain_id, doc=None, *, dimension: str | None = None) -> None:
+    """新绑定的地形服务必须是「DEM 转地形」发布的本地地形服务，且地形文件能读。"""
+    map_rules.check_terrain(terrain_id, doc, state.SERVICES.get)
+    if not terrain_id or (doc is not None and getattr(doc, "terrain", None) == terrain_id):
+        return
+    if dimension is not None and dimension != "3d":
+        raise HTTPException(422, "地形服务只能加到三维地图：二维地图不支持三维地形")
+    service = state.SERVICES.get(terrain_id)
+    if service is None or service.path is None:
+        return
+    try:
+        terrain_lib.probe(service.path)
+    except terrain_lib.TerrainError as exc:
+        raise MapError(str(exc)) from exc
 
 
 def _need_map(mid: str):
@@ -159,6 +175,8 @@ def api_map_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     _check_tables(tables)
     charts = parse_map_charts(body.get("charts"))
     _check_charts(charts)
+    terrain_id = parse_map_terrain(body.get("terrain"))
+    _check_terrain(terrain_id, dimension=parse_map_dimension(body.get("dimension")))
     # folder 是"存到哪个文件夹"（前端传目录），path 是"就存成这个文件"；
     # 都不给就落默认空间，文件名按地图名起。
     folder = str(body.get("folder") or "").strip()
@@ -175,7 +193,7 @@ def api_map_create(body: dict[str, Any] = Body(...)) -> dict[str, Any]:
     doc = state.MAPS.create(name=body.get("name"), layers=layers,
                       view=body.get("view"), basemap=body.get("basemap"),
                       basemaps=body.get("basemaps"),
-                      dimension=body.get("dimension"),
+                      dimension=body.get("dimension"), terrain=terrain_id,
                       tables=tables, charts=charts, layout=body.get("layout"), path=target)
     return {**doc.to_dict(), "shares": []}
 
@@ -204,6 +222,10 @@ def api_map_update(mid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]
     if "charts" in body:
         charts = parse_map_charts(body["charts"])
         _check_charts(charts, doc)
+    terrain_id: Any = MAP_UNSET
+    if "terrain" in body:
+        terrain_id = parse_map_terrain(body["terrain"])
+        _check_terrain(terrain_id, doc, dimension=doc.dimension)
     changed = state.MAPS.update(
         mid,
         name=body["name"] if "name" in body else MAP_UNSET,
@@ -213,6 +235,7 @@ def api_map_update(mid: str, body: dict[str, Any] = Body(...)) -> dict[str, Any]
         view=body["view"] if "view" in body else MAP_UNSET,
         basemap=body["basemap"] if "basemap" in body else MAP_UNSET,
         basemaps=body["basemaps"] if "basemaps" in body else MAP_UNSET,
+        terrain=terrain_id,
         layout=body["layout"] if "layout" in body else MAP_UNSET,
     )
     return {**changed.to_dict(), "shares": _shares_of_map(changed.id)}
@@ -431,10 +454,24 @@ def _build_snapshot(share) -> Snapshot:
         local = service.source == "local" and service.path is not None
         sources[service.id] = _frozen_tiles(service, service.path if local else None)
 
+    # 三维地形：把绑定的地形服务产物（.mgterrain）冻进快照，分享页的 layer.json / 瓦片只读这份
+    terrain_url: str | None = None
+    terrain_service = state.SERVICES.get(doc.terrain) if doc.dimension == "3d" and doc.terrain else None
+    if (terrain_service is not None and not terrain_service.stale
+            and terrain_service.source == "local" and terrain_service.kind == "terrain"
+            and terrain_service.path is not None):
+        # CesiumTerrainProvider.fromUrl 自己会拼 /layer.json，这里给地形目录地址（不带 layer.json）
+        terrain_url = f"/api/share/{token}/terrain/{terrain_service.id}"
+        sources[f"terrain:{terrain_service.id}"] = {
+            "kind": "terrain", "path": terrain_service.path.as_posix(),
+            "rev": terrain_service.rev,
+        }
+
     return Snapshot(
         map={"id": doc.id, "name": doc.name,
              "view": doc.view.to_dict(), "basemap": doc.basemap,
              "dimension": doc.dimension,
+             "terrain": terrain_url,
              # 布局跟着图走：观看者看到的是发布者当初排的那一版
              # （图层管理器是浮块还是排进右列），不是分享页自己定的默认
              "layout": doc.layout.to_dict()},
@@ -476,9 +513,16 @@ def api_map_view(mid: str) -> dict[str, Any]:
     doc = _need_map(mid)
     layers, missing = _project_layers(doc, tiles_for=_live_tiles,
                                       features_for=_live_features)
+    terrain_url: str | None = None
+    if doc.dimension == "3d" and doc.terrain:
+        tsvc = state.SERVICES.get(doc.terrain)
+        if (tsvc is not None and not tsvc.stale and tsvc.source == "local"
+                and tsvc.kind == "terrain" and tsvc.path is not None):
+            terrain_url = f"/api/services/{tsvc.id}/terrain"
     return {"live": True, "token": None,
             "map": {"id": doc.id, "name": doc.name, "view": doc.view.to_dict(),
                     "basemap": doc.basemap, "dimension": doc.dimension,
+                    "terrain": terrain_url,
                     "layout": doc.layout.to_dict()},
             "layers": layers, "charts": _project_charts(doc), "missing": missing,
             "allow": {"toggle": True, "opacity": True},
@@ -497,6 +541,8 @@ def api_service_preview(sid: str) -> dict[str, Any]:
         raise HTTPException(404, "服务不存在")
     if service.kind == "table":
         raise HTTPException(422, "表没有地图可预览")
+    if service.kind == "terrain":
+        raise HTTPException(422, "地形服务不能单独二维预览：加入三维地图后会直接作为地形")
     if service.stale:
         raise HTTPException(409, "这个服务的真源不在了，先重新发布")
 
@@ -528,6 +574,7 @@ def api_service_preview(sid: str) -> dict[str, Any]:
     return {"live": True, "preview": True, "token": None,
             "map": {"id": pseudo.id, "name": pseudo.name, "view": pseudo.view.to_dict(),
                     "basemap": pseudo.basemap, "dimension": pseudo.dimension,
+                    "terrain": None,
                     "layout": pseudo.layout.to_dict()},
             "layers": layers, "charts": [], "missing": missing,
             "allow": {"toggle": True, "opacity": True},

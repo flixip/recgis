@@ -52,6 +52,7 @@ from minigis.catalog.maps import (
     parse_layers as parse_map_layers, parse_layout as parse_map_layout,
     parse_snapshot as parse_map_snapshot,
     parse_tables as parse_map_tables,
+    parse_terrain as parse_map_terrain,
     parse_view as parse_map_view,
     read_map_file, write_map_file,
 )
@@ -86,7 +87,7 @@ __all__ = [
     'MAP_SUFFIX', 'MAP_FORMAT', 'MAP_DIMENSIONS', 'read_map_file', 'write_map_file',
     'parse_map_dimension',
     'CHART_SLOTS', 'MAX_CHARTS', 'DEFAULT_SLOT', 'Chart', 'parse_map_charts',
-    'MAX_TABLES', 'parse_map_tables',
+    'MAX_TABLES', 'parse_map_tables', 'parse_map_terrain',
     'Share', 'ShareStore', 'Snapshot', 'parse_map_layers', 'parse_map_view',
     'parse_map_snapshot',
     'Layout', 'LAYER_FORMS', 'CATALOG_FORMS', 'parse_map_layout',

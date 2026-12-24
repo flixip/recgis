@@ -7,8 +7,10 @@
  * - 不打包进业务 bundle：挂载时由 `cesiumLoader` 懒加载预构建 `Cesium.js`。
  */
 import type { BaseMap } from '../../domain/basemap'
+import type { VectorStyle } from '../../contract/types'
+import { styleOfLayer } from '../../domain/vectorStyle'
 import type { CanvasLayer, MapAdapter, MapBounds, MapViewport, TileEvent } from './types'
-import { BASE_TILE_ID } from './types'
+import { BASE_TILE_ID, TERRAIN_TILE_ID } from './types'
 import { normalizeBounds } from './bounds'
 import { loadCesium } from './cesiumLoader'
 
@@ -49,6 +51,113 @@ function colorOf(C: CesiumApi, css: string): any {
 }
 
 let blankGlobeTexture: string | null = null
+const pointIconCache = new Map<string, string>()
+
+/** 矢量符号化的点形状贴图：GeoJsonDataSource 默认给点用大图钉，3D 里按符号化形状画成小圆点/方块等。 */
+function pointIcon(shape: VectorStyle['point']['shape'], fill: string, stroke: string): string {
+  const key = `${shape}|${fill}|${stroke}`
+  const cached = pointIconCache.get(key)
+  if (cached) return cached
+  const size = 64
+  const canvas = document.createElement('canvas')
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return ''
+  const pad = 7
+  ctx.fillStyle = fill
+  ctx.strokeStyle = stroke
+  ctx.lineWidth = 6
+  ctx.lineJoin = 'round'
+  ctx.beginPath()
+  if (shape === 'square') {
+    ctx.rect(pad + 2, pad + 2, size - 2 * (pad + 2), size - 2 * (pad + 2))
+  } else if (shape === 'triangle') {
+    ctx.moveTo(size / 2, pad + 2)
+    ctx.lineTo(size - pad - 2, size - pad - 2)
+    ctx.lineTo(pad + 2, size - pad - 2)
+    ctx.closePath()
+  } else if (shape === 'diamond') {
+    ctx.moveTo(size / 2, pad)
+    ctx.lineTo(size - pad, size / 2)
+    ctx.lineTo(size / 2, size - pad)
+    ctx.lineTo(pad, size / 2)
+    ctx.closePath()
+  } else {
+    ctx.arc(size / 2, size / 2, size / 2 - pad - 3, 0, Math.PI * 2)
+  }
+  ctx.fill()
+  ctx.stroke()
+  const url = canvas.toDataURL('image/png')
+  pointIconCache.set(key, url)
+  return url
+}
+
+const RAISE_RATIO = 0.045
+const RAISE_MAX_M = 520_000
+const RAISE_BASE_LIFT_M = 200
+
+interface RaisedLineCache {
+  base: any[]
+  raised: any[] | null
+  active: boolean
+}
+
+/** 线几何的原始坐标与抬升副本按 entity 缓存：样式/透明度反复刷新时直接切换，不重复采样。 */
+const raisedLineCache = new WeakMap<object, RaisedLineCache>()
+
+function buildRaisedPositions(
+  C: CesiumApi,
+  source: any[],
+  groundAt: (carto: any) => number,
+): any[] | null {
+  if (!Array.isArray(source) || source.length < 2) return null
+  const ellipsoid = C.Ellipsoid.WGS84
+  const legs: { geo: any; start: number; length: number }[] = []
+  let total = 0
+  let cursor = source[0]
+  for (let index = 1; index < source.length; index += 1) {
+    const next = source[index]
+    if (!next) continue
+    const start = C.Cartographic.fromCartesian(cursor, ellipsoid)
+    const end = C.Cartographic.fromCartesian(next, ellipsoid)
+    if (start && end) {
+      const geo = new C.EllipsoidGeodesic(start, end, ellipsoid)
+      const length = geo.surfaceDistance
+      if (Number.isFinite(length) && length > 1) {
+        legs.push({ geo, start: total, length })
+        total += length
+      }
+    }
+    cursor = next
+  }
+  if (!legs.length || total < 1) return null
+
+  // 每约 160 km 取一个点，长航线中段圆顺，短航线也有足够的拱起采样
+  const segments = Math.max(16, Math.min(160, Math.ceil(total / 160_000)))
+  const peak = Math.min(total * RAISE_RATIO, RAISE_MAX_M)
+  const out: any[] = []
+  const scratch = new C.Cartographic()
+  let legIndex = 0
+  for (let index = 0; index <= segments; index += 1) {
+    const fraction = index / segments
+    const distance = total * fraction
+    while (legIndex < legs.length - 1 && distance > legs[legIndex].start + legs[legIndex].length) {
+      legIndex += 1
+    }
+    const leg = legs[legIndex]
+    const local = Math.max(0, Math.min(leg.length, distance - leg.start))
+    const carto = leg.geo.interpolateUsingSurfaceDistance(local, scratch)
+    if (!carto) continue
+    const ground = Math.max(0, groundAt(carto) || 0)
+    const height = ground + RAISE_BASE_LIFT_M + peak * Math.sin(Math.PI * fraction)
+    const surface = ellipsoid.cartographicToCartesian(carto, new C.Cartesian3())
+    const normal = ellipsoid.geodeticSurfaceNormal(surface, new C.Cartesian3())
+    const lift = C.Cartesian3.multiplyByScalar(normal, height, new C.Cartesian3())
+    out.push(C.Cartesian3.add(surface, lift, new C.Cartesian3()))
+  }
+  return out.length >= 2 ? out : null
+}
 
 /** 无底图时的空白地球贴图：浅白底 + 15° 经纬网，转动时能看出球面曲率。 */
 function getBlankGlobeTexture(): string {
@@ -104,6 +213,8 @@ interface VectorEntry {
   layer: CanvasLayer
   dataSource: any | null
   loading: boolean
+  /** 这个数据源当前是否已把折线抬成 3D 曲线；关掉时重建数据源恢复原生 clampToGround 贴地线 */
+  raisedApplied: boolean
 }
 
 /** Cesium 的 provider.errorEvent 带的是出错瓦片的 z/x/y；展开成具体地址好回查后端原因 */
@@ -132,6 +243,11 @@ export function createCesiumAdapter(): MapAdapter {
   let viewport: MapViewport = { center: [...DEFAULT_VIEW.center], zoom: DEFAULT_VIEW.zoom }
   let base: BaseMap | null = null
   let layers: CanvasLayer[] = []
+  /** 三维地形：wanted = 文档要的那个 layer.json；applied = 已挂上的；失败后等重试 */
+  let terrainUrl: string | null = null
+  let terrainApplied: string | null = null
+  let terrainFailed = false
+  let terrainGeneration = 0
 
   const baseLayers: any[] = []
   const rasterEntries = new Map<string, RasterEntry>()
@@ -281,30 +397,94 @@ export function createCesiumAdapter(): MapAdapter {
     enforceRasterOrder()
   }
 
+  /** 按开关把折线在「贴地」和「离开球面的立体曲线」之间切换；原始坐标留一份，随时可逆。 */
+  const applyLineHeight = (C: CesiumApi, entity: any, raised: boolean) => {
+    const polyline = entity.polyline
+    if (!polyline) return
+    let cached = raisedLineCache.get(entity)
+    if (!cached) {
+      const current = polyline.positions?.getValue?.(C.JulianDate.now())
+      if (!Array.isArray(current) || current.length < 2) return
+      cached = {
+        base: current.map((point: any) => C.Cartesian3.clone(point)),
+        raised: null,
+        active: false,
+      }
+      raisedLineCache.set(entity, cached)
+      // 一开始就是贴地线：保持 GeoJSON 原生 clampToGround 几何，不动它
+      if (!raised) return
+    }
+    if (raised) {
+      if (!cached.raised) {
+        const groundAt = (carto: any) => {
+          try {
+            const height = viewer?.scene?.globe?.getHeight?.(carto)
+            return Number.isFinite(height) ? height : 0
+          } catch {
+            return 0
+          }
+        }
+        try {
+          cached.raised = buildRaisedPositions(C, cached.base, groundAt)
+        } catch {
+          cached.raised = null
+        }
+      }
+      if (cached.raised) {
+        cached.active = true
+        polyline.clampToGround = false
+        polyline.positions = cached.raised
+        if (C.ArcType) polyline.arcType = C.ArcType.NONE
+        return
+      }
+      // 抬升失败就保持现状（别把原本贴地的线关到地下）
+      if (!cached.active) return
+    }
+    cached.active = false
+    polyline.clampToGround = false
+    polyline.positions = cached.base
+    if (C.ArcType) polyline.arcType = C.ArcType.GEODESIC
+  }
+
   const applyVectorStyle = (C: CesiumApi, dataSource: any, layer: CanvasLayer) => {
-    const baseColor = colorOf(C, layer.color || '#17a06d')
+    const style = styleOfLayer(layer)
     const alpha = clamp01(layer.opacity)
-    const stroke = baseColor.withAlpha(alpha)
-    const fill = baseColor.withAlpha(0.22 * alpha)
-    const point = baseColor.withAlpha(0.7 * alpha)
+    const lineColor = colorOf(C, style.line.color).withAlpha(clamp01(style.line.opacity * alpha))
+    const polyFill = colorOf(C, style.polygon.fill).withAlpha(clamp01(style.polygon.fillOpacity * alpha))
+    const polyStroke = colorOf(C, style.polygon.color).withAlpha(clamp01(style.polygon.opacity * alpha))
+    const pointAlpha = clamp01(style.point.opacity * alpha)
+    const icon = pointIcon(style.point.shape, style.point.fill, style.point.color)
+    const pointSize = Math.max(4, style.point.size)
 
     for (const entity of dataSource.entities?.values ?? []) {
       if (entity.polygon) {
-        entity.polygon.material = fill
+        entity.polygon.material = polyFill
         entity.polygon.outline = true
-        entity.polygon.outlineColor = stroke
+        entity.polygon.outlineColor = polyStroke
       }
       if (entity.polyline) {
-        entity.polyline.material = stroke
-        entity.polyline.width = 1.6
+        applyLineHeight(C, entity, style.line.raised3d === true)
+        if (style.line.dash === 'solid') {
+          entity.polyline.material = lineColor
+        } else {
+          entity.polyline.material = new C.PolylineDashMaterialProperty({
+            color: lineColor,
+            dashLength: style.line.dash === 'dotted' ? 3 : 10,
+            gapColor: lineColor.withAlpha(0),
+          })
+        }
+        entity.polyline.width = Math.max(1, style.line.width)
       }
       if (entity.billboard) {
-        entity.billboard.color = point
+        if (icon) entity.billboard.image = icon
+        entity.billboard.width = pointSize
+        entity.billboard.height = pointSize
+        entity.billboard.color = C.Color.WHITE.withAlpha(pointAlpha)
       }
       if (entity.point) {
-        entity.point.color = point
-        entity.point.pixelSize = 8
-        entity.point.outlineColor = stroke
+        entity.point.color = colorOf(C, style.point.fill).withAlpha(pointAlpha)
+        entity.point.pixelSize = pointSize
+        entity.point.outlineColor = colorOf(C, style.point.color).withAlpha(clamp01(alpha))
       }
     }
   }
@@ -322,6 +502,7 @@ export function createCesiumAdapter(): MapAdapter {
         }
         entry.dataSource = dataSource
         applyVectorStyle(C, dataSource, entry.layer)
+        entry.raisedApplied = styleOfLayer(entry.layer).line.raised3d === true
         dataSource.show = entry.layer.visible
         await viewer.dataSources.add(dataSource)
         if (destroyed || !viewer || vectorEntries.get(id) !== entry) {
@@ -330,6 +511,7 @@ export function createCesiumAdapter(): MapAdapter {
         }
         // 等 add 落地的这段时间里图层样式/显隐可能又变了，按最新值再刷一次
         applyVectorStyle(C, dataSource, entry.layer)
+        entry.raisedApplied = styleOfLayer(entry.layer).line.raised3d === true
         dataSource.show = entry.layer.visible
       })
       .catch(() => {
@@ -345,12 +527,22 @@ export function createCesiumAdapter(): MapAdapter {
       entry = undefined
     }
     if (!entry) {
-      entry = { feature: layer.feature, layer, dataSource: null, loading: false }
+      entry = { feature: layer.feature, layer, dataSource: null, loading: false, raisedApplied: false }
       vectorEntries.set(layer.id, entry)
     }
     entry.layer = layer
+    const raisedNow = styleOfLayer(layer).line.raised3d === true
     if (entry.dataSource) {
+      // Cesium 的数据源可视化器不会把 clampToGround 从 false 再切回贴地，重载一次最稳
+      if (entry.raisedApplied && !raisedNow) {
+        viewer?.dataSources.remove(entry.dataSource, true)
+        entry.dataSource = null
+        entry.raisedApplied = false
+        loadVector(layer.id, entry)
+        return
+      }
       applyVectorStyle(C, entry.dataSource, layer)
+      entry.raisedApplied = raisedNow
       entry.dataSource.show = layer.visible
     } else {
       loadVector(layer.id, entry)
@@ -392,6 +584,107 @@ export function createCesiumAdapter(): MapAdapter {
     entry.layer.alpha = clamp01(layer.opacity)
     entry.layer.show = layer.visible
     desiredRasterIds.push(layer.id)
+  }
+
+  /**
+   * 地形光照固定到夏至正午前后：太阳高度角高，背光面不会出现成片死黑，又比无光照多一点立体明暗。
+   * 只有启用地形时才开会，空地球 / 普通底图保持原来的不受光渲染。
+   */
+  const applyTerrainLighting = (on: boolean) => {
+    if (!viewer || !cesium) return
+    try {
+      viewer.scene.globe.enableLighting = on
+      viewer.scene.globe.lambertDiffuseMultiplier = 1.0
+      if (on) {
+        viewer.clock.shouldAnimate = false
+        viewer.clock.currentTime = cesium.JulianDate.fromIso8601('2025-06-21T04:00:00Z')
+      }
+    } catch {
+      /* 光照只是增强立体感，设置失败时保留无光照渲染 */
+    }
+  }
+
+  /** 刚启用地形时如果相机还在垂直俯视，自动抬成 45° 斜视角：既保留原取景，又让起伏一眼可见。 */
+  const tiltTerrainView = () => {
+    if (!viewer || !cesium) return
+    const C = cesium
+    const pitch = viewer.camera.pitch
+    if (Number.isFinite(pitch) && pitch > -1.42) return
+    const height = viewer.camera.positionCartographic?.height
+    if (!Number.isFinite(height) || height < 500) return
+    try {
+      const width = Math.max(host?.clientWidth || 800, 1)
+      const screenHeight = canvasHeight(host)
+      const center = new C.Cartesian2(width / 2, screenHeight / 2)
+      const ellipsoid = viewer.scene.globe.ellipsoid
+      const hit = viewer.camera.pickEllipsoid(center, ellipsoid)
+      if (!hit) return
+      const range = C.Cartesian3.distance(viewer.camera.positionWC, hit)
+      if (!Number.isFinite(range) || range < 2000) return
+      const tilt = C.Math.toRadians(45)
+      suppressEmit = true
+      viewer.camera.cancelFlight?.()
+      // 绕屏幕中心的目标点把相机抬到正南上方 50° 俯角：用目标点的 ENU 坐标系算世界坐标再
+      // setView。早先用 camera.lookAt + lookAtTransform(IDENTITY) 在当前 Cesium 预构建包上
+      // 只改了相机读数，实际渲染矩阵仍停在俯视，画面不会倾斜。
+      const target = C.Transforms.eastNorthUpToFixedFrame(hit)
+      const offset = new C.Cartesian3(0, -range * Math.cos(tilt), range * Math.sin(tilt))
+      const position = C.Matrix4.multiplyByPoint(target, offset, new C.Cartesian3())
+      viewer.camera.setView({
+        destination: position,
+        orientation: { heading: 0, pitch: -tilt, roll: 0 },
+      })
+      // 目标点与斜距没变，center/zoom 仍是原来的取景：不回调 onView，免得刚打开就标「未保存」
+      quietCamera()
+    } catch {
+      /* 取不到地表焦点就保持原视角 */
+    }
+  }
+
+  const applyTerrain = (force = false) => {
+    if (!viewer || !cesium || destroyed) return
+    const C = cesium
+    const wanted = terrainUrl
+    if (!force && wanted === terrainApplied && !terrainFailed) return
+    const wasApplied = terrainApplied === wanted && !terrainFailed
+    const generation = ++terrainGeneration
+    terrainApplied = wanted
+    terrainFailed = false
+
+    if (!wanted) {
+      try {
+        applyTerrainLighting(false)
+        viewer.terrainProvider = new C.EllipsoidTerrainProvider()
+      } catch { /* 没有椭球 provider 时什么也不改 */ }
+      tileCb?.({ id: TERRAIN_TILE_ID, status: 'reset' })
+      return
+    }
+
+    // CesiumTerrainProvider.fromUrl 拉 layer.json；失败（服务没启动 / 不是 DEM / 没数据）报给探活条
+    Promise.resolve(C.CesiumTerrainProvider.fromUrl(wanted, { requestVertexNormals: true }))
+      .then((provider: any) => {
+        if (destroyed || !viewer || generation !== terrainGeneration) {
+          try { provider?.destroy?.() } catch { /* 丢弃过期 provider */ }
+          return
+        }
+        provider.errorEvent?.addEventListener?.((error: any) => {
+          if (generation !== terrainGeneration) return
+          terrainFailed = true
+          // error 里是 Cesium 的 z/x/y（y 为北起）；不展开成 template，探活条用统一的地形说明
+          tileCb?.({ id: TERRAIN_TILE_ID, status: 'error', url: undefined })
+          void error
+        })
+        viewer.terrainProvider = provider
+        applyTerrainLighting(true)
+        // 只在刚启用 / 失败重试成功时调整一次，不覆盖用户后来自己转的角度
+        if (!wasApplied) tiltTerrainView()
+        tileCb?.({ id: TERRAIN_TILE_ID, status: 'reset' })
+      })
+      .catch(() => {
+        if (destroyed || generation !== terrainGeneration) return
+        terrainFailed = true
+        tileCb?.({ id: TERRAIN_TILE_ID, status: 'error' })
+      })
   }
 
   const applyLayers = () => {
@@ -478,12 +771,15 @@ export function createCesiumAdapter(): MapAdapter {
       suppressEmit = true
       applyView(viewport)
       quietCamera()
-
-      applyBase()
-      applyLayers()
+      // 底图/图层/地形统一由 MapCanvas 挂载完成后的同步流程按序注入：
+      // 地形如果在这里就加载，provider 往往比 .then 更快就绪并完成自动倾斜，
+      // 随后上层补跳初始视野（setView）会把相机重新压回垂直俯视
     },
     destroy() {
       destroyed = true
+      terrainGeneration += 1
+      terrainApplied = null
+      terrainUrl = null
       if (resumeTimer) {
         clearTimeout(resumeTimer)
         resumeTimer = null
@@ -519,11 +815,24 @@ export function createCesiumAdapter(): MapAdapter {
       layers = next
       applyLayers()
     },
+    setTerrain(nextUrl) {
+      const normalized = nextUrl || null
+      // 挂载前 MapCanvas 的地形 effect 可能先一步记下 URL（当时还没 viewer）；
+      // 等 viewer 就绪后上层会再调一次 setTerrain，此时虽 URL 相同但还没真正应用，要继续。
+      if (normalized === terrainUrl && (normalized === null || terrainApplied === normalized)) return
+      terrainUrl = normalized
+      terrainApplied = null
+      terrainFailed = false
+      if (!viewer || !cesium || destroyed) return
+      applyTerrain(true)
+    },
     setView(next, opts) {
       suppressEmit = true
       applyView(next)
       if (opts?.animate) emitStableNow()
       quietCamera()
+      // 地形图重新落相机（hydrate 补跳 / 重新打开保存图）时保持斜视，否则会回到正俯视看不出起伏
+      if (terrainUrl && terrainApplied === terrainUrl) tiltTerrainView()
     },
     getView() {
       return getViewNow()
@@ -569,7 +878,9 @@ export function createCesiumAdapter(): MapAdapter {
     retryTiles(id) {
       if (!viewer) return
       if (!id || id === BASE_TILE_ID) applyBase()
-      const ids = id && id !== BASE_TILE_ID ? [id] : [...rasterEntries.keys()]
+      if (!id || id === TERRAIN_TILE_ID) applyTerrain(true)
+      const ids = id && id !== BASE_TILE_ID && id !== TERRAIN_TILE_ID
+        ? [id] : [...rasterEntries.keys()]
       let changed = false
       for (const layerId of ids) {
         const entry = rasterEntries.get(layerId)

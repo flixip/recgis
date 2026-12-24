@@ -27,7 +27,7 @@ import {
   ArrowUpIcon, BackIcon, ChevronDownIcon, ChevronRightIcon, FolderIcon,
   FolderOpenIcon, GearIcon, GlobeIcon, HomeIcon, InfoIcon, KeyIcon, MapIcon, MoonIcon,
   PlusIcon, PublishIcon, RasterIcon, RefreshIcon, ServiceIcon, SunIcon, TableIcon,
-  TrashIcon, VectorIcon, XIcon,
+  TrashIcon, VectorIcon, TerrainIcon, XIcon,
 } from '../../view/icons'
 import type {
   BrowseDto, BrowseEntry, CogStateDto, MapDimension, MapDto, ResourceKind, ServiceDto, SpaceDto,
@@ -85,11 +85,11 @@ function greeting(): string {
 }
 
 const KIND_LABEL: Record<ResourceKind, string> = {
-  raster: '栅格', vector: '矢量', mosaic: '镶嵌', table: '表', map: '工程',
+  raster: '栅格', vector: '矢量', mosaic: '镶嵌', table: '表', map: '工程', terrain: '地形',
 }
 
 const KIND_ICON: Record<ResourceKind, typeof MapIcon> = {
-  raster: RasterIcon, vector: VectorIcon, mosaic: RasterIcon, table: TableIcon, map: MapIcon,
+  raster: RasterIcon, vector: VectorIcon, mosaic: RasterIcon, table: TableIcon, map: MapIcon, terrain: TerrainIcon,
 }
 
 export function StartPage() {

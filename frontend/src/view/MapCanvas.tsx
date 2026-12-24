@@ -16,9 +16,9 @@ import { createLeafletAdapter } from './map/leafletAdapter'
 import { confirmLoadedTile, probeTileFailure } from './map/tileError'
 import type {
   CanvasLayer, EditorCallbacks, EditorState, MapAdapter, MapEngine, MapHandle, MapViewport,
-  TileEvent, TileIssue,
+  TerrainSource, TileEvent, TileIssue,
 } from './map/types'
-import { BASE_TILE_ID } from './map/types'
+import { BASE_TILE_ID, TERRAIN_TILE_ID } from './map/types'
 
 export type { CanvasLayer, TileIssue } from './map/types'
 
@@ -39,6 +39,8 @@ interface Props {
   engine: MapEngine
   /** 编辑态：绘制/选择/捕捉/查询拾取；分享页只读不传 */
   editor?: { state: EditorState; callbacks: EditorCallbacks } | null
+  /** 三维地形（DEM → quantized-mesh 的 layer.json）；null/缺省 = 椭球默认地形 */
+  terrain?: TerrainSource | null
   /** 瓦片故障列表变了就报上去：图层管理器给对应行标"瓦片失败" */
   onTileIssuesChange?: (issues: TileIssue[]) => void
 }
@@ -68,7 +70,7 @@ function fallbackTileMessage(source: string): string {
 }
 
 export function MapCanvas({
-  layers, fit, base, onHandle, view, jump, onView, engine, editor, onTileIssuesChange,
+  layers, fit, base, onHandle, view, jump, onView, engine, editor, terrain, onTileIssuesChange,
 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const adapterRef = useRef<MapAdapter | null>(null)
@@ -96,6 +98,8 @@ export function MapCanvas({
   viewRef.current = view
   const editorRef = useRef(editor)
   editorRef.current = editor
+  const terrainRef = useRef(terrain)
+  terrainRef.current = terrain
   const onIssuesRef = useRef(onTileIssuesChange)
   onIssuesRef.current = onTileIssuesChange
 
@@ -149,6 +153,16 @@ export function MapCanvas({
         fallback: fallbackTileMessage('base'),
       }
     }
+    if (id === TERRAIN_TILE_ID) {
+      const currentTerrain = terrainRef.current
+      if (!currentTerrain?.url) return null
+      return {
+        name: `地形 · ${currentTerrain.name}`,
+        visible: true,
+        tiles: currentTerrain.url,
+        fallback: '地形瓦片加载失败：DEM 地形服务未启动、生成失败或这份 DEM 不能当地形；检查后点「重试」。',
+      }
+    }
     const layer = layersRef.current.find((item) => item.id === id)
     if (!layer || layer.kind === 'vector') return null
     const name = layer.sublayerName ? `${layer.service.name} · ${layer.sublayerName}` : layer.service.name
@@ -177,14 +191,13 @@ export function MapCanvas({
 
   const handleTileEvent = (event: TileEvent) => {
     const id = event.id
-    const info = layerInfo(id)
-    if (!info || !info.visible) return
-
     if (event.status === 'reset') {
       clearTracker(id)
       clearIssue(id)
       return
     }
+    const info = layerInfo(id)
+    if (!info || !info.visible) return
     const tracker = trackerOf(id, info.tiles)
 
     if (event.status === 'ok') {
@@ -299,10 +312,12 @@ export function MapCanvas({
         if (cancelled) return
         adapter.setBase(baseRef.current)
         adapter.setLayers(layersRef.current)
+        const initialJump = jumpRef.current
+        // 先落初始相机，再挂地形：地形就绪后的自动倾斜才不会被初始视野重置回俯视
+        if (initialJump) adapter.setView(initialJump, { animate: false })
+        if (terrainRef.current?.url) adapter.setTerrain?.(terrainRef.current.url)
         const initialEditor = editorRef.current
         if (initialEditor) adapter.setEditor?.(initialEditor.state, initialEditor.callbacks)
-        const initialJump = jumpRef.current
-        if (initialJump) adapter.setView(initialJump, { animate: false })
         adapter.resize()
         onHandleRef.current?.({
           in: () => adapter.zoomBy(1),
@@ -341,6 +356,14 @@ export function MapCanvas({
     adapterRef.current?.setLayers(layers)
   }, [layers])
 
+  /** 三维地形换绑 / 撤掉：同步给引擎，并把旧的探活状态清掉，别让红标留在空气里 */
+  useEffect(() => {
+    clearTracker(TERRAIN_TILE_ID)
+    clearIssue(TERRAIN_TILE_ID)
+    adapterRef.current?.setTerrain?.(terrain?.url ?? null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [terrain?.url])
+
   /** 图层移走 / 隐藏 / 换了瓦片模板：把它的旧故障一起清掉，别让红标留在空气里 */
   useEffect(() => {
     if (!Object.keys(tileIssuesRef.current).length && trackersRef.current.size === 0) return
@@ -349,6 +372,7 @@ export function MapCanvas({
       if (layer.kind !== 'vector' && layer.visible && layer.tiles) active.set(layer.id, layer.tiles)
     }
     if (base) active.set(BASE_TILE_ID, base.layers[0] ?? '')
+    if (terrainRef.current?.url) active.set(TERRAIN_TILE_ID, terrainRef.current.url)
     const next = { ...tileIssuesRef.current }
     let changed = false
     for (const id of [...trackersRef.current.keys()]) {

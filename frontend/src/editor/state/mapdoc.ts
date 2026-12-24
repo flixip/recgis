@@ -122,6 +122,8 @@ export interface Draft {
   name: string
   /** 创建时选定的地图维度：跟着工程文件走，不在项目内切换 */
   dimension: MapDimension
+  /** 三维地图绑定的地形服务（本地单波段 DEM 服务 id）；null = 不启用地形 */
+  terrain: string | null
   layers: MapLayerDto[]
   /** 挂在图上的表（表服务 id）：图上数据里的「表」，不进图层，只看属性 / 给图表出数 */
   tables: string[]
@@ -160,6 +162,7 @@ export function fingerprint(draft: Draft): string {
   return JSON.stringify([
     draft.name,
     draft.dimension,
+    draft.terrain,
     draft.layers.map((item) => [
       item.service, item.sublayer ?? null, item.visible, Math.round(item.opacity * 1000),
       item.legend_visible ?? null,
@@ -184,6 +187,7 @@ export function emptyDraft(
   return {
     name: defaultMapName(dimension),
     dimension,
+    terrain: null,
     layers: [],
     tables: [],
     view: { center: [...HOME.center] as [number, number], zoom: HOME.zoom },

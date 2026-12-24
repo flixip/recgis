@@ -70,7 +70,9 @@ def _snapshot_tile(token: str, info: dict[str, Any], z: int, x: int, y: int) -> 
                         headers={"Cache-Control": f"public, max-age={TILE_TTL}, immutable",
                                  "X-Minigis-Cache": "blank"})
     config = info.get("render")
-    key = ("share", token, z, x, y)
+    # 快照重拍后渲染会换（比如服务可视化里换了色带），rev 必须进缓存键：
+    # 否则同一个 token/z/x/y 一直命中上一版色带的瓦片，观众屏幕不跟着变。
+    key = ("share", token, info.get("rev"), z, x, y)
     if info.get("kind") == "mosaic":
         first, _count = _mosaic_first(path)
         spec = (render.parse_render(config, strict=True) if config

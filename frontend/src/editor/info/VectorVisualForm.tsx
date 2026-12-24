@@ -5,7 +5,7 @@
  * 和栅格那边保持同一套手感：改完点应用，不合法的写法由服务端 422 原文贴回来。
  */
 import { useState } from 'react'
-import type { LegendConfigDto, LegendDto, VectorStyle } from '../../contract/types'
+import type { LegendConfigDto, LegendDto, MapDimension, VectorStyle } from '../../contract/types'
 import { defaultVectorStyle } from '../../domain/vectorStyle'
 import { LineStyleFields, PointStyleFields, PolygonStyleFields } from '../VectorStyleFields'
 import { LegendFields } from '../legend/LegendFields'
@@ -18,13 +18,15 @@ interface Props {
   serviceName: string
   saving: boolean
   error: string | null
+  /** 地图维度：二维地图里线符号的「3D 突起线」置灰 */
+  dimension?: MapDimension
   onSave: (style: VectorStyle, legend: LegendConfigDto) => void
 }
 
 const VECTOR_DEFAULT_COLOR = '#17a06d'
 
 export function VectorVisualForm({
-  style, legend, serviceName, saving, error, onSave,
+  style, legend, serviceName, saving, error, dimension, onSave,
 }: Props) {
   const baseline = style ?? defaultVectorStyle(VECTOR_DEFAULT_COLOR)
   const [draftStyle, setDraftStyle] = useState<VectorStyle>(baseline)
@@ -59,7 +61,8 @@ export function VectorVisualForm({
             <i style={{ background: draftStyle.line.color }} />
             线符号
           </header>
-          <LineStyleFields style={draftStyle} onChange={setDraftStyle} disabled={saving} />
+          <LineStyleFields style={draftStyle} onChange={setDraftStyle} disabled={saving}
+                           dimension={dimension} />
         </section>
         <section className="mgis-vec-style-card">
           <header>

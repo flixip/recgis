@@ -1,12 +1,14 @@
 /** 点/线/面符号字段：功能区的「符号化」上下文页签和服务详情「可视化」页共用同一套字段，
  *  这样两处能调的东西永远一致；外层的布局（横排紧凑 / 竖排宽松）由各自主容器决定。 */
-import type { VectorStyle } from '../contract/types'
+import type { MapDimension, VectorStyle } from '../contract/types'
 import { LINE_DASHES, POINT_SHAPES } from '../domain/vectorStyle'
 
 interface Props {
   style: VectorStyle
   onChange: (next: VectorStyle) => void
   disabled?: boolean
+  /** 当前地图维度：二维地图里「3D 突起线」置灰不可选，三维地图才可选 */
+  dimension?: MapDimension
 }
 
 const clamp = (value: number, min: number, max: number) =>
@@ -85,8 +87,11 @@ export function PointStyleFields({ style, onChange, disabled }: Props) {
   )
 }
 
-export function LineStyleFields({ style, onChange, disabled }: Props) {
+export function LineStyleFields({ style, onChange, disabled, dimension }: Props) {
   const line = style.line
+  const raised3d = line.raised3d === true
+  const canRaise3d = dimension !== '2d'
+  const raiseLocked = !canRaise3d || disabled
   return (
     <div className="mgis-sym-fields mgis-sym-fields--line">
       <ColorField label="颜色" value={line.color} disabled={disabled}
@@ -110,6 +115,18 @@ export function LineStyleFields({ style, onChange, disabled }: Props) {
       <RangeField label="不透明" value={line.opacity} min={0.1} max={1} step={0.05}
                   display={`${Math.round(line.opacity * 100)}%`} disabled={disabled}
                   onChange={(opacity) => onChange({ ...style, line: { ...line, opacity } })} />
+      <label className={`mgis-sym-check${raiseLocked ? ' is-locked' : ''}`}
+             title={canRaise3d
+               ? '三维地图里把线拱起成离开球面的立体曲线；关闭则贴地显示'
+               : '仅三维地图可用：二维地图里的线始终贴地绘制'}>
+        <input type="checkbox" checked={raised3d} disabled={raiseLocked}
+               aria-label="3D 突起线"
+               onChange={(event) => onChange({
+                 ...style,
+                 line: { ...line, raised3d: event.target.checked },
+               })} />
+        <span>3D 突起线</span>
+      </label>
     </div>
   )
 }

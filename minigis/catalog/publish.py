@@ -54,7 +54,7 @@ class Service:
     id: str
     name: str
     source: Source
-    kind: str = "raster"                  # raster | vector | mosaic | table
+    kind: str = "raster"                  # raster | vector | mosaic | table | terrain
     path: Path | None = None          # local 才有
     url: str | None = None            # external 才有（含 {z}/{x}/{y} 的模板）
     render: dict[str, Any] | None = None   # local 栅格才有；None = 服务端推荐档
@@ -216,6 +216,10 @@ class ServiceStore:
         """GEE 矢量资产快照目录：跟着服务库走，不放进用户目录树。"""
         return self._path.parent / "gee-assets"
 
+    def terrain_dir(self) -> Path:
+        """DEM 转地形生成的地形文件存放目录：跟着服务库走，不往用户数据目录写旁车。"""
+        return self._path.parent / "terrain"
+
     def by_url(self, url: str) -> Service | None:
         """外部服务按 URL 去重：同一个模板没必要有两个服务。"""
         with self._lock:
@@ -264,8 +268,10 @@ class ServiceStore:
             else:
                 target = Path(path).expanduser()
                 kind = kind or Rule.kind_of(target.name)
-                if kind not in ("raster", "vector", "mosaic", "table"):
+                if kind not in ("raster", "vector", "mosaic", "table", "terrain"):
                     raise ServiceError(f"不认识的数据类型：{target.name}")
+                if kind == "terrain" and not target.name.lower().endswith(".mgterrain"):
+                    raise ServiceError("地形服务只接受 .mgterrain 地形文件")
                 config = _canonical_render(render_raw)
                 base_name = name or _default_name(target, None, (config or {}).get("mode"))
                 service = Service(id=uuid.uuid4().hex[:10],
@@ -313,6 +319,8 @@ class ServiceStore:
                 raise ServiceError("外部服务没有渲染参数可改（URL 就是它的全部事实）")
             if service.source == "gee" and render_raw is not _UNSET:
                 raise ServiceError("GEE 服务的渲染由算子链决定，没有可改的渲染参数")
+            if service.kind == "terrain" and render_raw is not _UNSET:
+                raise ServiceError("地形服务没有可改的渲染参数（只用于三维地形）")
             if vector_style_raw is not _UNSET and service.kind != "vector":
                 raise ServiceError("只有矢量服务有符号化样式（点 / 线 / 面）")
 

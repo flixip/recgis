@@ -43,7 +43,7 @@ const rowKey = (dto: ShareLayerDto) => (dto.sublayer ? `${dto.service}:${dto.sub
 
 /** 表不会出现在分享页的图层里（后端发布时就算 missing），补键只为类型闭合 */
 const KIND_LABEL: Record<ShareLayerDto['kind'], string> = {
-  raster: '栅', vector: '矢', mosaic: '镶', table: '表', map: '图',
+  raster: '栅', vector: '矢', mosaic: '镶', table: '表', map: '图', terrain: '地',
 }
 
 interface Props {
@@ -531,6 +531,9 @@ export function Viewer({
           fit={fit}
           base={base}
           engine={mapEngineOf(view.map.dimension)}
+          terrain={view.map.terrain
+            ? { name: view.map.name || 'DEM', url: api.absolute(view.map.terrain) }
+            : null}
           view={{ center: view.map.view.center, zoom: view.map.view.zoom }}
           onHandle={(handle) => { zoomApi.current = handle }}
           onTileIssuesChange={setTileIssues}
