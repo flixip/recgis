@@ -327,7 +327,7 @@ html.js .showcases .section-head{
   position:absolute; left:0; right:0; top:-34vh; margin:0 auto; padding:0;
   z-index:2; pointer-events:none;
   opacity:var(--q,0);
-  transform:translate3d(0,calc((1 - var(--q,0)) * 30px),0);
+  transform:translate3d(0,calc((1 - var(--q,0)) * 58px),0);
   will-change:opacity,transform;
 }
 .cases{width:min(var(--maxw),calc(100% - 64px)); margin:0 auto}
@@ -340,6 +340,22 @@ html.js .showcases .section-head{
 .case:first-child{border-top:0; padding-top:clamp(46px,5vw,70px)}
 .case--text-left{grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr); grid-template-areas:"copy media"}
 .case--media-left{grid-template-columns:minmax(0,1.16fr) minmax(0,.84fr); grid-template-areas:"media copy"}
+/* 第一个场景：横向铺满，随宣言退场从下方上移渐入 */
+.case--feature{
+  width:min(1760px,calc(100vw - 80px));
+  margin-left:calc(50% - min(880px,50vw - 40px));
+  margin-right:0;
+  grid-template-columns:minmax(0,.38fr) minmax(0,.62fr);
+  grid-template-areas:"copy media";
+  gap:clamp(36px,4.4vw,72px);
+}
+.case--feature .case-copy{max-width:560px}
+html.js .case--feature{
+  opacity:var(--c,0);
+  transform:translate3d(0,calc((1 - var(--c,0)) * 88px),0);
+  will-change:opacity,transform;
+}
+html.js .case--feature .case-media figcaption{opacity:1; transition:none}
 .case-copy{grid-area:copy; max-width:480px}
 .case-media{grid-area:media; margin:0; min-width:0}
 .case--media-left .case-copy{justify-self:end}
@@ -552,6 +568,8 @@ html.js .case-media.is-in figcaption{opacity:1}
 }
 @media (max-width:1020px){
   html.js .showcases .section-head{position:static; opacity:1; transform:none; pointer-events:auto; padding:0 0 12px}
+  html.js .case--feature{opacity:1; transform:none}
+  .case--feature{width:auto; margin-left:0}
   .showcases{padding-top:clamp(64px,12vw,92px)}
   .site-head{height:66px}
   .head-inner,.hero-inner,.wrap{width:min(var(--maxw),calc(100% - 40px))}
@@ -614,6 +632,7 @@ html.js .case-media.is-in figcaption{opacity:1}
   html.js .case-media figcaption{opacity:1 !important; transition:none !important}
   .hero-copy,.hero-bg,.scroll-cue{opacity:1 !important; transform:none !important}
   html.js .showcases .section-head{position:static; opacity:1 !important; transform:none !important; pointer-events:auto; padding:0 0 12px}
+  html.js .case--feature{opacity:1 !important; transform:none !important}
   .hero-copy-inner,.hero-earth,.hero-satellite,.hero-satellite > img,.page-planet,.scroll-cue i{animation:none !important}
 }
 </style>
@@ -700,19 +719,19 @@ html.js .case-media.is-in figcaption{opacity:1}
     </div>
 
     <div class="cases">
-      <!-- 01 新乡作物分类 -->
-      <article class="case case--text-left">
+      <!-- 01 新乡作物分类（横向铺满的首屏主场景，整块随滚动上移渐入） -->
+      <article class="case case--text-left case--feature">
         <div class="case-copy">
-          <p class="case-kicker reveal"><span class="case-num">01</span><span>Image Classification</span></p>
-          <h3 class="reveal" style="--d:70ms">新乡作物分类时空变化</h3>
-          <p class="case-desc reveal" style="--d:140ms">四期秋冬遥感分类影像，对比 2019 与 2022 年的作物分布；面积构成与年际变化统计，和地图一起呈现在同一张画布里。</p>
-          <div class="case-metrics reveal" style="--d:210ms">
+          <p class="case-kicker"><span class="case-num">01</span><span>Image Classification</span></p>
+          <h3>新乡作物分类时空变化</h3>
+          <p class="case-desc">四期秋冬遥感分类影像，对比 2019 与 2022 年的作物分布；面积构成与年际变化统计，和地图一起呈现在同一张画布里。</p>
+          <div class="case-metrics">
             <div class="metric"><strong>7,926 km²</strong><span>2022 秋收作物面积</span></div>
             <div class="metric"><strong>10 类</strong><span>地物分类</span></div>
             <div class="metric"><strong>4 期</strong><span>影像时序对比</span></div>
           </div>
         </div>
-        <figure class="case-media reveal" style="--d:100ms">
+        <figure class="case-media">
           <div class="case-frame">
             <img src="assets/showcase/screenshots/01-xinxiang-crop-2d.png" width="1920" height="961" loading="lazy" decoding="async" alt="新乡作物分类时空变化二维地图，左侧为 2022 年秋收作物面积构成环形图与 2019–2022 面积变化条形图，右侧为彩色作物分类栅格与图例">
           </div>
@@ -882,6 +901,7 @@ html.js .case-media.is-in figcaption{opacity:1}
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   var hero = document.querySelector('.hero');
   var showcase = document.getElementById('showcases');
+  var feature = document.querySelector('.case--feature');
   var head = document.getElementById('siteHead');
   var ticking = false;
 
@@ -900,6 +920,11 @@ html.js .case-media.is-in figcaption{opacity:1}
       if (showcase){
         var q = reduce.matches ? 1 : smoothstep(0.31, 0.44, p) * (1 - smoothstep(0.63, 0.80, p));
         showcase.style.setProperty('--q', q.toFixed(4));
+      }
+      if (feature){
+        var desktop = window.innerWidth > 1020;
+        var c = (!desktop || reduce.matches) ? 1 : smoothstep(0.66, 0.88, p);
+        feature.style.setProperty('--c', c.toFixed(4));
       }
     }
   }
