@@ -321,7 +321,7 @@ main{position:relative; overflow-x:clip}
 .section-head h2 .h2-dash{font-family:var(--font-mono); font-weight:400; color:#7f89b4; letter-spacing:-.03em; margin:0 2px}
 
 /* ============================== 展示案例 ============================== */
-.showcases{background:transparent; padding-top:clamp(260px,40vh,400px); scroll-margin-top:70px}
+.showcases{background:transparent; padding-top:clamp(64px,12vw,92px); scroll-margin-top:70px}
 /* 门户宣言：桌面端随滚动在首屏左上渐显，接替淡出的首屏文案 */
 html.js .showcases .section-head{
   position:absolute; left:0; right:0; top:-34vh; margin:0 auto; padding:0;
@@ -340,22 +340,38 @@ html.js .showcases .section-head{
 .case:first-child{border-top:0; padding-top:clamp(46px,5vw,70px)}
 .case--text-left{grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr); grid-template-areas:"copy media"}
 .case--media-left{grid-template-columns:minmax(0,1.16fr) minmax(0,.84fr); grid-template-areas:"media copy"}
-/* 第一个场景：横向铺满，随宣言退场从下方上移渐入 */
+/* 第一个场景：左上角放文字介绍，下方整张系统界面横向铺满 */
 .case--feature{
-  width:min(1760px,calc(100vw - 80px));
-  margin-left:calc(50% - min(880px,50vw - 40px));
-  margin-right:0;
-  grid-template-columns:minmax(0,.38fr) minmax(0,.62fr);
-  grid-template-areas:"copy media";
-  gap:clamp(36px,4.4vw,72px);
+  grid-template-columns:minmax(0,1fr);
+  grid-template-areas:"copy" "media";
+  gap:38px;
 }
 .case--feature .case-copy{max-width:560px}
-html.js .case--feature{
-  opacity:var(--c,0);
-  transform:translate3d(0,calc((1 - var(--c,0)) * 88px),0);
-  will-change:opacity,transform;
-}
 html.js .case--feature .case-media figcaption{opacity:1; transition:none}
+@media (min-width:1021px){
+  html.js .showcases{padding-top:0}
+  html.js .case--feature{
+    position:relative; display:block;
+    width:min(1760px,calc(100vw - 80px));
+    margin-left:calc(50% - min(880px,50vw - 40px));
+    margin-right:0;
+    padding-top:320px;
+    padding-bottom:clamp(70px,8vw,116px);
+  }
+  html.js .case--feature .case-copy{
+    position:absolute; top:0; left:0;
+    width:min(620px,calc(50vw - 150px)); max-width:620px;
+    opacity:var(--t,0);
+    transform:translate3d(0,calc((1 - var(--t,0)) * 58px),0);
+    will-change:opacity,transform;
+  }
+  html.js .case--feature .case-metrics{margin-top:24px; padding-top:18px}
+  html.js .case--feature .case-media{
+    opacity:var(--c,0);
+    transform:translate3d(0,calc((1 - var(--c,0)) * 88px),0);
+    will-change:opacity,transform;
+  }
+}
 .case-copy{grid-area:copy; max-width:480px}
 .case-media{grid-area:media; margin:0; min-width:0}
 .case--media-left .case-copy{justify-self:end}
@@ -568,9 +584,7 @@ html.js .case-media.is-in figcaption{opacity:1}
 }
 @media (max-width:1020px){
   html.js .showcases .section-head{position:static; opacity:1; transform:none; pointer-events:auto; padding:0 0 12px}
-  html.js .case--feature{opacity:1; transform:none}
   .case--feature{width:auto; margin-left:0}
-  .showcases{padding-top:clamp(64px,12vw,92px)}
   .site-head{height:66px}
   .head-inner,.hero-inner,.wrap{width:min(var(--maxw),calc(100% - 40px))}
   .cases,.cap-grid{width:min(var(--maxw),calc(100% - 40px)); margin-left:auto; margin-right:auto}
@@ -595,7 +609,7 @@ html.js .case-media.is-in figcaption{opacity:1}
     grid-template-areas:"copy" "media";
     gap:38px;
   }
-  .case-copy,.case--media-left .case-copy{max-width:none; justify-self:start}
+  .case-copy,.case--feature .case-copy,.case--media-left .case-copy{max-width:none; justify-self:start}
   .case{padding:clamp(54px,8vw,80px) 0}
   .case-media{width:100%}
   .scroll-cue{display:none}
@@ -632,7 +646,10 @@ html.js .case-media.is-in figcaption{opacity:1}
   html.js .case-media figcaption{opacity:1 !important; transition:none !important}
   .hero-copy,.hero-bg,.scroll-cue{opacity:1 !important; transform:none !important}
   html.js .showcases .section-head{position:static; opacity:1 !important; transform:none !important; pointer-events:auto; padding:0 0 12px}
-  html.js .case--feature{opacity:1 !important; transform:none !important}
+  html.js .showcases{padding-top:clamp(64px,12vw,92px)}
+  html.js .case--feature{display:grid; position:static; width:auto; margin-left:0; padding-top:clamp(54px,8vw,80px); grid-template-columns:minmax(0,1fr); grid-template-areas:"copy" "media"}
+  html.js .case--feature .case-copy{position:static; width:auto; max-width:560px; opacity:1 !important; transform:none !important}
+  html.js .case--feature .case-media{opacity:1 !important; transform:none !important}
   .hero-copy-inner,.hero-earth,.hero-satellite,.hero-satellite > img,.page-planet,.scroll-cue i{animation:none !important}
 }
 </style>
@@ -720,7 +737,7 @@ html.js .case-media.is-in figcaption{opacity:1}
 
     <div class="cases">
       <!-- 01 新乡作物分类（横向铺满的首屏主场景，整块随滚动上移渐入） -->
-      <article class="case case--text-left case--feature">
+      <article class="case case--feature">
         <div class="case-copy">
           <p class="case-kicker"><span class="case-num">01</span><span>Image Classification</span></p>
           <h3>新乡作物分类时空变化</h3>
@@ -923,7 +940,9 @@ html.js .case-media.is-in figcaption{opacity:1}
       }
       if (feature){
         var desktop = window.innerWidth > 1020;
-        var c = (!desktop || reduce.matches) ? 1 : smoothstep(0.66, 0.88, p);
+        var t = (!desktop || reduce.matches) ? 1 : smoothstep(0.80, 0.94, p);
+        var c = (!desktop || reduce.matches) ? 1 : smoothstep(0.80, 0.96, p);
+        feature.style.setProperty('--t', t.toFixed(4));
         feature.style.setProperty('--c', c.toFixed(4));
       }
     }
