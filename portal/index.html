@@ -55,7 +55,7 @@ img{max-width:100%}
   border-bottom:1px solid transparent;
 }
 .site-head.is-scrolled{
-  background:rgba(4,6,11,.76);
+  background:rgba(4,6,11,.84);
   border-bottom-color:var(--line-soft);
   backdrop-filter:blur(18px);
   -webkit-backdrop-filter:blur(18px);
@@ -107,10 +107,10 @@ img{max-width:100%}
 .hero-bg{
   position:absolute; inset:-8% 0 0 0; z-index:-2;
   background:
-    radial-gradient(ellipse 45% 48% at 76% 48%, rgba(35,92,235,.20) 0%, rgba(35,92,235,0) 68%),
-    radial-gradient(ellipse 30% 35% at 92% 76%, rgba(126,93,255,.13) 0%, rgba(126,93,255,0) 72%),
+    radial-gradient(ellipse 45% 48% at 76% 48%, rgba(35,92,235,.16) 0%, rgba(35,92,235,0) 68%),
+    radial-gradient(ellipse 30% 35% at 92% 76%, rgba(126,93,255,.10) 0%, rgba(126,93,255,0) 72%),
     radial-gradient(ellipse 50% 65% at 8% 24%, rgba(13,31,72,.52) 0%, rgba(13,31,72,0) 72%),
-    linear-gradient(180deg,#04060b 0%,#050812 62%,#04060b 100%);
+    linear-gradient(180deg, rgba(4,6,11,.62) 0%, rgba(5,8,18,.16) 42%, rgba(4,6,11,0) 100%);
   transform:translate3d(0,calc(var(--p) * -90px),0);
   will-change:transform;
 }
@@ -238,22 +238,28 @@ h1 .grad{
 }
 .hero-meta i{width:3px; height:3px; border-radius:50%; background:#4b5870; display:inline-block}
 
-/* 地球是长页背景的一部分：随页面自然滚动，首页占右下角，向下翻时自己升到右上角 */
-.hero-earth{
+/* 长背景巨型地球：首页占据右下大片画面，随页面自然上移，下滚后仍在上方右侧 */
+main{position:relative; overflow-x:clip}
+.page-planet{
   position:absolute;
-  right:clamp(20px,4vw,72px);
-  bottom:clamp(54px,8.5vh,92px);
-  width:clamp(360px,min(40vw,62vh),600px);
+  top:clamp(240px,36vh,400px);
+  right:0;
+  width:clamp(1100px,116vw,2100px);
   aspect-ratio:1;
-  z-index:1;
+  transform:translateX(50%);
+  z-index:0;
   pointer-events:none;
-  animation:earthIn 1.25s .15s var(--ease) both;
+  animation:planetIn 1.35s .12s var(--ease) both;
+  -webkit-mask-image:linear-gradient(180deg,#000 0%,#000 54%,rgba(0,0,0,.5) 70%,transparent 86%);
+  mask-image:linear-gradient(180deg,#000 0%,#000 54%,rgba(0,0,0,.5) 70%,transparent 86%);
 }
-.hero-earth > img{
+.page-planet > img{
   display:block; width:100%; height:100%; object-fit:contain;
-  filter:drop-shadow(0 26px 48px rgba(0,0,0,.5));
+  filter:drop-shadow(0 40px 90px rgba(0,0,0,.55));
   user-select:none;
 }
+/* 手机/窄屏的文档流小地球 */
+.hero-earth{display:none}
 .globe-caption{
   position:absolute; left:50%; bottom:-36px;
   transform:translateX(-50%);
@@ -266,10 +272,9 @@ h1 .grad{
   box-shadow:0 0 10px rgba(99,220,255,.9);
 }
 .scroll-cue{
-  position:absolute; left:50%; bottom:24px; z-index:3;
-  transform:translateX(-50%);
-  display:flex; flex-direction:column; align-items:center; gap:10px;
-  font-family:var(--font-mono); font-size:9px; letter-spacing:.3em; color:#4f5c74;
+  position:absolute; left:max(32px,calc((100% - var(--maxw)) / 2)); bottom:22px; z-index:3;
+  display:flex; flex-direction:column; align-items:flex-start; gap:10px;
+  font-family:var(--font-mono); font-size:9px; letter-spacing:.3em; color:#66748d;
   opacity:calc(1 - var(--p) * 3);
 }
 .scroll-cue i{
@@ -280,9 +285,10 @@ h1 .grad{
 
 /* ============================== 能力带 ============================== */
 .tape{
+  position:relative; z-index:2;
   border-top:1px solid var(--line-soft);
   border-bottom:1px solid var(--line-soft);
-  background:linear-gradient(180deg,rgba(8,13,22,.82),rgba(4,6,11,.4));
+  background:linear-gradient(180deg,rgba(5,9,17,.92),rgba(4,6,11,.86));
 }
 .tape-inner{
   width:min(var(--maxw),calc(100% - 64px));
@@ -308,12 +314,12 @@ h1 .grad{
   color:#f1f5ff;
 }
 .section-head .sub{
-  margin:20px 0 0; max-width:600px;
+  margin:20px 0 0; max-width:490px;
   font-size:14.5px; font-weight:300; line-height:1.9; color:#8793ab;
 }
 
 /* ============================== 展示案例 ============================== */
-.showcases{background:var(--bg)}
+.showcases{background:transparent}
 .cases{width:min(var(--maxw),calc(100% - 64px)); margin:0 auto}
 .case{
   display:grid; align-items:center;
@@ -512,6 +518,10 @@ html.js .case-media.is-in figcaption{opacity:1}
   from{opacity:0; transform:scale(.96) translate3d(0,18px,0)}
   to{opacity:1; transform:none}
 }
+@keyframes planetIn{
+  from{opacity:0; transform:translateX(50%) scale(.965)}
+  to{opacity:1; transform:translateX(50%) scale(1)}
+}
 @keyframes cue{
   0%,100%{opacity:.35; transform:scaleY(.6); transform-origin:top}
   50%{opacity:1; transform:scaleY(1); transform-origin:top}
@@ -520,6 +530,7 @@ html.js .case-media.is-in figcaption{opacity:1}
 /* ============================== 响应式 ============================== */
 @media (max-width:1080px){
   .cap-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .section-head .sub{max-width:410px}
 }
 @media (max-width:1020px){
   .site-head{height:66px}
@@ -529,7 +540,16 @@ html.js .case-media.is-in figcaption{opacity:1}
   .nav{gap:20px}
   .hero{display:block; min-height:auto; padding:118px 0 108px}
   .hero-copy{max-width:640px}
-  .hero-earth{position:relative; right:auto; bottom:auto; width:min(84vw,470px); margin:46px auto 0}
+  .page-planet{display:none}
+  .hero-earth{
+    display:block; position:relative; width:min(84vw,470px); margin:46px auto 0;
+    aspect-ratio:1; pointer-events:none;
+    animation:earthIn 1.25s .15s var(--ease) both;
+  }
+  .hero-earth > img{
+    display:block; width:100%; height:100%; object-fit:contain;
+    filter:drop-shadow(0 26px 48px rgba(0,0,0,.5)); user-select:none;
+  }
   .globe-caption{bottom:-34px}
   .case--text-left,.case--media-left{
     grid-template-columns:minmax(0,1fr);
@@ -572,7 +592,7 @@ html.js .case-media.is-in figcaption{opacity:1}
   html.js .reveal, html.js .case-media.reveal{opacity:1 !important; transform:none !important; clip-path:none !important; transition:none !important}
   html.js .case-media figcaption{opacity:1 !important; transition:none !important}
   .hero-copy,.hero-bg,.scroll-cue{opacity:1 !important; transform:none !important}
-  .hero-copy-inner,.hero-earth,.scroll-cue i{animation:none !important}
+  .hero-copy-inner,.hero-earth,.page-planet,.scroll-cue i{animation:none !important}
 }
 </style>
 <script>document.documentElement.classList.add('js');</script>
@@ -602,6 +622,11 @@ html.js .case-media.is-in figcaption{opacity:1}
 </header>
 
 <main>
+  <!-- 长背景巨型地球：首页位于右下，随页面自然上移，下滚仍在上方右侧 -->
+  <div class="page-planet" aria-hidden="true">
+    <img src="assets/hero-globe.png" width="1000" height="1000" alt="" fetchpriority="high" decoding="async">
+  </div>
+
   <!-- ============================== HERO ============================== -->
   <section class="hero" id="top">
     <div class="hero-bg" aria-hidden="true"></div>
