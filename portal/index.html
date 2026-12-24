@@ -32,7 +32,7 @@
   --font-mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace;
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth; overflow-x:hidden}
+html{scroll-behavior:smooth; overflow-x:clip}
 body{
   margin:0;
   background:var(--bg);
@@ -40,7 +40,7 @@ body{
   font-family:var(--font-sans);
   -webkit-font-smoothing:antialiased;
   text-rendering:optimizeLegibility;
-  overflow-x:hidden;
+  overflow-x:clip;
 }
 a{color:inherit;text-decoration:none}
 img{max-width:100%}
@@ -332,6 +332,38 @@ html.js .showcases .section-head{
   will-change:opacity,transform;
 }
 .cases{width:min(var(--maxw),calc(100% - 64px)); margin:0 auto}
+.cases-lead{display:none}
+.cases-bar{
+  position:relative; z-index:3;
+  width:100vw; margin-left:calc(50% - 50vw);
+  background:#04060b;
+  border-top:1px solid rgba(155,185,255,.10);
+  border-bottom:1px solid rgba(155,185,255,.08);
+}
+.cases-bar-bg,.cases-bar-sub{display:none}
+.cases-bar-inner{
+  width:min(var(--maxw),calc(100vw - 64px)); margin:0 auto;
+  height:clamp(68px,8.8vh,86px);
+  display:flex; align-items:center; justify-content:space-between; gap:20px;
+}
+.cases-bar-title{
+  margin:0; color:#f2f6ff;
+  font-size:clamp(1.22rem,1.8vw,1.55rem); font-weight:600;
+  line-height:1.2; letter-spacing:.04em;
+}
+.cases-bar-meta{
+  font-family:var(--font-mono); font-size:11.5px; font-weight:400;
+  letter-spacing:.18em; color:#73829f; white-space:nowrap;
+}
+.cases-bar-meta-num{
+  display:inline-block; min-width:1.35em; text-align:left;
+  color:#dbe6ff; font-weight:500;
+}
+.cases-bar-meta-num.is-tick{animation:metaTick .34s var(--ease)}
+@keyframes metaTick{
+  0%{opacity:0; transform:translateY(6px)}
+  100%{opacity:1; transform:translateY(0)}
+}
 .case{
   display:grid; align-items:center;
   gap:clamp(36px,6vw,88px);
@@ -341,15 +373,23 @@ html.js .showcases .section-head{
 .case:first-child{border-top:0; padding-top:clamp(46px,5vw,70px)}
 .case--text-left{grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr); grid-template-areas:"copy media"}
 .case--media-left{grid-template-columns:minmax(0,1.16fr) minmax(0,.84fr); grid-template-areas:"media copy"}
-/* 第一个场景：左上角放文字介绍，下方整张系统界面横向铺满 */
-.case--feature{
-  grid-template-columns:minmax(0,1fr);
-  grid-template-areas:"copy" "media";
-  gap:38px;
+/* 01–04 幕布轨道：默认回退为普通左右案例 */
+.curtain-zone{position:relative}
+.curtain-panel.case{display:block; margin:0; padding:0; border:0}
+.curtain-row{
+  position:relative; display:grid; align-items:center;
+  gap:clamp(36px,6vw,88px);
+  padding:clamp(70px,8vw,116px) 0;
+  border-top:1px solid var(--line-soft);
 }
-.case--feature .case-copy{max-width:560px}
-html.js .case--feature .case-title{display:flow-root}
-html.js .case--feature .case-media figcaption{opacity:1; transition:none}
+.curtain-panel:first-child .curtain-row{border-top:0}
+.curtain-row.case--media-left{grid-template-columns:minmax(0,1.16fr) minmax(0,.84fr); grid-template-areas:"media copy"}
+.curtain-row.case--text-left{grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr); grid-template-areas:"copy media"}
+.curtain-media{grid-area:media; margin:0; min-width:0}
+.curtain-zone .case-frame{border-radius:0; box-shadow:none; transition:none}
+.curtain-zone .case-media::before{display:none}
+.curtain-zone .case-media:hover .case-frame{transform:none; border-color:rgba(155,185,255,.18); box-shadow:none}
+.curtain-zone .case-media figcaption{opacity:1 !important; transition:none !important}
 @media (min-width:1021px){
   html.js .showcases{padding-top:0}
   html.js .section-astronaut{
@@ -366,55 +406,104 @@ html.js .case--feature .case-media figcaption{opacity:1; transition:none}
     filter:drop-shadow(0 18px 26px rgba(0,0,0,.5)) drop-shadow(0 0 20px rgba(130,170,255,.08));
     animation:manFloat 7s ease-in-out infinite alternate;
   }
-  html.js .case--feature{
-    position:relative; display:block;
-    width:min(1760px,calc(100vw - 80px));
-    margin-left:calc(50% - min(880px,50vw - 40px));
-    margin-right:0;
-    padding-top:320px;
-    padding-bottom:clamp(70px,8vw,116px);
+  /* 01–04 幕布轨道：系统界面图像本身作为遮罩——横向轨道与 6:4 内容同宽、自带屏幕留白，
+     整屏图刚好盖住文字+图片，再随滚动收缩进各自 6:4 栏位，文字在收缩后半段渐显 */
+  html.js .curtain-zone{position:relative; height:500vh}
+  html.js .curtain-track{
+    position:sticky; top:0; width:100vw; height:100vh;
+    margin-left:calc(50% - 50vw);
   }
-  html.js .case--feature .case-copy{
-    position:absolute; top:0; left:0;
-    width:min(620px,calc(50vw - 150px)); max-width:620px;
-    opacity:var(--t,0);
-    transform:translate3d(0,calc((1 - var(--t,0)) * 58px),0);
+  html.js .curtain-panel.case{
+    display:block; position:absolute; inset:0; margin:0; padding:0; border:0;
+    height:100vh; overflow:hidden; background:#04060b;
+    clip-path:inset(var(--clip-top,0px) 0 0 0);
+    will-change:clip-path;
+  }
+  html.js .curtain-panel.case:nth-child(1){
+    z-index:1; background:rgba(4,6,11,var(--panel-bg,0));
+    opacity:var(--panel-op,1);
+  }
+  html.js .curtain-panel.case:nth-child(2){z-index:2; --clip-top:100vh}
+  html.js .curtain-panel.case:nth-child(3){z-index:3; --clip-top:100vh}
+  html.js .curtain-panel.case:nth-child(4){z-index:4; --clip-top:100vh}
+  html.js .curtain-row.case--media-left,
+  html.js .curtain-row.case--text-left{
+    position:absolute; inset:0; z-index:1;
+    width:min(var(--maxw),calc(100vw - 64px)); height:100vh;
+    margin:0 auto; padding:calc(76px + clamp(68px,8.8vh,86px) + clamp(22px,3.2vh,36px)) 0 clamp(22px,3.2vh,36px); border:0;
+    gap:clamp(18px,calc(6vw - 18px),70px);
+    box-sizing:border-box;
+  }
+  html.js .curtain-row.case--media-left{grid-template-columns:minmax(0,1.16fr) minmax(0,.84fr); grid-template-areas:"media copy"}
+  html.js .curtain-row.case--text-left{grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr); grid-template-areas:"copy media"}
+  html.js .curtain-row .case-copy{
+    position:relative; z-index:1; min-width:0;
+    opacity:var(--copy-op,1);
+    transform:translate3d(0,calc((1 - var(--copy-op,1)) * 18px),0);
     will-change:opacity,transform;
   }
-  html.js .case--feature .case-title{
-    position:relative; z-index:3;
-    transform:translate3d(0,var(--pin,0px),0);
+  html.js .curtain-row .curtain-media{
+    position:relative; z-index:2; height:var(--media-h,auto);
+  }
+  html.js .curtain-row .curtain-media .case-frame{
+    position:absolute; left:var(--img-l,0px); top:var(--img-t,0px);
+    width:var(--img-w,100%); transform:none; transition:none;
+  }
+  html.js .curtain-row .curtain-media figcaption{
+    position:absolute; left:0; right:0; top:calc(var(--frame-h,0px) + 14px);
+    opacity:var(--cap-op,1) !important;
+  }
+  html.js .curtain-zone .case-frame{
+    border-radius:0; box-shadow:none; transition:none;
+    border-color:rgba(155,185,255,.14);
+  }
+  html.js .curtain-zone .case-media:hover .case-frame{box-shadow:none}
+}
+/* 应用案例大标题幕：先在画面中央做大黑横条，下面幕布上推时标题收到顶部并缩成短横幅，之后固定在页头下方 */
+@media (min-width:1021px) and (prefers-reduced-motion:no-preference){
+  html.js .cases-lead{display:block; height:clamp(320px,58vh,600px)}
+  html.js .cases-bar{
+    position:sticky; top:76px; z-index:6;
+    height:calc(100vh - 76px);
+    background:transparent; border:0; pointer-events:none;
+    --bar-compact-h:clamp(68px,8.8vh,86px);
+    --bar-h:calc(100vh - 76px);
+    --rail-w:min(var(--maxw),calc(100vw - 64px));
+    --rail-cx:50%;
+    --title-size:clamp(2.2rem,4.8vw,4rem);
+  }
+  html.js .cases-bar-bg{
+    display:block; position:absolute; left:0; top:0; right:0;
+    height:var(--bar-h);
+    background:rgba(4,6,11,.72);
+    border-top:1px solid rgba(155,185,255,.10);
+    border-bottom:1px solid rgba(155,185,255,.08);
+    will-change:height;
+  }
+  html.js .cases-bar-inner{position:static; width:auto; height:auto; margin:0; display:block}
+  html.js .cases-bar-title{
+    position:absolute; left:0; top:0; z-index:2;
+    margin:0; color:#f2f6ff;
+    font-size:var(--title-size); font-weight:600; line-height:1.15; letter-spacing:.06em;
+    white-space:nowrap; transform-origin:0 0;
+    transform:translate3d(var(--title-x,0px),var(--title-y,0px),0) scale(var(--title-scale,1));
     will-change:transform;
   }
-  html.js .case--feature .case-title::before{
-    content:""; position:absolute; z-index:-1; pointer-events:none;
-    inset:-12px -18px -20px -18px;
-    background:linear-gradient(180deg,#04060b 0%,#04060b 82%,rgba(4,6,11,0) 100%);
-    opacity:var(--scrim,0);
-  }
-  html.js .case--feature .case-info{
-    opacity:var(--i,1);
-    will-change:opacity;
-  }
-  html.js .case--feature .case-metrics{margin-top:24px; padding-top:18px}
-  html.js .case--feature .case-media{
-    opacity:var(--c,0);
-    transform:translate3d(0,calc((1 - var(--c,0)) * 88px - var(--mlift,0px)),0);
-    margin-bottom:calc(-1 * var(--mliftmax,0px));
+  html.js .cases-bar-meta{
+    position:absolute; z-index:2;
+    left:0; top:calc(var(--bar-compact-h) * .5);
+    margin:0; transform:translate3d(var(--meta-x,0px),-50%,0);
+    text-align:left;
+    opacity:var(--meta-op,0);
     will-change:opacity,transform;
   }
-  html.js .case--feature .case-frame{
-    border-color:transparent;
-    background:transparent;
-    box-shadow:none;
-    -webkit-mask-image:
-      linear-gradient(90deg,rgba(0,0,0,0) 0%,#000 2%,#000 98%,rgba(0,0,0,0) 100%),
-      linear-gradient(180deg,rgba(0,0,0,0) 0%,#000 2%,#000 88%,rgba(0,0,0,0) 100%);
-    -webkit-mask-composite:source-in;
-    mask-image:
-      linear-gradient(90deg,rgba(0,0,0,0) 0%,#000 2%,#000 98%,rgba(0,0,0,0) 100%),
-      linear-gradient(180deg,rgba(0,0,0,0) 0%,#000 2%,#000 88%,rgba(0,0,0,0) 100%);
-    mask-composite:intersect;
+  html.js .cases-bar-sub{
+    display:block; position:absolute; z-index:2;
+    left:var(--sub-x,50%); top:var(--sub-y,0px);
+    margin:0; transform:translateX(-50%);
+    font-family:var(--font-mono); font-size:clamp(.86rem,1.15vw,1rem); font-weight:400;
+    letter-spacing:.26em; color:#8793ab; white-space:nowrap;
+    opacity:var(--sub-op,1); will-change:opacity;
   }
 }
 .case-copy{grid-area:copy; max-width:480px}
@@ -633,10 +722,10 @@ html.js .case-media.is-in figcaption{opacity:1}
 }
 @media (max-width:1020px){
   html.js .showcases .section-head{position:static; opacity:1; transform:none; pointer-events:auto; padding:0 0 12px}
-  .case--feature{width:auto; margin-left:0}
   .site-head{height:66px}
   .head-inner,.hero-inner,.wrap{width:min(var(--maxw),calc(100% - 40px))}
   .cases,.cap-grid{width:min(var(--maxw),calc(100% - 40px)); margin-left:auto; margin-right:auto}
+  .cases-bar-inner{width:calc(100vw - 40px)}
   .brand-tag,.brand-sep{display:none}
   .nav{gap:20px}
   .hero{display:block; min-height:auto; padding:118px 0 108px}
@@ -658,14 +747,22 @@ html.js .case-media.is-in figcaption{opacity:1}
     grid-template-areas:"copy" "media";
     gap:38px;
   }
-  .case-copy,.case--feature .case-copy,.case--media-left .case-copy{max-width:none; justify-self:start}
+  .case-copy,.case--media-left .case-copy{max-width:none; justify-self:start}
   .case{padding:clamp(54px,8vw,80px) 0}
   .case-media{width:100%}
   .scroll-cue{display:none}
   .closing-box::after{font-size:clamp(5rem,20vw,9rem); bottom:-18px}
+  .curtain-row{padding:clamp(54px,8vw,80px) 0; gap:38px}
+  .curtain-row.case--media-left,.curtain-row.case--text-left{
+    grid-template-columns:minmax(0,1fr);
+    grid-template-areas:"copy" "media";
+    gap:38px;
+  }
 }
 @media (max-width:620px){
   .head-inner,.hero-inner,.cases,.wrap,.cap-grid{width:calc(100% - 32px)}
+  .cases-bar-inner{width:calc(100vw - 32px)}
+  .cases-bar-meta{display:none}
   .nav{gap:15px}
   .nav a{font-size:11.5px}
   .hero{padding:100px 0 94px}
@@ -678,8 +775,8 @@ html.js .case-media.is-in figcaption{opacity:1}
   .hero-meta{margin-top:32px; font-size:10.5px; gap:6px 10px}
   .case h3{font-size:clamp(1.75rem,8vw,2.2rem)}
   .case-desc{font-size:13.5px}
-  .case-metrics{gap:12px; margin-top:24px}
-  .metric strong{font-size:1.12rem}
+  .case-metrics{gap:10px; margin-top:24px}
+  .metric strong{font-size:clamp(13px,4vw,17px); letter-spacing:-.02em}
   .metric span{font-size:10.5px}
   .case-media figcaption{font-size:8.5px; letter-spacing:.06em}
   .cap-grid{grid-template-columns:minmax(0,1fr); gap:12px}
@@ -696,14 +793,26 @@ html.js .case-media.is-in figcaption{opacity:1}
   .hero-copy,.hero-bg,.scroll-cue{opacity:1 !important; transform:none !important}
   html.js .showcases .section-head{position:static; opacity:1 !important; transform:none !important; pointer-events:auto; padding:0 0 12px}
   html.js .showcases{padding-top:clamp(64px,12vw,92px)}
-  html.js .case--feature{display:grid; position:static; width:auto; margin-left:0; padding-top:clamp(54px,8vw,80px); grid-template-columns:minmax(0,1fr); grid-template-areas:"copy" "media"}
-  html.js .case--feature .case-copy{position:static; width:auto; max-width:560px; opacity:1 !important; transform:none !important}
-  html.js .case--feature .case-title{position:static; transform:none !important}
-  html.js .case--feature .case-title::before{display:none}
-  html.js .case--feature .case-info{opacity:1 !important}
-  html.js .case--feature .case-media{opacity:1 !important; transform:none !important; margin-bottom:0 !important}
+  html.js .cases{padding-top:0}
+  html.js .curtain-zone{height:auto !important}
+  html.js .curtain-track{position:static !important; transform:none !important; height:auto !important}
+  html.js .curtain-panel.case{display:block !important; position:static !important; height:auto !important; overflow:visible !important; background:transparent !important; clip-path:none !important}
+  html.js .curtain-row.case--media-left, html.js .curtain-row.case--text-left{position:static !important; display:grid !important; height:auto !important; padding:clamp(54px,8vw,80px) 0 !important; border-top:1px solid var(--line-soft) !important}
+  html.js .curtain-row.case--media-left{grid-template-columns:minmax(0,1.16fr) minmax(0,.84fr) !important; gap:clamp(36px,6vw,88px) !important}
+  html.js .curtain-row.case--text-left{grid-template-columns:minmax(0,.84fr) minmax(0,1.16fr) !important; gap:clamp(36px,6vw,88px) !important}
+  html.js .curtain-media{display:block !important; height:auto !important}
+  html.js .curtain-row .curtain-media .case-frame{position:static !important; width:auto !important; left:auto !important; top:auto !important}
+  html.js .curtain-row .curtain-media figcaption{position:static !important; top:auto !important; opacity:1 !important}
+  html.js .curtain-row .case-copy{opacity:1 !important; transform:none !important}
   .hero-copy-inner,.hero-earth,.hero-satellite,.hero-satellite > img,.page-planet,.scroll-cue i{animation:none !important}
   .section-astronaut{display:none !important}
+}
+@media (max-width:1020px) and (prefers-reduced-motion:reduce){
+  html.js .curtain-row.case--media-left, html.js .curtain-row.case--text-left{
+    grid-template-columns:minmax(0,1fr) !important;
+    grid-template-areas:"copy" "media" !important;
+    gap:38px !important;
+  }
 }
 </style>
 <script>document.documentElement.classList.add('js');</script>
@@ -790,89 +899,104 @@ html.js .case-media.is-in figcaption{opacity:1}
     </div>
 
     <div class="cases">
-      <!-- 01 新乡作物分类（横向铺满的首屏主场景，整块随滚动上移渐入） -->
-      <article class="case case--feature">
-        <div class="case-copy">
-          <div class="case-title">
-            <p class="case-kicker"><span class="case-num">01</span><span>Image Classification</span></p>
-            <h3>新乡作物分类时空变化</h3>
-          </div>
-          <div class="case-info">
-            <p class="case-desc">四期秋冬遥感分类影像，对比 2019 与 2022 年的作物分布；面积构成与年际变化统计，和地图一起呈现在同一张画布里。</p>
-            <div class="case-metrics">
-              <div class="metric"><strong>7,926 km²</strong><span>2022 秋收作物面积</span></div>
-              <div class="metric"><strong>10 类</strong><span>地物分类</span></div>
-              <div class="metric"><strong>4 期</strong><span>影像时序对比</span></div>
+      <div class="cases-lead" aria-hidden="true"></div>
+      <div class="cases-bar" id="casesBar">
+        <div class="cases-bar-bg" aria-hidden="true"></div>
+        <div class="cases-bar-inner">
+          <h2 class="cases-bar-title">应用案例</h2>
+          <span class="cases-bar-meta"><span class="cases-bar-meta-num" id="casesBarNum">01</span> / 04</span>
+        </div>
+        <p class="cases-bar-sub" aria-hidden="true">SELECTED CASES · 01—04</p>
+      </div>
+      <!-- 01–04 幕布轨道：四张整屏幕布叠放在固定舞台里；旧屏钉住不动，
+           新幕布自下而上整屏盖住旧屏，连续交出下一屏；01 文左图右、02 图左文右交替 -->
+      <div class="curtain-zone" id="curtainZone">
+        <div class="curtain-track">
+          <article class="case curtain-panel curtain-panel--text-left">
+            <div class="curtain-row case--text-left">
+              <figure class="case-media curtain-media">
+                <div class="case-frame">
+                  <img src="assets/showcase/screenshots/01-xinxiang-crop-2d.png" width="1920" height="961" loading="lazy" decoding="async" alt="新乡作物分类时空变化二维地图，左侧为 2022 年秋收作物面积构成环形图与 2019–2022 面积变化条形图，右侧为彩色作物分类栅格与图例">
+                </div>
+                <figcaption><span>FIG. 01 · 2022 年秋收作物分类与统计</span><span class="tag">2D RASTER</span></figcaption>
+              </figure>
+              <div class="case-copy">
+                <p class="case-kicker"><span class="case-num">01</span><span>Image Classification</span></p>
+                <h3>新乡作物分类时空变化</h3>
+                <p class="case-desc">四期秋冬遥感分类影像，对比 2019 与 2022 年的作物分布；面积构成与年际变化统计，和地图一起呈现在同一张画布里。</p>
+                <div class="case-metrics">
+                  <div class="metric"><strong>7,926 km²</strong><span>2022 秋收作物面积</span></div>
+                  <div class="metric"><strong>10 类</strong><span>地物分类</span></div>
+                  <div class="metric"><strong>4 期</strong><span>影像时序对比</span></div>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-        <figure class="case-media">
-          <div class="case-frame">
-            <img src="assets/showcase/screenshots/01-xinxiang-crop-2d.png" width="1920" height="961" loading="lazy" decoding="async" alt="新乡作物分类时空变化二维地图，左侧为 2022 年秋收作物面积构成环形图与 2019–2022 面积变化条形图，右侧为彩色作物分类栅格与图例">
-          </div>
-          <figcaption><span>FIG. 01 · 2022 年秋收作物分类与统计</span><span class="tag">2D RASTER</span></figcaption>
-        </figure>
-      </article>
+          </article>
 
-      <!-- 02 新乡太行山立体地形 -->
-      <article class="case case--media-left">
-        <figure class="case-media reveal" style="--d:100ms">
-          <div class="case-frame">
-            <img src="assets/showcase/screenshots/02-xinxiang-terrain-3d.png" width="1651" height="901" loading="lazy" decoding="async" alt="新乡太行山立体地形三维场景，画面中有太行山山脊与沟谷，左侧叠放新乡地形高程结构环形图与 2019–2022 秋收作物面积变化条形图">
-          </div>
-          <figcaption><span>FIG. 02 · SRTM 30m DEM 三维地形</span><span class="tag">3D TERRAIN</span></figcaption>
-        </figure>
-        <div class="case-copy">
-          <p class="case-kicker reveal"><span class="case-num">02</span><span>Terrain Reconstruction</span></p>
-          <h3 class="reveal" style="--d:70ms">新乡太行山立体地形</h3>
-          <p class="case-desc reveal" style="--d:140ms">把 SRTM 30m DEM 转换成可实时渲染的地形瓦片，在三维场景里直接看见山脊、沟谷与平原的过渡，以及高程分级与作物变化的对应关系。</p>
-          <div class="case-metrics reveal" style="--d:210ms">
-            <div class="metric"><strong>30 m</strong><span>DEM 分辨率</span></div>
-            <div class="metric"><strong>17,622 km²</strong><span>区域面积</span></div>
-            <div class="metric"><strong>5 级</strong><span>高程分级</span></div>
-          </div>
-        </div>
-      </article>
+          <article class="case curtain-panel curtain-panel--media-left">
+<div class="curtain-row case--media-left">
+              <figure class="case-media curtain-media">
+                <div class="case-frame">
+                  <img src="assets/showcase/screenshots/02-xinxiang-terrain-3d.png" width="1651" height="901" decoding="async" alt="新乡太行山立体地形三维场景，画面中有太行山山脊与沟谷，左侧叠放新乡地形高程结构环形图与 2019–2022 秋收作物面积变化条形图">
+                </div>
+                <figcaption><span>FIG. 02 · SRTM 30m DEM 三维地形</span><span class="tag">3D TERRAIN</span></figcaption>
+              </figure>
+              <div class="case-copy">
+                <p class="case-kicker"><span class="case-num">02</span><span>Terrain Reconstruction</span></p>
+                <h3>新乡太行山立体地形</h3>
+                <p class="case-desc">把 SRTM 30m DEM 转换成可实时渲染的地形瓦片，在三维场景里直接看见山脊、沟谷与平原的过渡，以及高程分级与作物变化的对应关系。</p>
+                <div class="case-metrics">
+                  <div class="metric"><strong>30 m</strong><span>DEM 分辨率</span></div>
+                  <div class="metric"><strong>17,622 km²</strong><span>区域面积</span></div>
+                  <div class="metric"><strong>5 级</strong><span>高程分级</span></div>
+                </div>
+              </div>
+            </div>
+          </article>
 
-      <!-- 03 深圳山海城市地形 -->
-      <article class="case case--text-left">
-        <div class="case-copy">
-          <p class="case-kicker reveal"><span class="case-num">03</span><span>Slope Analysis</span></p>
-          <h3 class="reveal" style="--d:70ms">深圳山海城市地形</h3>
-          <p class="case-desc reveal" style="--d:140ms">Copernicus 30m DEM 重建深圳三维地形，坡度分析工具输出 GeoTIFF 并以调色板贴图叠加在卫星影像上；高程结构与坡度分级同步可读。</p>
-          <div class="case-metrics reveal" style="--d:210ms">
-            <div class="metric"><strong>3600×3600</strong><span>坡度栅格格网</span></div>
-            <div class="metric"><strong>6.2°</strong><span>平均坡度</span></div>
-            <div class="metric"><strong>67.0°</strong><span>最大坡度</span></div>
-          </div>
-        </div>
-        <figure class="case-media reveal" style="--d:100ms">
-          <div class="case-frame">
-            <img src="assets/showcase/screenshots/03-shenzhen-terrain-3d.png" width="1920" height="955" loading="lazy" decoding="async" alt="深圳山海城市地形三维场景，卫星影像与坡度调色板贴图叠加，画面四周分布深圳高程分级结构、各高程带平均坡度、各坡度带平均海拔和深圳坡度分级结构四张统计图">
-          </div>
-          <figcaption><span>FIG. 03 · 坡度调色板贴图 + 四组统计</span><span class="tag">3D TERRAIN</span></figcaption>
-        </figure>
-      </article>
+          <article class="case curtain-panel curtain-panel--text-left">
+<div class="curtain-row case--text-left">
+              <figure class="case-media curtain-media">
+                <div class="case-frame">
+                  <img src="assets/showcase/screenshots/03-shenzhen-terrain-3d.png" width="1920" height="955" decoding="async" alt="深圳山海城市地形三维场景，卫星影像与坡度调色板贴图叠加，画面四周分布深圳高程分级结构、各高程带平均坡度、各坡度带平均海拔和深圳坡度分级结构四张统计图">
+                </div>
+                <figcaption><span>FIG. 03 · 坡度调色板贴图 + 四组统计</span><span class="tag">3D TERRAIN</span></figcaption>
+              </figure>
+              <div class="case-copy">
+                <p class="case-kicker"><span class="case-num">03</span><span>Slope Analysis</span></p>
+                <h3>深圳山海城市地形</h3>
+                <p class="case-desc">Copernicus 30m DEM 重建深圳三维地形，坡度分析工具输出 GeoTIFF 并以调色板贴图叠加在卫星影像上；高程结构与坡度分级同步可读。</p>
+                <div class="case-metrics">
+                  <div class="metric"><strong>3600×3600</strong><span>坡度栅格格网</span></div>
+                  <div class="metric"><strong>6.2°</strong><span>平均坡度</span></div>
+                  <div class="metric"><strong>67.0°</strong><span>最大坡度</span></div>
+                </div>
+              </div>
+            </div>
+          </article>
 
-      <!-- 04 国际航线三维地球 -->
-      <article class="case case--media-left">
-        <figure class="case-media reveal" style="--d:100ms">
-          <div class="case-frame">
-            <img src="assets/showcase/screenshots/05-global-routes-3d.png" width="1920" height="963" loading="lazy" decoding="async" alt="国际航线网络三维地球，发光青蓝色航线从中国向全球辐射并抬升为立体曲线，左侧为国际航线出发与到达枢纽 TOP 8 条形图">
-          </div>
-          <figcaption><span>FIG. 04 · Cesium 三维地球与立体航线</span><span class="tag">3D EARTH</span></figcaption>
-        </figure>
-        <div class="case-copy">
-          <p class="case-kicker reveal"><span class="case-num">04</span><span>3D Earth</span></p>
-          <h3 class="reveal" style="--d:70ms">国际航线网络三维地球</h3>
-          <p class="case-desc reveal" style="--d:140ms">379 条国际航线与 89 个枢纽机场落在三维地球上，航线从球面抬升为立体曲线；出发与到达枢纽 Top 8 在侧栏同步对照。</p>
-          <div class="case-metrics reveal" style="--d:210ms">
-            <div class="metric"><strong>379</strong><span>国际航线</span></div>
-            <div class="metric"><strong>89</strong><span>枢纽机场</span></div>
-            <div class="metric"><strong>3D</strong><span>立体突起弧线</span></div>
-          </div>
+          <article class="case curtain-panel curtain-panel--media-left">
+<div class="curtain-row case--media-left">
+              <figure class="case-media curtain-media">
+                <div class="case-frame">
+                  <img src="assets/showcase/screenshots/05-global-routes-3d.png" width="1920" height="963" decoding="async" alt="国际航线网络三维地球，发光青蓝色航线从中国向全球辐射并抬升为立体曲线，左侧为国际航线出发与到达枢纽 TOP 8 条形图">
+                </div>
+                <figcaption><span>FIG. 04 · Cesium 三维地球与立体航线</span><span class="tag">3D EARTH</span></figcaption>
+              </figure>
+              <div class="case-copy">
+                <p class="case-kicker"><span class="case-num">04</span><span>3D Earth</span></p>
+                <h3>国际航线网络三维地球</h3>
+                <p class="case-desc">379 条国际航线与 89 个枢纽机场落在三维地球上，航线从球面抬升为立体曲线；出发与到达枢纽 Top 8 在侧栏同步对照。</p>
+                <div class="case-metrics">
+                  <div class="metric"><strong>379</strong><span>国际航线</span></div>
+                  <div class="metric"><strong>89</strong><span>枢纽机场</span></div>
+                  <div class="metric"><strong>3D</strong><span>立体突起弧线</span></div>
+                </div>
+              </div>
+            </div>
+          </article>
         </div>
-      </article>
+      </div>
     </div>
   </section>
 
@@ -976,7 +1100,15 @@ html.js .case-media.is-in figcaption{opacity:1}
   var reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
   var hero = document.querySelector('.hero');
   var showcase = document.getElementById('showcases');
-  var feature = document.querySelector('.case--feature');
+  var casesParent = document.querySelector('.cases');
+  var casesLead = casesParent ? casesParent.querySelector('.cases-lead') : null;
+  var casesBar = document.getElementById('casesBar');
+  var casesBarLayout = null;
+  var curtainZone = document.getElementById('curtainZone');
+  var curtainPanels = curtainZone ? Array.prototype.slice.call(curtainZone.querySelectorAll('.curtain-panel')) : [];
+  var curtainLayout = null;
+  var casesBarNum = document.getElementById('casesBarNum');
+  var activeCase = 1;
   var head = document.getElementById('siteHead');
   var ticking = false;
 
@@ -985,44 +1117,231 @@ html.js .case-media.is-in figcaption{opacity:1}
     var t = clamp((x - a) / (b - a), 0, 1);
     return t * t * (3 - 2 * t);
   }
+  function shortBarH(vh){
+    return Math.max(68, Math.min(86, vh * 0.088));
+  }
+
+  function layoutCasesBar(){
+    if (!casesBar || !casesParent) return;
+    var desktop = window.innerWidth > 1020 && !reduce.matches;
+    if (!desktop){ casesBarLayout = null; return; }
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var title = casesBar.querySelector('.cases-bar-title');
+    var sub = casesBar.querySelector('.cases-bar-sub');
+    var introH = parseFloat(getComputedStyle(casesBar).height) || casesBar.offsetHeight;
+    var fs = parseFloat(getComputedStyle(title).fontSize) || 54;
+    var baseW = title.offsetWidth;
+    var baseH = title.offsetHeight;
+    var compactH = shortBarH(vh);
+    var compactFs = Math.max(19.52, Math.min(24.8, vw * 0.018));
+    var casesRect = casesParent.getBoundingClientRect();
+    var railLeft = casesRect.left;
+    var railW = casesRect.width;
+    var railCx = railLeft + railW / 2;
+    var barW = casesBar.getBoundingClientRect().width;
+    var subH = sub ? sub.offsetHeight : 16;
+    var gap = Math.max(18, Math.min(30, vh * 0.028));
+    var groupTop = (introH - baseH - gap - subH) / 2;
+    var bigTitleCenter = groupTop + baseH / 2;
+    casesBarLayout = {
+      introH:introH, baseW:baseW, baseH:baseH, fs:fs,
+      compactH:compactH, compactFs:compactFs,
+      railLeft:railLeft, railW:railW, railCx:railCx, barW:barW,
+      bigX:(barW - baseW) / 2,
+      bigTitleCenter:bigTitleCenter,
+      riseDist:Math.max(0, bigTitleCenter - compactH * 0.5),
+      subY:groupTop + baseH + gap
+    };
+    casesBar.style.setProperty('--bar-compact-h', compactH.toFixed(2) + 'px');
+    casesBar.style.setProperty('--rail-w', railW.toFixed(2) + 'px');
+    casesBar.style.setProperty('--rail-cx', railCx.toFixed(2) + 'px');
+    casesBar.style.setProperty('--sub-y', casesBarLayout.subY.toFixed(2) + 'px');
+  }
+
+  function layoutCurtain(){
+    if (!curtainZone) return;
+    var desktop = window.innerWidth > 1020 && !reduce.matches;
+    if (!desktop){ curtainLayout = null; return; }
+    var vw = window.innerWidth, vh = window.innerHeight;
+    var padTop = Math.max(22, Math.min(36, vh * 0.032));
+    var padBot = padTop;
+    var headH = head ? head.getBoundingClientRect().height : 76;
+    var availTop = headH + shortBarH(vh) + padTop;
+    var availH = vh - availTop - padBot;
+    var geoms = [];
+    curtainPanels.forEach(function(p){
+      var row = p.querySelector('.curtain-row');
+      var media = p.querySelector('.curtain-media');
+      var frame = media ? media.querySelector('.case-frame') : null;
+      var img = frame ? frame.querySelector('img') : null;
+      var cap = media ? media.querySelector('figcaption') : null;
+      var copy = p.querySelector('.case-copy');
+      if (!row || !media || !frame || !img){ geoms.push(null); return; }
+      var iw = parseFloat(img.getAttribute('width')) || 16;
+      var ih = parseFloat(img.getAttribute('height')) || 9;
+      var fw = media.clientWidth;
+      var fh = (fw - 2) * ih / iw + 2;
+      p.style.setProperty('--frame-h', fh.toFixed(2) + 'px');
+      var capH = cap ? cap.offsetHeight : 0;
+      p.style.setProperty('--media-h', (fh + 14 + capH).toFixed(2) + 'px');
+      var mediaLeft = row.offsetLeft + media.offsetLeft;
+      var mediaTop = media.offsetTop;
+      // 横向轨道与 6:4 内容同宽（轨道自身带屏幕左右留白），整屏图刚好盖住文字+图片；
+      // 高度按原比例走，视口偏矮时允许底部暂时超出，随后会缩回栏位。
+      var fullW = row.clientWidth;
+      var fullH = (fullW - 2) * ih / iw + 2;
+      var fullLeft = row.offsetLeft;
+      var fullTop = fullH <= availH ? availTop + (availH - fullH) / 2 : availTop;
+      var copyTop = copy ? copy.offsetTop : mediaTop;
+      geoms.push({
+        fw:fw, fh:fh,
+        wDelta:fullW - fw,
+        leftDelta:fullLeft - mediaLeft,
+        topDelta:fullTop - mediaTop,
+        fullLeft:fullLeft,
+        fullH:fullH,
+        fullTop:fullTop,
+        contentTop:Math.min(mediaTop, copyTop)
+      });
+    });
+    var seams = [0];
+    for (var si = 1; si < curtainPanels.length; si++){
+      seams[si] = (geoms[si - 1] && geoms[si])
+        ? Math.max(0, Math.min(geoms[si - 1].contentTop, geoms[si].fullTop))
+        : 0;
+    }
+    curtainLayout = {vh:vh, geoms:geoms, seams:seams};
+  }
+
+  function setCaseIndex(idx){
+    idx = Math.max(1, Math.min(curtainPanels.length || 1, idx));
+    if (idx === activeCase) return;
+    activeCase = idx;
+    if (!casesBarNum) return;
+    casesBarNum.textContent = idx < 10 ? '0' + idx : String(idx);
+    casesBarNum.classList.remove('is-tick');
+    void casesBarNum.offsetWidth;
+    casesBarNum.classList.add('is-tick');
+  }
 
   function applyScroll(){
     var y = window.pageYOffset || document.documentElement.scrollTop || 0;
+    if (curtainZone && curtainPanels.length){
+      var cDesktop = window.innerWidth > 1020 && !reduce.matches;
+      if (cDesktop){
+        if (!curtainLayout) layoutCurtain();
+        if (curtainLayout){
+          var zr = curtainZone.getBoundingClientRect();
+          var czTop = zr.top + y;
+          var cH = curtainLayout.vh;
+          var geoms = curtainLayout.geoms;
+          var seams = curtainLayout.seams;
+          var n = curtainPanels.length;
+          var MASK_W = 0.42;
+          var cp = y - czTop;
+          // 短横幅右侧编号跟随当前占据画面的案例：新幕布盖满旧屏时切到下一案
+          setCaseIndex(1 + Math.floor(cp / cH - MASK_W + 0.0001));
+          var bp = 0;
+          if (casesBar && casesParent){
+            if (!casesBarLayout) layoutCasesBar();
+            if (casesBarLayout){
+              var cbl = casesBarLayout;
+              var parentTopDoc = casesParent.getBoundingClientRect().top + y;
+              var leadH = casesLead ? casesLead.offsetHeight : 0;
+              var barTopDoc = parentTopDoc + leadH;
+              var headH = head ? head.getBoundingClientRect().height : 76;
+              var pinStartY = barTopDoc - headH;
+              var collapseStartY = pinStartY + cbl.riseDist;
+              var collapseSpan = Math.max(1, czTop - collapseStartY);
+              var rise = clamp(y - pinStartY, 0, cbl.riseDist);
+              bp = clamp((y - collapseStartY) / collapseSpan, 0, 1);
+              var barH = cbl.introH + (cbl.compactH - cbl.introH) * bp;
+              var scale = 1 - (1 - cbl.compactFs / cbl.fs) * bp;
+              var tx = cbl.bigX + (cbl.railLeft - cbl.bigX) * bp;
+              var centerY = cbl.bigTitleCenter - rise;
+              var ty = centerY - cbl.baseH * scale * 0.5;
+              var titleCx = tx + cbl.baseW * scale * 0.5;
+              var metaX = tx + cbl.baseW * scale + 18;
+              casesBar.style.setProperty('--bar-h', barH.toFixed(2) + 'px');
+              casesBar.style.setProperty('--title-x', tx.toFixed(2) + 'px');
+              casesBar.style.setProperty('--title-y', ty.toFixed(2) + 'px');
+              casesBar.style.setProperty('--title-scale', scale.toFixed(4));
+              casesBar.style.setProperty('--meta-x', metaX.toFixed(2) + 'px');
+              casesBar.style.setProperty('--sub-x', titleCx.toFixed(2) + 'px');
+              casesBar.style.setProperty('--sub-y', (cbl.subY - rise).toFixed(2) + 'px');
+              casesBar.style.setProperty('--sub-op', (1 - smoothstep(0, 0.18, bp)).toFixed(3));
+              casesBar.style.setProperty('--meta-op', smoothstep(0.62, 0.96, bp).toFixed(3));
+            }
+          }
+          if (n && curtainPanels[0]){
+            var panelBg = cp >= 0 ? 1 : smoothstep(0.10, 0.72, bp);
+            var panelOp = bp <= 0 ? 0 : smoothstep(0, 0.10, bp);
+            curtainPanels[0].style.setProperty('--panel-bg', panelBg.toFixed(3));
+            curtainPanels[0].style.setProperty('--panel-op', panelOp.toFixed(3));
+          }
+          var ks = [], clips = [], copyOps = [], capOps = [];
+          var shrinkVars = function(v){
+            return {
+              k:1 - smoothstep(0.03, 0.90, v),
+              copy:smoothstep(0.50, 0.92, v),
+              cap:smoothstep(0.78, 0.98, v)
+            };
+          };
+          var maskClip = function(inIdx, t){
+            if (t >= MASK_W) return 0;
+            var u = clamp(t / MASK_W, 0, 1);
+            return cH + (seams[inIdx] - cH) * u;
+          };
+          for (var ci = 0; ci < n; ci++){
+            ks.push(0); clips.push(0); copyOps.push(1); capOps.push(1);
+          }
+          if (cp <= 0){
+            for (var z = 0; z < n; z++){
+              ks[z] = 1; clips[z] = z === 0 ? 0 : cH;
+              copyOps[z] = 0; capOps[z] = 0;
+            }
+          } else if (cp < n * cH){
+            var stage = Math.floor(cp / cH);
+            var t = (cp - stage * cH) / cH;
+            for (var pi = 0; pi < n; pi++){
+              if (pi < stage){
+                ks[pi] = 0; clips[pi] = 0; copyOps[pi] = 1; capOps[pi] = 1;
+              } else if (pi === stage){
+                if (stage === 0){
+                  var s0 = shrinkVars(t);
+                  ks[0] = s0.k; clips[0] = 0; copyOps[0] = s0.copy; capOps[0] = s0.cap;
+                } else if (t < MASK_W){
+                  ks[pi] = 1; copyOps[pi] = 0; capOps[pi] = 0;
+                  clips[pi] = maskClip(pi, t);
+                } else {
+                  var s = shrinkVars((t - MASK_W) / (1 - MASK_W));
+                  ks[pi] = s.k; clips[pi] = 0; copyOps[pi] = s.copy; capOps[pi] = s.cap;
+                }
+              } else {
+                ks[pi] = 1; clips[pi] = cH; copyOps[pi] = 0; capOps[pi] = 0;
+              }
+            }
+          }
+          curtainPanels.forEach(function(p, idx){
+            var g = geoms[idx];
+            if (!g) return;
+            p.style.setProperty('--clip-top', clips[idx].toFixed(2) + 'px');
+            p.style.setProperty('--img-w', (g.fw + g.wDelta * ks[idx]).toFixed(2) + 'px');
+            p.style.setProperty('--img-l', (g.leftDelta * ks[idx]).toFixed(2) + 'px');
+            p.style.setProperty('--img-t', (g.topDelta * ks[idx]).toFixed(2) + 'px');
+            p.style.setProperty('--copy-op', copyOps[idx].toFixed(3));
+            p.style.setProperty('--cap-op', capOps[idx].toFixed(3));
+          });
+        }
+      }
+    }
     if (head) head.classList.toggle('is-scrolled', y > 24);
     if (hero){
       var p = reduce.matches ? 0 : clamp(y / (hero.offsetHeight * 0.92), 0, 1);
       hero.style.setProperty('--p', p.toFixed(4));
       if (showcase){
-        var q = reduce.matches ? 1 : smoothstep(0.31, 0.44, p) * (1 - smoothstep(0.63, 0.80, p));
+        var q = reduce.matches ? 1 : smoothstep(0.31, 0.44, p);
         showcase.style.setProperty('--q', q.toFixed(4));
-      }
-      if (feature){
-        var desktop = window.innerWidth > 1020;
-        var t = (!desktop || reduce.matches) ? 1 : smoothstep(0.80, 0.94, p);
-        var c = (!desktop || reduce.matches) ? 1 : smoothstep(0.80, 0.96, p);
-        var pinTop = Math.min(112, Math.max(82, window.innerHeight * 0.10));
-        var hH = hero.offsetHeight;
-        var lockY = hH - pinTop;
-        var i = (!desktop || reduce.matches) ? 1 : 1 - smoothstep(lockY - 10, lockY + 50, y);
-        var scrim = (!desktop || reduce.matches) ? 0 : smoothstep(lockY - 2, lockY + 4, y);
-        var pin = 0, mlift = 0, mliftMax = 0;
-        if (desktop && !reduce.matches){
-          var media = feature.querySelector('.case-media');
-          var title = feature.querySelector('.case-title');
-          var mediaDocTop = hH + media.offsetTop;
-          var dockGap = 10;
-          var releaseY = lockY + 72;
-          mliftMax = Math.max(0, (mediaDocTop - releaseY) - (pinTop + title.offsetHeight + dockGap));
-          mlift = mliftMax * smoothstep(lockY + 12, releaseY, y);
-          pin = clamp(y - lockY, 0, Math.max(0, releaseY - lockY));
-        }
-        feature.style.setProperty('--t', t.toFixed(4));
-        feature.style.setProperty('--c', c.toFixed(4));
-        feature.style.setProperty('--i', i.toFixed(4));
-        feature.style.setProperty('--scrim', scrim.toFixed(3));
-        feature.style.setProperty('--pin', pin.toFixed(2) + 'px');
-        feature.style.setProperty('--mlift', mlift.toFixed(2) + 'px');
-        feature.style.setProperty('--mliftmax', mliftMax.toFixed(2) + 'px');
       }
     }
   }
@@ -1032,8 +1351,12 @@ html.js .case-media.is-in figcaption{opacity:1}
       window.requestAnimationFrame(function(){ ticking = false; applyScroll(); });
     }
   }
+  layoutCasesBar();
+  layoutCurtain();
   window.addEventListener('scroll', requestScroll, {passive:true});
-  window.addEventListener('resize', requestScroll);
+  window.addEventListener('resize', function(){ layoutCasesBar(); layoutCurtain(); requestScroll(); });
+  window.addEventListener('load', function(){ layoutCasesBar(); layoutCurtain(); requestScroll(); });
+  if (reduce.addEventListener) reduce.addEventListener('change', function(){ layoutCasesBar(); layoutCurtain(); requestScroll(); });
   applyScroll();
 
   /* 滚动渐显：文字与截图错峰进场；进入视口一次后保持可见 */
