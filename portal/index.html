@@ -384,7 +384,8 @@ html.js .case--feature .case-media figcaption{opacity:1; transition:none}
   html.js .case--feature .case-metrics{margin-top:24px; padding-top:18px}
   html.js .case--feature .case-media{
     opacity:var(--c,0);
-    transform:translate3d(0,calc((1 - var(--c,0)) * 88px),0);
+    transform:translate3d(0,calc((1 - var(--c,0)) * 88px - var(--mlift,0px)),0);
+    margin-bottom:calc(-1 * var(--mliftmax,0px));
     will-change:opacity,transform;
   }
   html.js .case--feature .case-frame{
@@ -681,7 +682,7 @@ html.js .case-media.is-in figcaption{opacity:1}
   html.js .case--feature .case-title{position:static; transform:none !important}
   html.js .case--feature .case-title::before{display:none}
   html.js .case--feature .case-info{opacity:1 !important}
-  html.js .case--feature .case-media{opacity:1 !important; transform:none !important}
+  html.js .case--feature .case-media{opacity:1 !important; transform:none !important; margin-bottom:0 !important}
   .hero-copy-inner,.hero-earth,.hero-satellite,.hero-satellite > img,.page-planet,.scroll-cue i{animation:none !important}
 }
 </style>
@@ -981,16 +982,17 @@ html.js .case-media.is-in figcaption{opacity:1}
         var pinTop = Math.min(112, Math.max(82, window.innerHeight * 0.10));
         var hH = hero.offsetHeight;
         var lockY = hH - pinTop;
-        var i = (!desktop || reduce.matches) ? 1 : 1 - smoothstep(lockY - 10, lockY + 68, y);
+        var i = (!desktop || reduce.matches) ? 1 : 1 - smoothstep(lockY - 10, lockY + 50, y);
         var scrim = (!desktop || reduce.matches) ? 0 : smoothstep(lockY - 2, lockY + 4, y);
-        var pin = 0;
+        var pin = 0, mlift = 0, mliftMax = 0;
         if (desktop && !reduce.matches){
           var media = feature.querySelector('.case-media');
-          var copy = feature.querySelector('.case-copy');
           var title = feature.querySelector('.case-title');
           var mediaDocTop = hH + media.offsetTop;
-          var gap = mediaDocTop - (hH + copy.offsetHeight);
-          var releaseY = mediaDocTop - pinTop - title.offsetHeight - gap;
+          var dockGap = 20;
+          var releaseY = lockY + 72;
+          mliftMax = Math.max(0, (mediaDocTop - releaseY) - (pinTop + title.offsetHeight + dockGap));
+          mlift = mliftMax * smoothstep(lockY + 12, releaseY, y);
           pin = clamp(y - lockY, 0, Math.max(0, releaseY - lockY));
         }
         feature.style.setProperty('--t', t.toFixed(4));
@@ -998,6 +1000,8 @@ html.js .case-media.is-in figcaption{opacity:1}
         feature.style.setProperty('--i', i.toFixed(4));
         feature.style.setProperty('--scrim', scrim.toFixed(3));
         feature.style.setProperty('--pin', pin.toFixed(2) + 'px');
+        feature.style.setProperty('--mlift', mlift.toFixed(2) + 'px');
+        feature.style.setProperty('--mliftmax', mliftMax.toFixed(2) + 'px');
       }
     }
   }
