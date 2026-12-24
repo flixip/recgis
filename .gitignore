@@ -1,0 +1,12 @@
+# gh-pages 部署分支：只保留仓库根的门户入口、使用指南、资源与下载
+/*
+!/index.html
+!/guide/
+!/guide/**
+!/assets/
+!/assets/**
+!/downloads/
+!/downloads/**
+!/README.md
+!/.gitignore
+!/.nojekyll

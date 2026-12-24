@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>recgis 使用指南 · 从一幅影像到三维地球</title>
+<meta name="description" content="recgis 栅格影像三维 GIS 工作台使用指南：开始页、数据服务、地图工作台、矢量编辑与分析、三维地形、GEE、发布分享与插件页。">
+<link rel="preconnect" href="https://miaoda.feishu.cn">
+<link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@300;400;500;600;700;900&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* ============================================================
+   recgis guide · 单文件静态使用指南
+   与门户共用深空暗色语言；无构建步骤、无框架依赖
+   ============================================================ */
+:root{
+  --bg:#04060b;
+  --bg-soft:#070b13;
+  --surface:#080d16;
+  --surface-2:#0b1322;
+  --ink:#eef3ff;
+  --ink-soft:#c8d3e8;
+  --muted:#8c98af;
+  --dim:#5d6980;
+  --line:rgba(150,180,255,.14);
+  --line-soft:rgba(150,180,255,.09);
+  --line-strong:rgba(160,190,255,.28);
+  --blue:#6fa4ff;
+  --violet:#9a8cff;
+  --cyan:#63dcff;
+  --ok:#7ce0b8;
+  --warn:#f3c77a;
+  --font-sans:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  --font-mono:"JetBrains Mono","SFMono-Regular",Consolas,monospace;
+  --ease:cubic-bezier(.2,.7,.2,1);
+  --head-h:64px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth; scroll-padding-top:88px; overflow-x:clip}
+body{
+  margin:0;
+  background:
+    radial-gradient(ellipse 48% 38% at 88% -4%, rgba(35,92,235,.14), transparent 70%),
+    radial-gradient(ellipse 36% 34% at 2% 8%, rgba(126,93,255,.09), transparent 70%),
+    var(--bg);
+  color:var(--ink);
+  font-family:var(--font-sans);
+  font-size:15px;
+  line-height:1.85;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  overflow-x:clip;
+}
+a{color:inherit;text-decoration:none}
+img{max-width:100%}
+::selection{background:rgba(122,146,255,.38); color:#fff}
+:focus-visible{outline:2px solid var(--blue); outline-offset:3px; border-radius:4px}
+
+/* 顶部条 */
+.g-head{
+  position:fixed; inset:0 0 auto 0; z-index:60;
+  height:var(--head-h);
+  display:flex; align-items:center;
+  background:rgba(4,6,11,.86);
+  border-bottom:1px solid var(--line-soft);
+  backdrop-filter:blur(18px);
+  -webkit-backdrop-filter:blur(18px);
+}
+.g-head-inner{
+  width:min(1440px,calc(100% - 48px));
+  margin:0 auto;
+  display:flex; align-items:center; justify-content:space-between; gap:20px;
+}
+.brand{display:flex; align-items:center; gap:12px; min-width:0}
+.brand-mark{
+  width:30px; height:30px; border-radius:50%;
+  display:grid; place-items:center; flex:0 0 auto;
+  border:1px solid rgba(140,170,255,.42);
+  background:radial-gradient(circle at 34% 28%, rgba(125,170,255,.28), rgba(7,11,19,.2) 66%);
+  box-shadow:0 0 22px rgba(80,130,255,.2);
+}
+.brand-mark svg{width:19px; height:19px; display:block}
+.brand-name{font-family:var(--font-mono); font-weight:500; font-size:13.5px; letter-spacing:.16em; color:#f6f8ff}
+.brand-sep{width:1px; height:14px; background:var(--line-strong)}
+.brand-sub{font-size:12.5px; color:var(--muted); letter-spacing:.08em}
+.head-links{display:flex; align-items:center; gap:22px; font-size:12.5px; color:var(--muted); letter-spacing:.06em}
+.head-links a{transition:color .25s ease}
+.head-links a:hover{color:#fff}
+.head-links .back-link{display:inline-flex; align-items:center; gap:6px; color:var(--ink-soft)}
+.head-links .back-link svg{width:14px; height:14px}
+
+/* 两栏布局 */
+.g-layout{
+  width:min(1440px,calc(100% - 48px));
+  margin:0 auto;
+  display:grid;
+  grid-template-columns:230px minmax(0,1fr);
+  gap:0;
+  padding-top:var(--head-h);
+}
+.g-side{
+  position:sticky; top:var(--head-h);
+  align-self:start;
+  height:calc(100vh - var(--head-h));
+  overflow-y:auto;
+  padding:34px 22px 34px 4px;
+  border-right:1px solid var(--line-soft);
+  scrollbar-width:thin;
+  scrollbar-color:rgba(150,180,255,.2) transparent;
+}
+.side-label{
+  font-size:10px; letter-spacing:.2em; text-transform:uppercase;
+  color:var(--dim); margin:0 0 12px 12px;
+}
+.side-nav{display:flex; flex-direction:column; gap:2px}
+.side-nav a{
+  display:flex; align-items:baseline; gap:10px;
+  padding:8px 12px;
+  border-radius:7px;
+  border-left:2px solid transparent;
+  color:var(--muted);
+  font-size:13px; line-height:1.55;
+  transition:background .2s ease, color .2s ease, border-color .2s ease;
+}
+.side-nav a .n{font-family:var(--font-mono); font-size:10px; color:var(--dim); letter-spacing:.04em}
+.side-nav a:hover{color:var(--ink-soft); background:rgba(110,150,255,.06)}
+.side-nav a.is-active{
+  color:#f4f7ff;
+  background:linear-gradient(90deg, rgba(111,164,255,.13), rgba(111,164,255,.02));
+  border-left-color:var(--blue);
+}
+.side-nav a.is-active .n{color:var(--blue)}
+.side-foot{
+  margin:26px 12px 0;
+  padding-top:16px;
+  border-top:1px solid var(--line-soft);
+  font-size:11px; color:var(--dim); line-height:1.7;
+}
+.side-foot b{display:block; color:var(--muted); font-weight:500; letter-spacing:.04em}
+
+.g-main{
+  min-width:0;
+  padding:0 0 90px;
+}
+.g-content{max-width:900px; margin:0 auto; padding:0 42px}
+
+/* Hero */
+.g-hero{padding:52px 0 34px}
+.g-hero-grid{
+  display:grid;
+  grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);
+  gap:34px;
+  align-items:center;
+}
+.eyebrow{
+  margin:0 0 14px;
+  font-family:var(--font-mono); font-size:10px; letter-spacing:.2em;
+  color:var(--blue); text-transform:uppercase;
+}
+.g-hero h1{
+  margin:0;
+  font-size:clamp(2.2rem,4.4vw,3.2rem);
+  line-height:1.18; font-weight:700; letter-spacing:-.02em;
+  color:#f8faff;
+}
+.g-hero h1 .grad{
+  background:linear-gradient(100deg, #8fb6ff 0%, #b09fff 48%, #71dcff 100%);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+}
+.g-hero-lead{
+  margin:18px 0 0;
+  color:var(--ink-soft);
+  font-size:14.5px; line-height:1.9;
+  max-width:520px;
+}
+.hero-meta{display:flex; flex-wrap:wrap; gap:8px; margin-top:22px}
+.hero-chip{
+  display:inline-flex; align-items:center; gap:6px;
+  padding:5px 10px;
+  border:1px solid var(--line);
+  border-radius:999px;
+  background:rgba(8,13,22,.7);
+  color:var(--muted); font-size:11px; letter-spacing:.03em;
+}
+.hero-chip i{width:5px; height:5px; border-radius:50%; background:var(--blue); box-shadow:0 0 8px var(--blue); display:inline-block}
+.hero-actions{display:flex; flex-wrap:wrap; gap:10px; margin-top:22px}
+.btn{
+  display:inline-flex; align-items:center; gap:7px;
+  padding:9px 15px;
+  border-radius:8px;
+  border:1px solid var(--line);
+  background:rgba(10,17,30,.72);
+  color:var(--ink-soft);
+  font-size:12.5px; letter-spacing:.02em;
+  transition:border-color .25s ease, color .25s ease, transform .25s var(--ease), background .25s ease;
+}
+.btn:hover{border-color:var(--line-strong); color:#fff; transform:translateY(-1px)}
+.btn.is-primary{
+  border-color:rgba(111,164,255,.45);
+  background:linear-gradient(135deg, rgba(77,128,255,.28), rgba(126,93,255,.22));
+  color:#f6f8ff;
+  box-shadow:0 8px 28px rgba(60,100,255,.18);
+}
+.btn svg{width:14px; height:14px}
+.hero-media{position:relative}
+.hero-media::before{
+  content:""; position:absolute; inset:12% -8% -10% 6%;
+  background:radial-gradient(ellipse at 60% 55%, rgba(80,130,255,.22), transparent 68%);
+  filter:blur(28px); z-index:-1;
+}
+.hero-frame{
+  margin:0;
+  border:1px solid var(--line);
+  border-radius:14px;
+  overflow:hidden;
+  background:var(--surface);
+  box-shadow:0 24px 60px rgba(0,0,0,.42), 0 0 0 1px rgba(255,255,255,.02) inset;
+  transform:perspective(1100px) rotateY(-3deg) rotateX(1.2deg);
+}
+.hero-frame img{display:block; width:100%; height:auto; aspect-ratio:16/10; object-fit:cover}
+.hero-frame figcaption{
+  padding:9px 13px;
+  border-top:1px solid var(--line-soft);
+  color:var(--dim); font-size:10.5px; letter-spacing:.06em;
+  display:flex; justify-content:space-between; gap:10px;
+}
+.hero-frame figcaption span:last-child{font-family:var(--font-mono); color:var(--muted)}
+
+/* 正文区块 */
+.g-section{
+  padding:34px 0 8px;
+  border-top:1px solid var(--line-soft);
+  margin-top:26px;
+  scroll-margin-top:88px;
+}
+.g-sec-head{display:flex; align-items:baseline; gap:12px; margin-bottom:14px}
+.g-num{
+  font-family:var(--font-mono); font-size:11px; letter-spacing:.08em;
+  color:var(--blue); flex:0 0 auto;
+  padding:2px 6px; border:1px solid rgba(111,164,255,.26); border-radius:5px;
+  background:rgba(111,164,255,.07);
+}
+.g-section h2{
+  margin:0;
+  font-size:clamp(1.4rem,2.4vw,1.75rem);
+  line-height:1.35; font-weight:600; letter-spacing:-.01em;
+  color:#f6f8ff;
+}
+.g-section h3{
+  margin:28px 0 8px;
+  font-size:15.5px; font-weight:600; color:#f0f4ff;
+  letter-spacing:.01em;
+}
+.g-section h3::before{
+  content:""; display:inline-block; width:3px; height:13px; border-radius:2px;
+  background:linear-gradient(180deg, var(--blue), var(--violet));
+  margin-right:8px; vertical-align:-1px;
+}
+.g-section p{margin:8px 0; color:var(--ink-soft)}
+.g-section p.lead{color:var(--ink-soft); font-size:15px}
+.g-section ul,.g-section ol{margin:8px 0 10px; padding-left:22px; color:var(--ink-soft)}
+.g-section li{margin:4px 0}
+.g-section li::marker{color:var(--dim)}
+strong{color:#f2f6ff; font-weight:600}
+.mono{font-family:var(--font-mono); font-size:.9em; color:#d5e2ff}
+.ui{
+  display:inline-block;
+  padding:0 6px; margin:0 1px;
+  border:1px solid rgba(150,180,255,.18);
+  border-radius:4px;
+  background:rgba(111,164,255,.08);
+  color:#dce8ff;
+  font-size:.9em; line-height:1.65;
+  white-space:nowrap;
+}
+code{
+  font-family:var(--font-mono); font-size:.86em;
+  padding:1px 5px; border-radius:4px;
+  background:rgba(150,180,255,.08);
+  border:1px solid rgba(150,180,255,.1);
+  color:#d6e2ff;
+}
+pre{
+  margin:12px 0;
+  padding:14px 16px;
+  border:1px solid var(--line);
+  border-radius:9px;
+  background:rgba(5,9,17,.78);
+  overflow-x:auto;
+  color:#cfdcf6;
+  font-family:var(--font-mono); font-size:12px; line-height:1.75;
+}
+pre code{padding:0; border:0; background:none; font-size:inherit}
+
+/* 步骤 */
+.steps{
+  list-style:none; margin:12px 0 16px; padding:0;
+  counter-reset:step;
+  display:grid; gap:9px;
+}
+.steps li{
+  counter-increment:step;
+  position:relative;
+  margin:0;
+  padding:11px 14px 11px 46px;
+  border:1px solid var(--line-soft);
+  border-radius:9px;
+  background:linear-gradient(180deg, rgba(10,17,30,.78), rgba(7,12,22,.55));
+  color:var(--ink-soft);
+}
+.steps li::before{
+  content:counter(step, decimal-leading-zero);
+  position:absolute; left:13px; top:12px;
+  font-family:var(--font-mono); font-size:10.5px; color:var(--blue);
+  width:23px; height:23px; border-radius:50%;
+  border:1px solid rgba(111,164,255,.28);
+  display:grid; place-items:center;
+  background:rgba(111,164,255,.07);
+}
+.steps li b{display:block; color:#f3f7ff; font-weight:600; margin-bottom:1px}
+
+/* 卡片网格 */
+.card-grid{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:11px; margin:12px 0 16px}
+.card{
+  padding:14px 15px;
+  border:1px solid var(--line-soft);
+  border-radius:10px;
+  background:linear-gradient(180deg, rgba(11,19,34,.82), rgba(7,12,22,.56));
+}
+.card h4{margin:0 0 5px; font-size:13.5px; font-weight:600; color:#f2f6ff; letter-spacing:.01em}
+.card p{margin:0; font-size:12.8px; line-height:1.75; color:var(--muted)}
+.card .tag{
+  display:inline-block; margin-bottom:7px;
+  font-family:var(--font-mono); font-size:9.5px; letter-spacing:.1em;
+  color:var(--blue); text-transform:uppercase;
+}
+
+/* 提示块 */
+.note{
+  position:relative;
+  margin:13px 0 16px;
+  padding:11px 14px 11px 15px;
+  border:1px solid var(--line);
+  border-left:2px solid var(--blue);
+  border-radius:0 8px 8px 0;
+  background:rgba(111,164,255,.055);
+  color:var(--ink-soft);
+  font-size:13px; line-height:1.8;
+}
+.note b{color:#eaf1ff}
+.note.is-warn{border-left-color:var(--warn); background:rgba(243,199,122,.055)}
+.note.is-warn b{color:#ffe6b8}
+.note.is-ok{border-left-color:var(--ok); background:rgba(124,224,184,.05)}
+
+/* 表格 */
+.table-wrap{overflow-x:auto; margin:12px 0 16px; border:1px solid var(--line-soft); border-radius:10px}
+table{width:100%; border-collapse:collapse; font-size:12.8px; line-height:1.7}
+th,td{padding:10px 13px; text-align:left; vertical-align:top; border-bottom:1px solid var(--line-soft)}
+th{color:#e9f0ff; font-weight:500; background:rgba(111,164,255,.055); white-space:nowrap}
+td{color:var(--muted)}
+td:first-child{color:var(--ink-soft); white-space:nowrap}
+tr:last-child td{border-bottom:0}
+
+/* 小清单 */
+.check-list{list-style:none; padding:0; margin:10px 0 14px; display:grid; gap:6px}
+.check-list li{
+  position:relative; margin:0; padding-left:20px; color:var(--ink-soft); font-size:13.5px;
+}
+.check-list li::before{
+  content:""; position:absolute; left:2px; top:.72em;
+  width:5px; height:5px; border-radius:50%;
+  background:linear-gradient(135deg, var(--blue), var(--violet));
+}
+
+/* FAQ */
+details.faq{
+  border:1px solid var(--line-soft);
+  border-radius:9px;
+  background:rgba(8,13,22,.55);
+  margin:8px 0;
+}
+details.faq summary{
+  cursor:pointer; list-style:none;
+  padding:11px 14px;
+  color:#eef3ff; font-size:13.5px; font-weight:500;
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+}
+details.faq summary::-webkit-details-marker{display:none}
+details.faq summary::after{
+  content:"+"; font-family:var(--font-mono); color:var(--blue); font-size:15px; line-height:1;
+}
+details.faq[open] summary::after{content:"−"}
+details.faq .faq-body{padding:0 14px 12px; color:var(--muted); font-size:13px; line-height:1.8}
+details.faq .faq-body p{margin:0; color:var(--muted)}
+
+.g-foot{
+  margin-top:56px;
+  padding-top:20px;
+  border-top:1px solid var(--line-soft);
+  display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px;
+  color:var(--dim); font-size:11.5px; letter-spacing:.04em;
+}
+.g-foot a{color:var(--muted); transition:color .2s ease}
+.g-foot a:hover{color:#fff}
+.foot-links{display:flex; flex-wrap:wrap; gap:16px}
+
+/* 响应式 */
+@media (max-width:1120px){
+  .g-layout{grid-template-columns:190px minmax(0,1fr); width:calc(100% - 36px)}
+  .g-content{padding:0 28px}
+  .g-side{padding-right:14px}
+}
+@media (max-width:920px){
+  .g-layout{display:block; width:100%; padding-top:var(--head-h)}
+  .g-head-inner{width:calc(100% - 32px)}
+  .g-side{
+    position:static; height:auto;
+    border-right:0; border-bottom:1px solid var(--line-soft);
+    padding:16px 18px 14px;
+    overflow:visible;
+  }
+  .side-label{display:none}
+  .side-nav{flex-direction:row; flex-wrap:nowrap; overflow-x:auto; gap:4px; padding-bottom:4px; scrollbar-width:none}
+  .side-nav::-webkit-scrollbar{display:none}
+  .side-nav a{white-space:nowrap; border-left:0; border-bottom:2px solid transparent; border-radius:6px 6px 0 0; padding:6px 10px; font-size:12px}
+  .side-nav a.is-active{border-left:0; border-bottom-color:var(--blue); background:rgba(111,164,255,.08)}
+  .side-foot{display:none}
+  .g-content{padding:0 24px; max-width:820px}
+  .g-hero{padding-top:34px}
+  .g-hero-grid{grid-template-columns:1fr; gap:26px}
+  .hero-frame{transform:none; max-width:620px}
+}
+@media (max-width:620px){
+  body{font-size:14.5px}
+  .g-head-inner{width:calc(100% - 26px)}
+  .brand-sub,.brand-sep{display:none}
+  .head-links{gap:14px; font-size:11.5px}
+  .g-content{padding:0 17px}
+  .g-hero{padding:26px 0 24px}
+  .g-hero-lead{font-size:13.8px}
+  .g-section{padding-top:26px; margin-top:20px}
+  .card-grid{grid-template-columns:1fr}
+  .steps li{padding-right:11px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *{transition:none !important}
+}
+</style>
+</head>
+<body>
+
+<header class="g-head">
+  <div class="g-head-inner">
+    <a class="brand" href="../" aria-label="返回 recgis 门户">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="8.6" stroke="rgba(174,198,255,.92)"/>
+          <ellipse cx="12" cy="12" rx="3.7" ry="8.6" stroke="rgba(174,198,255,.62)"/>
+          <path d="M3.8 9.4h16.4M3.8 14.6h16.4" stroke="rgba(174,198,255,.6)"/>
+          <path d="M5.5 5.2c2.6 2 4.5 4.6 6.5 6.8 2-2.2 3.9-4.8 6.5-6.8" stroke="rgba(120,206,255,.7)"/>
+        </svg>
+      </span>
+      <span class="brand-name">RECGIS</span>
+      <span class="brand-sep" aria-hidden="true"></span>
+      <span class="brand-sub">使用指南</span>
+    </a>
+    <div class="head-links">
+      <a href="../">门户首页</a>
+      <a href="https://github.com/flixip/recgis" target="_blank" rel="noopener">GitHub</a>
+      <a class="back-link" href="../downloads/recgis_1.0.0_x64-setup.exe" download="recgis_1.0.0_x64-setup.exe">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3v9.5M6.5 9.2 10 12.7l3.5-3.5M4 16h12"/></svg>
+        下载安装包
+      </a>
+    </div>
+  </div>
+</header>
+
+<div class="g-layout">
+  <aside class="g-side" aria-label="指南目录">
+    <p class="side-label">GUIDE CONTENTS</p>
+    <nav class="side-nav" id="sideNav">
+      <a href="#quickstart"><span class="n">01</span>快速开始</a>
+      <a href="#start"><span class="n">02</span>开始页与工程</a>
+      <a href="#data"><span class="n">03</span>目录与数据服务</a>
+      <a href="#workbench"><span class="n">04</span>工作台与地图</a>
+      <a href="#editing"><span class="n">05</span>矢量编辑与分析</a>
+      <a href="#terrain"><span class="n">06</span>三维地形</a>
+      <a href="#gee"><span class="n">07</span>GEE 在线影像</a>
+      <a href="#share"><span class="n">08</span>发布与分享</a>
+      <a href="#plugin"><span class="n">09</span>插件页与嵌入</a>
+      <a href="#faq"><span class="n">10</span>常见问题与边界</a>
+    </nav>
+    <div class="side-foot">
+      <b>recgis v1.0.0</b>
+      Windows 10 / 11 x64<br>
+      指南随安装包同步更新
+    </div>
+  </aside>
+
+  <main class="g-main">
+    <div class="g-content">
+
+      <!-- ============================== HERO ============================== -->
+      <section class="g-hero" aria-labelledby="guideTitle">
+        <div class="g-hero-grid">
+          <div>
+            <p class="eyebrow">USER GUIDE · FROM RASTER TO 3D EARTH</p>
+            <h1 id="guideTitle">recgis <span class="grad">使用指南</span></h1>
+            <p class="g-hero-lead">从接入一个本地文件夹，到发布可只读分享的地图与三维地形。这份指南按实际界面里的操作顺序组织，覆盖 2D / 3D 工作台、分析工具、GEE 在线影像和插件形态。</p>
+            <div class="hero-meta">
+              <span class="hero-chip"><i></i>适用于 v1.0.0</span>
+              <span class="hero-chip"><i></i>Windows 10 / 11 x64</span>
+              <span class="hero-chip"><i></i>本地数据优先</span>
+            </div>
+            <div class="hero-actions">
+              <a class="btn is-primary" href="#quickstart">
+                从快速开始读起
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h11M11 5.5 15.5 10 11 14.5"/></svg>
+              </a>
+              <a class="btn" href="../downloads/recgis_1.0.0_x64-setup.exe" download="recgis_1.0.0_x64-setup.exe">下载 Windows 安装包</a>
+            </div>
+          </div>
+          <figure class="hero-frame">
+            <img src="../assets/showcase/screenshots/03-shenzhen-terrain-3d.png" width="1440" height="900" alt="recgis 三维地形工作台：深圳 3D 地形与街区影像" loading="lazy" decoding="async">
+            <figcaption><span>深圳三维地形 · 工作台界面</span><span>3D TERRAIN</span></figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- ============================== 01 快速开始 ============================== -->
+      <section class="g-section" id="quickstart">
+        <div class="g-sec-head"><span class="g-num">01</span><h2>快速开始</h2></div>
+        <p class="lead">recgis 是一个本地优先的栅格影像三维 GIS 工作台。装好之后不需要数据库、不需要先建工程：先接一个数据文件夹，再新建一张二维或三维地图，把服务加进来就能看到图。</p>
+
+        <h3>安装与首次启动</h3>
+        <ol class="steps">
+          <li><b>下载并运行安装包</b>从门户或本页顶部下载 <span class="mono">recgis_1.0.0_x64-setup.exe</span>，按向导安装到任意目录；需要 Windows 10 / 11 x64。</li>
+          <li><b>启动 recgis</b>应用会自带本地后端服务与前端界面，启动后直接进入「开始页」，不需要单独开命令行。</li>
+          <li><b>接一个数据文件夹</b>在开始页「打开」栏或工作台「数据 → 连接文件夹」里，把本地存放 GeoTIFF、GeoJSON 等数据的目录接进目录。</li>
+          <li><b>新建地图并加数据</b>点「二维地图」或「三维地图」进入工作台；从「目录 → 服务」点一个已发布的服务，或先把数据文件发布成服务。</li>
+          <li><b>保存工程</b>顶栏状态从「草稿 / 未保存」变成「已保存」，工程会出现在开始页「最近工程」里。</li>
+        </ol>
+
+        <div class="note">
+          <b>第一次最省事的路径：</b>开始页「打开」里选一个现成的 <span class="mono">.mapjson</span> 工程文件，或选一个数据文件 → 按提示发布服务 → 点「从地图打开」。不需要先理解所有概念。
+        </div>
+
+        <h3>界面由四个壳组成</h3>
+        <div class="card-grid">
+          <article class="card">
+            <span class="tag">START</span>
+            <h4>开始页</h4>
+            <p>新建 2D / 3D 草稿、打开已有工程与数据文件、管理已发布的数据服务、配置 GEE 凭证和明暗主题。</p>
+          </article>
+          <article class="card">
+            <span class="tag">WORKBENCH</span>
+            <h4>工作台</h4>
+            <p>主图与分享预览共用一张画布。顶部功能区提供「开始 / 数据 / 编辑 / 分析 / 视图」页签，右侧是图层或工具窗格。</p>
+          </article>
+          <article class="card">
+            <span class="tag">SHARE</span>
+            <h4>只读分享页</h4>
+            <p>发布后得到的 <span class="mono">/s/&lt;token&gt;</span> 页面。观众看的是发布那一刻冻结的快照，可显隐图层但改不动数据。</p>
+          </article>
+          <article class="card">
+            <span class="tag">PLUGIN</span>
+            <h4>插件页 / 嵌入页</h4>
+            <p>给 DSH 插件或宿主页面使用的窄版渲染界面：能看到地图与图层、做显隐草稿并保存，不包含编辑与分析工具。</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- ============================== 02 开始页与工程 ============================== -->
+      <section class="g-section" id="start">
+        <div class="g-sec-head"><span class="g-num">02</span><h2>开始页与工程</h2></div>
+        <p class="lead">开始页不是欢迎页，它是「选一张图或造一张图」的地方。工作区里所有内容都落在目录与服务上，工程文件只记录引用关系。</p>
+
+        <h3>新建与打开</h3>
+        <ul class="check-list">
+          <li><b>最近工程：</b>列出目录里保存过的地图，点一行直接进入工作台；新建但还没保存的草稿不在此列。</li>
+          <li><b>二维地图 / 三维地图：</b>分别创建 2D 草稿或 3D 草稿（三维草稿地址带 <span class="mono">?dim=3d</span>）。默认名不同：2D 是「未命名地图」，3D 是「未命名3维地图」。</li>
+          <li><b>打开：</b>从「常用位置 / 目录树」选 <span class="mono">.mapjson</span> 打开已有工程，或选一个数据文件进入服务发布流程。默认空间里可以直接浏览当前工作区的工程文件。</li>
+          <li><b>连接文件夹：</b>把本机任意目录接进目录树。已在目录树里的目录会标记「目录树里已连接」，按钮禁用；想接它的上级目录时先点「上级」。</li>
+          <li><b>数据服务：</b>列出已发布的服务，点「详情」看信息，点「从地图打开」把服务加进一张新地图。支持粘贴 XYZ 模板「添加服务」创建外部只读服务。</li>
+          <li><b>外观：</b>浅色 / 暗色主题开始页与工作台共用，切换后整个应用一致。</li>
+        </ul>
+
+        <h3>工程文件 <span class="mono">.mapjson</span></h3>
+        <p>一张图就是一份 <span class="mono">.mapjson</span> 文档：里面记图层引用（服务 id、显隐、不透明度、子图层等）、相机视野、底图、图表引用、地形绑定与分享布局；不带原始像素数据。所以复制工程文件不会自动带上数据文件，打开时需要对应服务仍在目录里。</p>
+        <div class="note">
+          <b>草稿 / 未保存 / 已保存：</b>顶栏徽标表示当前工程状态。只是切页签、容器尺寸变化不会把干净工程标脏；移动视野、改图层参数、改分享布局等才算改动。草稿还没落盘时，部分操作（如发布共享页）会提示先保存一次。
+        </div>
+      </section>
+
+      <!-- ============================== 03 目录与数据服务 ============================== -->
+      <section class="g-section" id="data">
+        <div class="g-sec-head"><span class="g-num">03</span><h2>目录与数据服务</h2></div>
+        <p class="lead">目录扫的是「挂进来的本地文件夹」；服务是对某个数据或外部 URL 的一份可引用看法（数据 + 渲染配置 + 版本 rev）。工作台里能加到地图上的是服务，不是散落的文件。</p>
+
+        <h3>认哪些文件</h3>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>类型</th><th>常见扩展名</th><th>能做什么</th></tr></thead>
+            <tbody>
+              <tr><td>栅格</td><td><span class="mono">.tif / .tiff / .img / .vrt / .jp2 / .asc / .nc</span></td><td>发布成栅格服务，动态瓦片渲染、调色带、下载与坡度等分析</td></tr>
+              <tr><td>镶嵌</td><td><span class="mono">.mosjson</span></td><td>描述多幅栅格的瓦片索引，发布成镶嵌服务，按需读文件出图</td></tr>
+              <tr><td>矢量</td><td><span class="mono">.shp / .geojson / .gpkg / .kml / .gml / .fgb / .mif</span></td><td>发布成矢量服务，按点/线/面符号化，属性表、空间查询与分析</td></tr>
+              <tr><td>表格</td><td><span class="mono">.csv / .xlsx / .xlsm</span></td><td>发布成表服务，查看属性表、生成图表；不进地图，只作为图上数据</td></tr>
+              <tr><td>工程</td><td><span class="mono">.mapjson</span></td><td>点开等于打开一张地图，不是数据源</td></tr>
+              <tr><td>地形</td><td><span class="mono">.mgterrain</span></td><td>由 DEM 转地形工具生成的自包含地形服务，可成为三维地图地形</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>发布服务</h3>
+        <ol class="steps">
+          <li><b>在开始页「打开」里选数据文件</b>选中文件后按提示发布；栅格如果不是 COG，发布前先点「转为 COG」。</li>
+          <li><b>确认服务名与渲染参数</b>可先看服务详情里的「General / 属性表 / 可视化」；栅格在可视化里调拉伸与色带，矢量在可视化里调点线面符号。</li>
+          <li><b>从目录把服务加入地图</b>工作台右侧「目录 → 服务」里点服务行：地理数据服务直接入图；表服务是打开详情，不会出现在图层里。</li>
+        </ol>
+
+        <div class="note">
+          <b>服务的版本与缓存：</b>每次改渲染或重发布，服务 <span class="mono">rev</span> 会递增，瓦片 URL 跟着换版本，浏览器不会继续用旧配置的瓦片缓存。删掉服务会影响所有引用它的地图与分享，操作前会弹应用内确认框。
+        </div>
+
+        <h3>服务面板能看什么</h3>
+        <ul class="check-list">
+          <li><b>栅格 / 镶嵌：</b>常规信息、渲染档（单波段拉伸、RGB、分类等）、色带与调色板、波段信息。</li>
+          <li><b>矢量：</b>常规信息（版本、要素数、几何类型、格式）、属性表、可视化（点形、线型、面填充等符号化）。</li>
+          <li><b>表格：</b>一般信息、属性表分页、可视化（柱图 / 条形图 / 折线图 / 饼图 / 环图）。</li>
+          <li><b>外部服务：</b>粘贴 <span class="mono">{z}/{x}/{y}</span> 模板创建的 XYZ 只读服务，只有 URL 与名称，没有本地文件。</li>
+        </ul>
+      </section>
+
+      <!-- ============================== 04 工作台与地图 ============================== -->
+      <section class="g-section" id="workbench">
+        <div class="g-sec-head"><span class="g-num">04</span><h2>工作台与地图</h2></div>
+        <p class="lead">工作台分主图（作者视角）与分享页（观众视角）。主图里改数据、调渲染、开窗格，分享页里摆控件与展示区；两者共用同一块画布。</p>
+
+        <h3>顶栏与功能区</h3>
+        <ul class="check-list">
+          <li><b>顶栏：</b>地图名、状态徽标（草稿 / 未保存 / 已保存）、<span class="ui">保存</span>、<span class="ui">共享</span>；「共享」直接切到分享页预览。</li>
+          <li><b>文件后台页：</b><span class="ui">文件</span> 页签里有新建、打开、保存、另存为、共享等文件操作；「开始」页签放主题、界面偏好、开始页。</li>
+          <li><b>数据：</b>添加数据（从已发布服务里挑一条）、添加服务（XYZ 模板）、连接文件夹、刷新、目录、GEE 四件套（检索 / 资产 / 发布服务 / 下载影像）、底图。</li>
+          <li><b>编辑：</b>选择 / 漫游、点 / 折线 / 面绘制、捕捉、符号化、空间查询 / 分析 / 索引。</li>
+          <li><b>分析：</b>算子工具条：转 COG、镶嵌、波段表达式、DEM 转地形、坡度。</li>
+          <li><b>视图：</b>窗格开关（目录 / 图层 / 工具）、工具条与工具的摆放位置；不涉及数据。</li>
+        </ul>
+
+        <h3>图层与底图</h3>
+        <ul class="check-list">
+          <li><b>图层操作：</b>图层行悬停后显示上移、下移、缩放到图层、服务详情与渲染参数、移出；行内有显隐眼睛和缩放后的不透明度滑块。</li>
+          <li><b>同服务重复加：</b>如果同一服务已经在图里，再次加入会保留原来的显隐、透明度、图例显隐和颜色，不会多叠一份。</li>
+          <li><b>GEE 多输出图层：</b>一个 GEE 服务可展开成多个子图层，标题显示为「服务名 · 输出图层名」，各自独立显隐、透明度和排序。</li>
+          <li><b>底图：</b>内置高德影像与高德矢量两张底图，底图也是只读服务。加入多张后单选切换；把当前底图撤掉后若还有候选会自动顶上，全撤掉就是空白底图。底图瓦片需要联网。</li>
+          <li><b>图表：</b>表服务详情「可视化」里选图型、填标题、选落点（左侧展示区 / 右侧展示区 / 图表区）后「放上去」；主图右下会出现图表卡片，可悬停看数值、点图例切换份额图的系列。</li>
+        </ul>
+        <div class="note">
+          <b>图层列表顺序：</b>面板里从上到下是「上面」的图层，保存进文档的图层数组是自下而上排列。删除服务或移出图层前，先确认当前工程保存状态，避免误改。
+        </div>
+      </section>
+
+      <!-- ============================== 05 矢量编辑与分析 ============================== -->
+      <section class="g-section" id="editing">
+        <div class="g-sec-head"><span class="g-num">05</span><h2>矢量编辑与分析</h2></div>
+        <p class="lead">编辑工具只在 2D 地图可用。三维地图里切到「编辑」点绘制工具，会提示「矢量绘制与空间编辑目前只在 2D 地图可用」。</p>
+
+        <h3>绘制与保存草稿</h3>
+        <ol class="steps">
+          <li><b>选择工具</b>在「编辑」页签选 <span class="ui">点</span>、<span class="ui">折线</span> 或 <span class="ui">面</span>；地图上单击加顶点，折线/面双击或按提示结束绘制。</li>
+          <li><b>查看与清空草稿</b>草稿要素会实时画在地图上；工具区会显示草稿数量，「保存草稿」「清空」可用。清空会弹应用内确认框，确认后草稿归零。</li>
+          <li><b>保存草稿并发布</b>点保存草稿后弹窗显示要素数量与类型分类（如「2 个要素 · 线 1 / 面 1」），默认名「绘图草稿」；改成自己的名字保存，会在当前数据目录写出一份 GeoJSON 并发布成矢量服务，同时自动加入图层。</li>
+          <li><b>恢复上次编辑</b>草稿保存后再保存工程；重新打开工程时图层仍是已发布服务，草稿归零，不会重复叠加。</li>
+        </ol>
+
+        <h3>捕捉与符号化</h3>
+        <ul class="check-list">
+          <li><b>捕捉：</b>绘制时打开捕捉，顶点会吸附到已有要素的节点或边，适合接边、补面。</li>
+          <li><b>符号化：</b>选中矢量图层后可打开符号化面板，调整点形、线型、颜色、填充等；默认样式跟随图层颜色，局部修改只覆盖给出的字段。</li>
+          <li><b>保存符号化：</b>把符号化写入服务后，以后入图和分享页都按这套样式画；旧数据缺少的字段（如立体线标记）会按贴地线兼容。</li>
+        </ul>
+
+        <h3>空间工具</h3>
+        <div class="card-grid">
+          <article class="card">
+            <span class="tag">INDEX</span>
+            <h4>空间索引</h4>
+            <p>查看某个矢量图层的要素数与索引状态，按需重建索引；要素变化后重新打开可刷新。</p>
+          </article>
+          <article class="card">
+            <span class="tag">QUERY</span>
+            <h4>空间查询</h4>
+            <p>选要素图层与范围（可用当前地图视野），命中要素列表后可直接加入草稿，再保存成新服务。</p>
+          </article>
+          <article class="card">
+            <span class="tag">ANALYSIS</span>
+            <h4>空间分析</h4>
+            <p>缓冲区的输入来自当前草稿或矢量服务，设置距离与单位后运行，结果面可加入草稿继续编辑。</p>
+          </article>
+          <article class="card">
+            <span class="tag">TOOLS</span>
+            <h4>分析页签算子</h4>
+            <p>转 COG、镶嵌、波段表达式、DEM 转地形、坡度。工具条按需展开，运行后把产物发布成独立服务，不自动改源文件。</p>
+          </article>
+        </div>
+
+        <h3>坡度</h3>
+        <p>「分析 → 坡度」选单波段 DEM 栅格，按度数计算坡度并另写一份带 nodata 的坡度 GeoTIFF（配 turbo 连续色带），同时发布成栅格服务；它不会自动入图，也不改动源 DEM。之后到「目录 → 服务」点坡度服务加入地图，在服务可视化里换色带就能当贴图或底图叠加。</p>
+        <div class="note is-warn">
+          <b>草稿与服务的关系：</b>草稿要素只在当前工作台会话里，保存草稿才会落成 GeoJSON 文件并发布服务。直接离开或刷新不会替你保留未保存的草稿。
+        </div>
+      </section>
+
+      <!-- ============================== 06 三维地形 ============================== -->
+      <section class="g-section" id="terrain">
+        <div class="g-sec-head"><span class="g-num">06</span><h2>三维地形</h2></div>
+        <p class="lead">三维地图基于 Cesium 地球，支持把 DEM 转成独立的 Quantized-Mesh 地形瓦片并绑定成地形。任何本地 DEM GeoTIFF 都走同一套通用流程，不绑特定区域。</p>
+
+        <h3>把 DEM 变成地形并绑定</h3>
+        <ol class="steps">
+          <li><b>新建三维地图</b>开始页点「三维地图」进入三维草稿；图层管理器会显示「地形 无 / 叠加图层 0」。</li>
+          <li><b>分析 → DEM转地形</b>填 DEM 文件路径或点右边选，确认 DEM 信息（尺寸、最大 z），可填服务名，点「生成地形并发布」。</li>
+          <li><b>到目录点地形服务</b>生成的是独立 <span class="mono">.mgterrain</span> 文件（不依赖原 DEM），发布后不会自动绑进当前地图；到「目录 → 服务」点该地形服务行，它就会成为三维地图的地形。</li>
+          <li><b>撤掉地形</b>图层管理器「地形 已启用」旁有撤掉按钮，撤掉后写盘 <span class="mono">terrain=null</span>，仍可继续叠加普通图层。</li>
+        </ol>
+
+        <h3>三维地图能做什么</h3>
+        <ul class="check-list">
+          <li>在三维地球上看地形、栅格/矢量叠加图层、影像贴图与航线等要素。</li>
+          <li>保存工程后重新打开仍是 3D，并重新拉取地形目录与瓦片。</li>
+          <li>三维工程可以发布只读分享页：分享快照会把地形路径改写成 <span class="mono">/api/share/&lt;token&gt;/terrain/...</span>，之后即使主图撤掉地形，旧快照仍保留。</li>
+          <li>渲染按需进行：空闲不持续刷帧，相机交互、瓦片与地形加载完成后才重绘，并限制帧率减少占用。</li>
+        </ul>
+        <div class="note is-warn">
+          <b>三维里不做的事：</b>矢量绘制、空间查询与分析只支持 2D；GEE 在线瓦片暂不接入三维低缩放热路径。三维地图用于承载地形与已有服务图层，不替代 2D 编辑。
+        </div>
+      </section>
+
+      <!-- ============================== 07 GEE ============================== -->
+      <section class="g-section" id="gee">
+        <div class="g-sec-head"><span class="g-num">07</span><h2>GEE 在线影像</h2></div>
+        <p class="lead">GEE 能力是可选的在线部分：凭证、数据集索引和项目资产都在开始页或工作台「数据」页签里管理；不配置 GEE 不影响本地目录与地图功能。需要能访问 Google Earth Engine 的网络环境。</p>
+
+        <h3>开始页 → GEE 凭证</h3>
+        <ol class="steps">
+          <li><b>检查连通性与本机凭据</b>打开「GEE 凭证」，先看 Google Earth 连通性（可连通 / 不可连通）和通用路径凭据（是否已找到）。</li>
+          <li><b>授权并填项目 ID</b>按页面提示启动浏览器 OAuth 获取凭证，完成后可看到脱敏摘要；填写 GEE 项目 ID 并保存（OAuth 不回传项目 ID，需要手填）。</li>
+          <li><b>初始化会话</b>点初始化，等待会话状态从「未初始化 → 初始化中 → 已就绪」；失败时会显示原因与「重试初始化」。</li>
+          <li><b>下载或更新数据集索引</b>索引是离线副本，首次可点「下载」；更新失败会保留现有索引并提示上次更新失败原因，不会把可用索引清空。</li>
+        </ol>
+
+        <h3>工作台 → 数据 → GEE 四件套</h3>
+        <div class="card-grid">
+          <article class="card">
+            <span class="tag">SEARCH</span>
+            <h4>检索</h4>
+            <p>用本地离线索引搜索 GEE 数据集：支持推荐词（如 Sentinel-2）、中文意图词与类型筛选，展开看详情后可直接进入发布弹窗。</p>
+          </article>
+          <article class="card">
+            <span class="tag">ASSETS</span>
+            <h4>资产</h4>
+            <p>浏览当前 GEE 项目 Assets 的根目录与子目录；table、image 可直接发布成服务，collection 点「配置发布」转到算子链弹窗继续配置。</p>
+          </article>
+          <article class="card">
+            <span class="tag">PUBLISH</span>
+            <h4>发布服务</h4>
+            <p>填数据集 ID 与算子链（影像集合 → 首景 → 自动拉伸可视化等），运行预览后发布只读 GEE 服务；服务可重新编辑并发布新 rev。</p>
+          </article>
+          <article class="card">
+            <span class="tag">DOWNLOAD</span>
+            <h4>下载影像</h4>
+            <p>从已发布 GEE 服务选择波段、填文件名开始下载；按分块进度显示在右下角 tip，失败可重试，完成后可点 tip 重开查看路径。</p>
+          </article>
+        </div>
+
+        <h3>算子链与冻结运行记录</h3>
+        <ul class="check-list">
+          <li>算子链按清单顺序执行，入参类型按上一步返回值级联推导；一个服务可串联多个可视化算子，输出多个子图层（「服务名 · 输出图层名」）。</li>
+          <li>影像集合算子自动吸收时间、空间、数量上限等筛选；影像集合要先加「首景」转 Image，才能继续加「自动拉伸」等可视化算子。</li>
+          <li>发布或重新发布时执行一次求值并<strong>冻结运行记录</strong>：之后查看 getInfo、浏览服务详情和下载影像都复用这份冻结结果，不会每次重新向 GEE 求值。</li>
+          <li>GEE 服务在分享页与插件页按输出子图层投影：栅格走冻结瓦片地址，矢量资产走发布时冻结的本地要素快照。无输出图层的 GEE 服务不会出现在添加数据候选里。</li>
+        </ul>
+        <div class="note">
+          <b>离线调试与失败状态：</b>会话/索引/下载等请求失败时页面会保留可用状态并给出可重试操作，例如会话静默刷新失败时仍保留原来的「已就绪」，索引更新失败时继续使用旧索引，下载失败后按钮变为「再次下载」。
+        </div>
+      </section>
+
+      <!-- ============================== 08 分享 ============================== -->
+      <section class="g-section" id="share">
+        <div class="g-sec-head"><span class="g-num">08</span><h2>发布与分享</h2></div>
+        <p class="lead">分享页是同一张图的「观众视角」：不用先发布也能在顶栏点「共享」预览；只有点「发布共享页」才会拍快照并给出对外只读链接。</p>
+
+        <h3>在分享页上摆控件</h3>
+        <ul class="check-list">
+          <li>切到分享页后，功能区只保留「文件」和临时页签「分享」。分享页上一切皆控件：六件贴角控件是<strong>缩放、图层、目录、图例、图表、署名</strong>，另有左右两条展示区（左区贴左、右区贴右）。</li>
+          <li>在「分享」页签里逐件开关，并选贴哪个角；同一角的控件会自动叠成一列。左右展示区只有开关，位置固定。</li>
+          <li>图例和图表从「图上数据」里选：空 dock 的 + 打开添加浮层；图例可选图层，图表可选表服务；dock 图可以挪到左/右展示区，展示区里的图卡也能放回 dock。</li>
+          <li>署名控件可以显示底图署名（如 © 高德地图），按角与缩放控件同托盘摆放。分享布局也是工程内容，改动后状态会变「未保存」。</li>
+        </ul>
+
+        <h3>发布、重拍与取消</h3>
+        <ol class="steps">
+          <li><b>先保存工程</b>草稿还没有工程文件时发布会提示「先保存一次，再发布共享页」；如果当前有改动，发布会先写回当前文档再拍快照。</li>
+          <li><b>发布共享页</b>第一次发布生成一个只读链接（<span class="mono">/s/&lt;token&gt;</span>），成功后「打开链接」可用。</li>
+          <li><b>修改后再发</b>改完分享布局或数据后点「重拍快照」：链接不变，快照更新为最新一版；也可以点「打开链接」看当前发出去的只读效果。</li>
+          <li><b>取消发布</b>取消后旧 token 失效，只读页提示「分享链接不存在」；工程里的分享布局仍保留，下次发布生成新链接。</li>
+        </ol>
+
+        <h3>只读页里观众能做什么</h3>
+        <ul class="check-list">
+          <li>看到发布时冻结的标题、只读徽标、底图、瓦片、矢量要素、地形、GEE 子图层、图例、图表与展示区布局。</li>
+          <li>观众可以本地切换图层显隐和不透明度、开关图例/面板，但不会改服务端快照，也不会改动数据。</li>
+          <li>只读页有「返回工作区」入口（从工作台打开时）回到主图；分享页本身不进入编辑态。</li>
+        </ul>
+        <div class="note is-warn">
+          <b>链接的可达范围：</b>recgis 的分享页由本机或你部署的 gisserver 提供，链接默认指向当前服务地址。发给别人前，对方需要能访问到这台机器/这个地址；目前没有云端托管。要长期外发，请把服务部署到可访问的位置或使用内网穿透，并注意暴露范围。
+        </div>
+      </section>
+
+      <!-- ============================== 09 插件页 ============================== -->
+      <section class="g-section" id="plugin">
+        <div class="g-sec-head"><span class="g-num">09</span><h2>插件页与嵌入</h2></div>
+        <p class="lead">除了桌面工作台，前端还产出两套只读/轻交互入口给 DSH 插件与宿主页面使用。它们和完整工作台共用同一套渲染内核与契约，但拿不到编辑、分析等重量级模块。</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>入口</th><th>产物 / 地址</th><th>能做什么</th></tr></thead>
+            <tbody>
+              <tr><td>嵌入页 embed</td><td><span class="mono">embed.html</span></td><td>整页嵌入到宿主里，展示一张地图；窄栏里只放一张 dock 图表，不做多张切换</td></tr>
+              <tr><td>插件页 plugin</td><td><span class="mono">plugin.html?base=&lt;服务地址&gt;&amp;map=&lt;地图id&gt;</span></td><td>catalog / 地图列表 / 地图三屏；地图页可显隐草稿、从数据服务添加图层、换层序、改名保存</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>插件页的地图编辑态</h3>
+        <ul class="check-list">
+          <li>打开 <span class="mono">plugin.html</span> 不带参数时先看到 catalog 与地图列表；带 <span class="mono">&amp;map=&lt;id&gt;</span> 会直接进那张地图。</li>
+          <li>默认是浏览态（实时图层）；点图层眼睛就会当场进入草稿，顶栏显示「未保存」并出现撤销 / 保存，不会「点了没反应」。</li>
+          <li>编辑态可以从「数据服务」添加已有服务（GEE 多输出图层会一次补齐全部子层，无输出图层的 GEE 服务不列出），支持上移/下移/移出/显隐等操作，保存时写回工程。</li>
+          <li>离开未保存的草稿会弹确认：保存 / 不保存 / 取消。插件页不包含矢量编辑、分析工具与分享发布。</li>
+          <li>catalog 里可以删除服务、删除地图、断开已连接文件夹，确认框统一是应用内的；删除服务会使引用它的地图少这一层。</li>
+        </ul>
+      </section>
+
+      <!-- ============================== 10 FAQ ============================== -->
+      <section class="g-section" id="faq">
+        <div class="g-sec-head"><span class="g-num">10</span><h2>常见问题与边界</h2></div>
+
+        <details class="faq" open>
+          <summary>为什么点表格服务没有加到地图里？</summary>
+          <div class="faq-body"><p>表服务没有地理范围，永远不进地图图层。点表服务行是打开详情：可以看属性表，在「可视化」里生成图表并放到左侧展示区、右侧展示区或图表区。</p></div>
+        </details>
+        <details class="faq">
+          <summary>发布共享页后，我在工作台改了图层，链接会跟着变吗？</summary>
+          <div class="faq-body"><p>不会。发布时拍的是快照，只读页继续显示冻结版本；要在工作台顶栏点「共享」 → 分享页签 →「重拍快照」，链接不变、内容更新。</p></div>
+        </details>
+        <details class="faq">
+          <summary>为什么三维地图里画不了点线面？</summary>
+          <div class="faq-body"><p>矢量绘制、捕捉、空间查询与分析目前只在 2D 地图可用。三维地图用来承载地形、影像/矢量叠加层与只读分享，三维编辑不在当前版本范围。</p></div>
+        </details>
+        <details class="faq">
+          <summary>DEM 转地形之后为什么地图上没有地形？</summary>
+          <div class="faq-body"><p>工具只生成并发布独立地形服务，不会自动绑定。到「目录 → 服务」点该地形服务行，它才会成为当前三维地图的地形；别忘了保存工程。</p></div>
+        </details>
+        <details class="faq">
+          <summary>GEE 页面提示会话失败 / 索引下载失败怎么办？</summary>
+          <div class="faq-body"><p>先检查网络与代理能否访问 Google Earth Engine，再确认本机凭据与项目 ID。页面会保留已经可用的状态（例如旧索引），按错误提示点「重试初始化」「重试下载」或「重新检查」即可，不需要重新装应用。</p></div>
+        </details>
+        <details class="faq">
+          <summary>数据会被上传到云端吗？</summary>
+          <div class="faq-body"><p>本地文件、目录、服务和工程都在你的本机（或你部署的 gisserver）上处理与保存。只有你主动使用 GEE 时才会向 GEE 发请求，以及底图瓦片和门户可选字体会走网络。</p></div>
+        </details>
+        <details class="faq">
+          <summary>为什么工程打开后少了图层或显示红色提示？</summary>
+          <div class="faq-body"><p>工程只保存服务引用，不保存数据本体。如果服务被删除、数据文件被移走或瓦片服务未启动，打开时会提示缺失/失败原因。把数据放回并重新发布服务，或在同一目录下重连文件夹，再打开工程。</p></div>
+        </details>
+        <details class="faq">
+          <summary>怎么用命令行或其他程序调用 recgis？</summary>
+          <div class="faq-body"><p>仓库提供 <span class="mono">gisserver</span> CLI 与只读分享/服务 HTTP API，适合自动化脚本与 agent 调用；安装包里的桌面版会自带服务。开发与 CLI 细节见仓库 <span class="mono">docs/share-and-cli.md</span> 与 README。</p></div>
+        </details>
+
+        <h3>当前版本的已知边界</h3>
+        <ul class="check-list">
+          <li>GEE 交互式 OAuth 需要本机浏览器与可访问 Google 的网络；没有 refresh token 时需要人工完成一次授权。</li>
+          <li>分享链接默认是本机服务地址，互联网访问需自行部署或做内网映射。</li>
+          <li>矢量编辑与空间分析只支持 2D；三维目前是地形与图层展示、只读分享。</li>
+          <li>myprd 的网格 / 数据集 / 训练能力属于后续三期，当前版本不包含。</li>
+        </ul>
+
+        <div class="g-foot">
+          <span>© 2026 recgis · 使用指南（v1.0.0）</span>
+          <div class="foot-links">
+            <a href="../">返回门户</a>
+            <a href="../#showcases">展示案例</a>
+            <a href="../#closing">下载安装包</a>
+            <a href="https://github.com/flixip/recgis" target="_blank" rel="noopener">GitHub 仓库</a>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<script>
+(function(){
+  var links = Array.prototype.slice.call(document.querySelectorAll('#sideNav a'));
+  if (!links.length) return;
+  var byId = {};
+  links.forEach(function(a){ byId[a.getAttribute('href').slice(1)] = a; });
+  var sections = links.map(function(a){ return document.getElementById(a.getAttribute('href').slice(1)); }).filter(Boolean);
+  var ticking = false;
+  function update(){
+    ticking = false;
+    var y = window.scrollY + 120;
+    var current = sections[0];
+    for (var i = 0; i < sections.length; i++){
+      if (sections[i].offsetTop <= y) current = sections[i];
+    }
+    links.forEach(function(a){ a.classList.toggle('is-active', a === byId[current.id]); });
+  }
+  window.addEventListener('scroll', function(){
+    if (ticking) return;
+    ticking = true;
+    window.requestAnimationFrame(update);
+  }, { passive: true });
+  window.addEventListener('resize', update);
+  update();
+})();
+</script>
+</body>
+</html>
