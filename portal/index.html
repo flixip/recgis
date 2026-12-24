@@ -303,6 +303,7 @@ main{position:relative; overflow-x:clip}
 .section{position:relative; z-index:1}
 .wrap{width:min(var(--maxw),calc(100% - 64px)); margin:0 auto}
 .section-head{padding:clamp(88px,10vw,140px) 0 22px}
+.section-astronaut{display:none}
 .section-head h2{
   margin:0;
   font-size:clamp(2.15rem,4vw,3.35rem);
@@ -351,6 +352,18 @@ html.js .case--feature .case-title{display:flow-root}
 html.js .case--feature .case-media figcaption{opacity:1; transition:none}
 @media (min-width:1021px){
   html.js .showcases{padding-top:0}
+  html.js .section-astronaut{
+    display:block; position:absolute;
+    left:clamp(16px,5vw,80px);
+    top:calc(100% + 12px);
+    width:clamp(150px,13vw,210px);
+    pointer-events:none;
+  }
+  html.js .section-astronaut img{
+    display:block; width:100%; height:auto;
+    filter:drop-shadow(0 18px 26px rgba(0,0,0,.5)) drop-shadow(0 0 20px rgba(130,170,255,.08));
+    animation:manFloat 7s ease-in-out infinite alternate;
+  }
   html.js .case--feature{
     position:relative; display:block;
     width:min(1760px,calc(100vw - 80px));
@@ -602,6 +615,10 @@ html.js .case-media.is-in figcaption{opacity:1}
   from{transform:translate3d(0,-5px,0) rotate(-2.2deg)}
   to{transform:translate3d(0,6px,0) rotate(1.6deg)}
 }
+@keyframes manFloat{
+  from{transform:translate3d(0,-6px,0) rotate(-1.8deg)}
+  to{transform:translate3d(0,7px,0) rotate(1.8deg)}
+}
 @keyframes cue{
   0%,100%{opacity:.35; transform:scaleY(.6); transform-origin:top}
   50%{opacity:1; transform:scaleY(1); transform-origin:top}
@@ -684,6 +701,7 @@ html.js .case-media.is-in figcaption{opacity:1}
   html.js .case--feature .case-info{opacity:1 !important}
   html.js .case--feature .case-media{opacity:1 !important; transform:none !important; margin-bottom:0 !important}
   .hero-copy-inner,.hero-earth,.hero-satellite,.hero-satellite > img,.page-planet,.scroll-cue i{animation:none !important}
+  .section-astronaut{display:none !important}
 }
 </style>
 <script>document.documentElement.classList.add('js');</script>
@@ -766,6 +784,7 @@ html.js .case-media.is-in figcaption{opacity:1}
       <p class="eyebrow">FROM PIXELS TO PLANET · 2026</p>
       <h2><span class="h2-brand">RECGIS</span><span class="h2-dash">——</span><br>看见地表，也看见地球</h2>
       <p class="sub">每一幅影像、每一道山脊、每一条航线，都在同一张三维地球上各归其位。</p>
+      <div class="section-astronaut" aria-hidden="true"><img src="assets/astronaut.png" alt=""></div>
     </div>
 
     <div class="cases">
@@ -989,7 +1008,7 @@ html.js .case-media.is-in figcaption{opacity:1}
           var media = feature.querySelector('.case-media');
           var title = feature.querySelector('.case-title');
           var mediaDocTop = hH + media.offsetTop;
-          var dockGap = 20;
+          var dockGap = 10;
           var releaseY = lockY + 72;
           mliftMax = Math.max(0, (mediaDocTop - releaseY) - (pinTop + title.offsetHeight + dockGap));
           mlift = mliftMax * smoothstep(lockY + 12, releaseY, y);
