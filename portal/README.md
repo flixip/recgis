@@ -5,10 +5,10 @@
 ## 结构
 
 ```
-portal/
+仓库根/
 ├── index.html                         # 单文件入口（CSS / JS 内联）
 ├── downloads/                         # 安装包目录（main 只追踪 .gitkeep，gh-pages 追踪最新包）
-│   └── recgis_1.0.0_x64-setup.exe     # Windows x64 安装包（约 70.3 MB）
+│   └── recgis_1.0.0_x64-setup.exe     # Windows x64 安装包（约 70.5 MB）
 └── assets/
     ├── hero-globe.png                 # 首屏地球主视觉
     └── showcase/screenshots/          # 四个展示案例截图
@@ -18,22 +18,22 @@ portal/
         └── 05-global-routes-3d.png
 ```
 
-`main` 分支的根 `.gitignore` 忽略 `portal/downloads/*.exe`，所以源码仓库不存大二进制；安装包只提交在 `gh-pages` 分支。
+`main` 分支的根 `.gitignore` 忽略 `downloads/*.exe`，所以源码仓库不存大二进制；安装包只提交在 `gh-pages` 分支。
 
 ## 本地预览
 
-直接双击 `index.html`，或在仓库根目录起个静态服务：
+直接双击仓库根 `index.html`，或在仓库根目录起个静态服务：
 
 ```powershell
 E:\miniconda3\python.exe -m http.server 8765
-# 打开 http://127.0.0.1:8765/portal/
+# 打开 http://127.0.0.1:8765/
 ```
 
 ## 分支与 GitHub Pages
 
-- `main`：正常开发分支，包含完整 recgis 源码与 `portal/` 源码（不含安装包）。
-- `gh-pages`：本地 orphan 部署分支，只有一个提交；根目录的 `.gitignore` 是 `/*` + `!/portal/` + `!/.gitignore` + `!/.nojekyll`，因此**除了 `portal/`（以及 `.gitignore` / `.nojekyll`）其他全部忽略**，安装包也在 `gh-pages` 里被追踪。
-- GitHub 仓库 `Settings → Pages` 选 `Deploy from a branch`，分支选 `gh-pages`、目录选 `/ (root)`，站点地址为 `https://<用户名>.github.io/<仓库名>/portal/`。页面内图片和下载链接都使用相对路径，无需改地址。
+- `main`：正常开发分支，包含完整 recgis 源码与根目录门户（不含安装包）。
+- `gh-pages`：本地 orphan 部署分支，只有一个提交；根目录的 `.gitignore` 是 `/*` + `!/index.html` + `!/assets/` + `!/downloads/` + `!/.gitignore` + `!/.nojekyll`，因此**除了门户入口/资源/下载（以及 `.gitignore` / `.nojekyll`）其他全部忽略**，安装包也在 `gh-pages` 里被追踪。
+- GitHub 仓库 `Settings → Pages` 选 `Deploy from a branch`，分支选 `gh-pages`、目录选 `/ (root)`，站点地址为 `https://<用户名>.github.io/<仓库名>/`。页面内图片和下载链接都使用相对路径，无需改地址。
 
 ### 更新门户 / 换最新安装包
 
@@ -43,9 +43,9 @@ E:\miniconda3\python.exe -m http.server 8765
 # 在 main 仓库旁建一个 gh-pages 工作区（首次或已添加过可跳过）
 git -C E:\github\minigis worktree add E:\github\minigis-gh-pages gh-pages
 
-# 把 main 里的 portal 同步到部署工作区，并替换 downloads 下的最新安装包
+# 把 main 里的根目录门户同步到部署工作区，并替换 downloads 下的最新安装包
 # （记得同步更新 index.html 里的文件名 / 版本号 / 大小，或保持旧链接名）
-git -C E:\github\minigis-gh-pages add -A portal
+git -C E:\github\minigis-gh-pages add -A index.html assets downloads
 git -C E:\github\minigis-gh-pages commit --amend --no-edit
 git -C E:\github\minigis-gh-pages push --force origin gh-pages
 ```

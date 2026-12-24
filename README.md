@@ -16,7 +16,7 @@
 | `run/ctl.ps1` | Windows 下 gis / tiles 服务启停脚本（start / stop / restart / status / logs） |
 | `test/` | pytest（默认排除 `e2e`）；`test/ui/legacy/` 为浏览器端到端脚本 |
 | `docs/` | 设计与理论文档：`rendering-theory.md`、`service-theory.md`、`tile-theory.md`、`project-files.md`、`share-and-cli.md`、`gee-theory.md`、`TODO.md` |
-| `portal/` | 静态展示门户网站（GitHub Pages 可直接发布，见 `portal/README.md`） |
+| `index.html` / `assets/` / `downloads/` | 静态展示门户网站（入口在仓库根，GitHub Pages 可直接发布，见 `portal/README.md`） |
 
 ## 环境与安装
 
