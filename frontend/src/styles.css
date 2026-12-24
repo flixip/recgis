@@ -3826,6 +3826,7 @@ body {
 }
 .mgis-spatial-stats b { color: var(--mgis-accent); font-variant-numeric: tabular-nums; }
 .mgis-spatial-stats em { font-style: normal; font-size: var(--mgis-fs-xs); color: var(--mgis-text-weak); }
+.mgis-spatial-stats > .mgis-muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mgis-spatial-list {
   list-style: none;
   margin: 0;

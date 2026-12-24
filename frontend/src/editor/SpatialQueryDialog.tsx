@@ -57,7 +57,7 @@ export function SpatialQueryDialog({
     <Modal
       title="空间查询"
       subtitle={target ? `目标：${target.label}` : '还没有可查询的矢量数据'}
-      width={700}
+      width={560}
       onClose={onClose}
       footer={(
         <>
@@ -136,7 +136,7 @@ export function SpatialQueryDialog({
                   <span>命中 <b>{result.count}</b> 个要素</span>
                   {result.truncated && <em>返回前 {result.returned} 个</em>}
                   <span className="mgis-spacer" />
-                  <span className="mgis-muted">查询源：{result.source}</span>
+                  <span className="mgis-muted" title={result.source}>查询源：{result.source}</span>
                 </div>
                 <ul className="mgis-spatial-list">
                   {rows.map((feature, index) => (
