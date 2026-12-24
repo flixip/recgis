@@ -11,8 +11,9 @@ import { DASH_ARRAY, styleOfLayer } from '../../domain/vectorStyle'
 import type { FeatureCollection, VectorStyle } from '../../contract/types'
 import type {
   CanvasLayer, EditTool, EditorCallbacks, EditorState, GeoJsonFeature, GeoJsonGeometry,
-  MapAdapter, MapBounds, MapViewport,
+  MapAdapter, MapBounds, MapViewport, TileEvent,
 } from './types'
+import { BASE_TILE_ID } from './types'
 
 /** 图层 pane 的起点：底图在 200，Leaflet 的 popup 在 700，中间这段归图层用。 */
 const PANE_BASE = 300
@@ -175,6 +176,7 @@ export function createLeafletAdapter(): MapAdapter {
   let base: BaseMap | null = null
   let layers: CanvasLayer[] = []
   let viewCb: ((view: MapViewport) => void) | null = null
+  let tileCb: ((event: TileEvent) => void) | null = null
   let observer: ResizeObserver | null = null
   let viewport: MapViewport = { center: [...DEFAULT_VIEW.center], zoom: DEFAULT_VIEW.zoom }
 
@@ -223,6 +225,21 @@ export function createLeafletAdapter(): MapAdapter {
 
   /* ------------------------------------------------------------ 栅格与底图 */
 
+  const reportTile = (event: TileEvent) => tileCb?.(event)
+
+  /** 瓦片探活：error 报给外壳去回查原因，load 用来把已恢复的层清回正常 */
+  const bindTileHealth = (tile: L.TileLayer, id: string, fallbackUrl: () => string) => {
+    tile.on('tileerror', (event) => {
+      const tileEl = (event as L.TileErrorEvent).tile
+      const src = (tileEl as HTMLImageElement | undefined)?.src || fallbackUrl()
+      reportTile({ id, status: 'error', url: src })
+    })
+    tile.on('tileload', (event) => {
+      const tileEl = (event as L.TileEvent).tile as HTMLImageElement | undefined
+      reportTile({ id, status: 'ok', url: tileEl?.src || fallbackUrl() })
+    })
+  }
+
   /** 栅格：一层瓦片（本地服务走 /api/services 代理，外部服务直接用它的模板） */
   const syncTile = (layer: CanvasLayer, pane: string) => {
     const target = map as L.Map
@@ -239,6 +256,7 @@ export function createLeafletAdapter(): MapAdapter {
         opacity: layer.opacity,
         attribution: layer.service.source === 'external' ? layer.service.name : '',
       })
+      bindTileHealth(tile, layer.id, () => urls.get(layer.id) ?? url)
       tiles.set(layer.id, tile)
       urls.set(layer.id, url)
       boundsKeys.set(layer.id, nextBoundsKey)
@@ -249,8 +267,9 @@ export function createLeafletAdapter(): MapAdapter {
         boundsKeys.set(layer.id, nextBoundsKey)
       }
       if (urls.get(layer.id) !== url) {
-        tile.setUrl(url)
         urls.set(layer.id, url)
+        reportTile({ id: layer.id, status: 'reset' })
+        tile.setUrl(url)
       } else if (boundsChanged) {
         tile.redraw()
       }
@@ -451,6 +470,7 @@ export function createLeafletAdapter(): MapAdapter {
 
     for (const [id, tile] of tiles) {
       if (!alive.has(id)) {
+        reportTile({ id, status: 'reset' })
         map.removeLayer(tile)
         tiles.delete(id)
         urls.delete(id)
@@ -474,13 +494,18 @@ export function createLeafletAdapter(): MapAdapter {
     if (!map) return
     const id = base?.id ?? ''
     if (baseRef.id === id) return
+    reportTile({ id: BASE_TILE_ID, status: 'reset' })
     for (const tile of baseRef.tiles) map.removeLayer(tile)
-    const baseTiles = (base?.layers ?? []).map((url) => L.tileLayer(url, {
-      subdomains: base?.subdomains ?? [],
-      maxZoom: 19,
-      maxNativeZoom: base?.maxNativeZoom ?? 18,
-      attribution: base?.attribution ?? '',
-    }))
+    const baseTiles = (base?.layers ?? []).map((url) => {
+      const tile = L.tileLayer(url, {
+        subdomains: base?.subdomains ?? [],
+        maxZoom: 19,
+        maxNativeZoom: base?.maxNativeZoom ?? 18,
+        attribution: base?.attribution ?? '',
+      })
+      bindTileHealth(tile, BASE_TILE_ID, () => url)
+      return tile
+    })
     for (const tile of baseTiles) tile.addTo(map)
     baseRef = { id, tiles: baseTiles }
   }
@@ -1044,6 +1069,7 @@ export function createLeafletAdapter(): MapAdapter {
       snapLayer = null
       editor = null
       editorCb = null
+      tileCb = null
       draftKey = ''
       queryPointRef = undefined
       queryRectRef = undefined
@@ -1098,6 +1124,19 @@ export function createLeafletAdapter(): MapAdapter {
     onView(cb) {
       viewCb = cb
       return () => { if (viewCb === cb) viewCb = null }
+    },
+    onTileEvent(cb) {
+      tileCb = cb
+      return () => { if (tileCb === cb) tileCb = null }
+    },
+    retryTiles(id) {
+      const retryOne = (tile: L.TileLayer | undefined) => {
+        if (!tile || !map?.hasLayer(tile)) return
+        tile.redraw()
+      }
+      if (!id || id === BASE_TILE_ID) for (const tile of baseRef.tiles) retryOne(tile)
+      if (id) retryOne(tiles.get(id))
+      else for (const tile of tiles.values()) retryOne(tile)
     },
     setEditor(state, cb) {
       applyEditorState(state, cb)

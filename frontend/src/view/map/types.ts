@@ -91,6 +91,26 @@ export interface MapHandle {
   getBounds?: () => MapBounds | null
 }
 
+/** 底图瓦片在探活事件里的保留 id（底图不进 layers 数组，单独用一个不会撞的键）。 */
+export const BASE_TILE_ID = '__base__'
+
+/** 单个瓦片加载失败 / 成功：适配器只报"哪一层、哪张图出了事"，原因由外壳再确认。 */
+export interface TileEvent {
+  id: string
+  status: 'error' | 'ok' | 'reset'
+  /** 失败的瓦片地址（已展开 z/x/y），用来回查后端错误说明 */
+  url?: string
+}
+
+/** 地图外壳展示的一层瓦片故障：列表行标 + 顶部提示条共用。 */
+export interface TileIssue {
+  id: string
+  name: string
+  message: string
+  /** 正在回查 HTTP 状态 / 后端的 detail，暂用兜底文案 */
+  pending?: boolean
+}
+
 /**
  * 地图引擎适配器。所有方法都讲画布语义；具体引擎的实例、图层集合、事件
  * 都封在实现里，不往 shell 漏。
@@ -108,6 +128,10 @@ export interface MapAdapter {
   zoomBy(delta: 1 | -1): void
   resize(): void
   onView(cb: (view: MapViewport) => void): () => void
+  /** 瓦片探活：tileerror / tileload（Cesium 只有 errorEvent）往上报，外壳据此提示 */
+  onTileEvent(cb: (event: TileEvent) => void): () => void
+  /** 让指定层（或全部层）的瓦片重新请求一遍：服务恢复后不用刷新整页 */
+  retryTiles?(id?: string): void
   /** 编辑态同步：2D Leaflet 实现；3D Cesium 没有这一路。传 null 退出编辑态 */
   setEditor?(state: EditorState | null, cb?: EditorCallbacks): void
 }

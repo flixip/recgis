@@ -686,6 +686,67 @@ body {
   border: 1px solid var(--mgis-danger-dark-line);
 }
 
+/* 瓦片探活提示：出错时才盖在地图顶端中间，说明哪几层没加载出来、为什么。
+   点「重试」重发失败瓦片；收起后缩成一颗小药丸，图层行上的「瓦片失败」还在。 */
+.mgis-tile-alert {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  z-index: 1038; box-sizing: border-box;
+  width: min(560px, calc(100% - 32px));
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 8px 10px 9px 12px;
+  background: var(--mgis-danger-dark-bg); color: var(--mgis-danger-on-dark);
+  border: 1px solid var(--mgis-danger-dark-line); border-radius: 10px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .28);
+  font-size: var(--mgis-fs-sm); line-height: 1.45;
+  transition: top .16s ease;
+}
+.mgis-tile-alert-head { display: flex; align-items: center; gap: 6px; min-width: 0; font-weight: 600; }
+.mgis-tile-alert-dot {
+  flex: none; width: 16px; height: 16px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; line-height: 1;
+  background: var(--mgis-danger-on-dark); color: var(--mgis-danger-dark-bg);
+}
+.mgis-tile-alert-btn {
+  flex: none; padding: 2px 8px; border-radius: 6px; cursor: pointer;
+  font: inherit; font-size: var(--mgis-fs-xs); line-height: 1.5;
+  color: inherit; background: rgba(255, 255, 255, .08);
+  border: 1px solid var(--mgis-danger-dark-line);
+}
+.mgis-tile-alert-btn:hover { background: rgba(255, 255, 255, .16); }
+.mgis-tile-alert-btn.is-close {
+  padding: 1px 6px; font-size: 14px; line-height: 1.2;
+  background: transparent; border-color: transparent;
+}
+.mgis-tile-alert-list {
+  margin: 0; padding: 0; list-style: none;
+  display: flex; flex-direction: column; gap: 4px;
+  max-height: 132px; overflow: auto;
+}
+.mgis-tile-alert-list li { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.mgis-tile-alert-list li.is-pending span { opacity: .94; }
+.mgis-tile-alert-list b {
+  flex: 0 1 auto; max-width: 42%; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; font-weight: 600;
+}
+.mgis-tile-alert-list span {
+  flex: 1; min-width: 0; overflow-wrap: anywhere;
+  color: color-mix(in srgb, var(--mgis-danger-on-dark) 82%, transparent);
+}
+.mgis-tile-chip {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  z-index: 1038; display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 12px 4px 8px; border-radius: var(--mgis-radius-pill); cursor: pointer;
+  font: inherit; font-size: var(--mgis-fs-sm); font-weight: 600;
+  color: var(--mgis-danger-on-dark); background: var(--mgis-danger-dark-bg);
+  border: 1px solid var(--mgis-danger-dark-line);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .22);
+  transition: top .16s ease;
+}
+/* 顶部短提示还在时，错误条往下让一行，别让两条叠在一起看不清 */
+.mgis-stage:has(> .mgis-toast) > .mgis-tile-alert,
+.mgis-stage:has(> .mgis-toast) > .mgis-tile-chip { top: 48px; }
+
 /* 工具条：横条贴上/下边中间、竖条贴左/右边中间，收起成同侧一个角上的小方块。
    外层铺满地图当坐标系：条和方块都在它里面绝对定位，收起动画才能从条的矩形
    走到方块的矩形（跨两个不同的定位上下文就没法算这段位移）。
@@ -1607,6 +1668,10 @@ body {
 .mgis-layer-tag {
   flex: none; font-size: var(--mgis-fs-xs); color: var(--mgis-tag-text);
   background: var(--mgis-tag-bg); border-radius: var(--mgis-radius-xs); padding: 0 3px;
+}
+.mgis-layer-tag.is-error {
+  color: var(--mgis-danger); background: var(--mgis-danger-soft);
+  box-shadow: inset 0 0 0 1px var(--mgis-danger-line);
 }
 
 /* 行尾动作：浮在右侧，平时不占位——5 个按钮常驻会把名字挤成半截。

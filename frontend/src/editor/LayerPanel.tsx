@@ -22,6 +22,8 @@ import {
   RasterIcon, StackIcon, TableIcon, VectorIcon, XIcon,
 } from '../view/icons'
 import type { Layer, ServiceDto } from '../contract/types'
+import type { TileIssue } from '../view/map/types'
+import { BASE_TILE_ID } from '../view/map/types'
 import { PaneResizer } from './PaneResizer'
 import type { Corner } from './state/prefs'
 import { MAP_DATA_TITLE } from './state/mapdoc'
@@ -57,6 +59,8 @@ interface Props {
   onOpen: (service: ServiceDto) => void
   onRemove: (id: string) => void
   onClear: () => void
+  /** 地图画布探活报上来的瓦片故障：对应行标「瓦片失败」，悬停看完整原因 */
+  tileIssues?: TileIssue[]
 }
 
 /** 表进不了图层面板：这里的映射只为了类型闭合，不会真的渲染出"表" */
@@ -71,6 +75,7 @@ export function LayerPanel(props: Props) {
   const tables = isPane ? (props.tables ?? []) : []
   /** 挂着的底图：叉掉的那张就不在这张图上了（服务还在「目录 → 服务」里，点一下能挂回来） */
   const baseRows = BASEMAPS.filter((base) => !props.bases || props.bases.includes(base.id))
+  const baseIssue = props.tileIssues?.find((item) => item.id === BASE_TILE_ID)
   /** 各块各自能收：图层一多，底图那几行就是纯占地方 */
   const [openBase, setOpenBase] = useState(true)
   const [openLayers, setOpenLayers] = useState(true)
@@ -138,6 +143,9 @@ export function LayerPanel(props: Props) {
                      onClick={() => props.onBase(base.id)}>
                   <span className="mgis-radio" />
                   <span className="mgis-layer-name">{base.name}</span>
+                  {on && baseIssue && (
+                    <span className="mgis-layer-tag is-error" title={baseIssue.message}>瓦片失败</span>
+                  )}
                   {on && props.onRemoveBase && (
                     <button className="mgis-bm-x" aria-label={`撤掉底图：${base.name}`}
                             title="从这张图上撤掉：它只是一张只读服务，服务本身不删"
@@ -166,6 +174,7 @@ export function LayerPanel(props: Props) {
         )}
         {openLayers && rows.map((layer) => {
           const active = layer.id === activeId
+          const tileIssue = props.tileIssues?.find((item) => item.id === layer.id)
           const classes = [
             'mgis-layer-item',
             active ? 'is-active' : '',
@@ -225,6 +234,9 @@ export function LayerPanel(props: Props) {
                 {layer.service.source === 'external' && <span className="mgis-layer-tag">外部</span>}
                 {layer.service.source === 'gee' && <span className="mgis-layer-tag">GEE</span>}
                 {layer.service.stale && <span className="mgis-layer-tag is-warn">失效</span>}
+                {tileIssue && (
+                  <span className="mgis-layer-tag is-error" title={tileIssue.message}>瓦片失败</span>
+                )}
                 <span className={`mgis-layer-kind mgis-kind--${layer.kind}`}>{KIND_LABEL[layer.kind]}</span>
                 <span className="mgis-layer-ops">
                   <button className="mgis-icon-btn" title="上移一层"

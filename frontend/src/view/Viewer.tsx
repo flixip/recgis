@@ -16,7 +16,7 @@ import { BASEMAPS } from '../domain/basemap'
 import { LAYER_COLORS } from '../domain/layers'
 import { MapCanvas } from './MapCanvas'
 import { mapEngineOf } from './map/engine'
-import type { CanvasLayer } from './map/types'
+import type { CanvasLayer, TileIssue } from './map/types'
 import { ZoomPad } from './ZoomPad'
 import { ChartCard } from './chart/ChartCard'
 import { SIDE_MIN_ASPECT } from './Showcase'
@@ -97,6 +97,8 @@ export function Viewer({
   /** 控件那一版（插件页）里的「业务图层」分组：和 VRMS 一样能收起来 */
   const [groupOpen, setGroupOpen] = useState(true)
   const [features, setFeatures] = useState<Record<string, FeatureCollection>>({})
+  /** 画布报上来的瓦片故障：图层行上给个「瓦片失败」标，悬停看原因 */
+  const [tileIssues, setTileIssues] = useState<TileIssue[]>([])
   /** 小图 dock 开着没有（只有 `charts='dock'` 用） */
   const [chartOpen, setChartOpen] = useState(false)
   /** 缩放按钮要摸到中性地图句柄（原生控件关掉了，和工作台同一条路） */
@@ -278,6 +280,7 @@ export function Viewer({
         {topFirst.map((row, index) => {
           const key = rowKey(row.dto)
           const open = selected === key
+          const tileIssue = tileIssues.find((item) => item.id === key)
           return (
             <div className={`mgis-layer-item${open ? ' is-active' : ''}`} key={key}>
               <div className="mgis-layer-row"
@@ -296,6 +299,9 @@ export function Viewer({
                   {row.dto.kind === 'vector' ? <VectorIcon size={13} /> : <RasterIcon size={13} />}
                 </span>
                 <span className="mgis-layer-name" title={row.dto.name}>{row.dto.name}</span>
+                {tileIssue && (
+                  <span className="mgis-layer-tag is-error" title={tileIssue.message}>瓦片失败</span>
+                )}
                 <span className={`mgis-layer-kind mgis-kind--${row.dto.kind}`}>
                   {KIND_LABEL[row.dto.kind]}
                 </span>
@@ -527,6 +533,7 @@ export function Viewer({
           engine={mapEngineOf(view.map.dimension)}
           view={{ center: view.map.view.center, zoom: view.map.view.zoom }}
           onHandle={(handle) => { zoomApi.current = handle }}
+          onTileIssuesChange={setTileIssues}
           // 取景变了就报给壳：编辑态要把相机记进草稿，退出再进来还回到原处
           onView={(next) => cameraRef.current?.(next)}
         />

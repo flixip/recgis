@@ -10,7 +10,7 @@ import { TABLE_LIMIT } from '../domain/table'
 import { MapCanvas } from '../view/MapCanvas'
 import { mapEngineOf } from '../view/map/engine'
 import type {
-  EditTool, EditorState, GeoJsonGeometry, MapBounds, MapHandle, SelectedFeature,
+  EditTool, EditorState, GeoJsonGeometry, MapBounds, MapHandle, SelectedFeature, TileIssue,
 } from '../view/map/types'
 import { ZoomPad } from '../view/ZoomPad'
 import { AddDataDialog } from './AddDataDialog'
@@ -249,6 +249,8 @@ export function App() {
   const [prefsOpen, setPrefsOpen] = useState(false)
   /** 相机：画布拖到哪儿就是哪儿，文档里存的就是它 */
   const [camera, setCamera] = useState<MapViewDto>(() => ({ ...HOME }))
+  /** 画布探活报上来的瓦片故障：图上提示条由 MapCanvas 画，这里只传给「图上数据」行标 */
+  const [tileIssues, setTileIssues] = useState<TileIssue[]>([])
   /** 让画布跳一次：打开一张图要落到它自己的相机上（同一台相机也可能要再跳） */
   const [jump, setJump] = useState<{ center: [number, number]; zoom: number; key: number } | null>(null)
   /** 底下那个「主图 | 分享页」：同一张图的两个身份。
@@ -1616,7 +1618,8 @@ export function App() {
                           onLocate={onLocate}
                           onOpen={openServiceDetails}
                           onRemove={removeLayer}
-                          onClear={clearLayers} />
+                          onClear={clearLayers}
+                          tileIssues={tileIssues} />
             )}
           </>
         )
@@ -1865,6 +1868,7 @@ export function App() {
             onOpen={openServiceDetails}
             onRemove={removeLayer}
             onClear={clearLayers}
+            tileIssues={tileIssues}
             {...paneSize('layers')}
             onClose={() => updatePrefs({ layersVisible: false })}
           />
@@ -1935,6 +1939,7 @@ export function App() {
                      engine={mapEngineOf(doc.dimension)}
                      editor={mapEditor}
                      onView={setCamera}
+                     onTileIssuesChange={setTileIssues}
                      onHandle={(handle) => { zoomApi.current = handle }} />
         )}
 
@@ -2006,6 +2011,7 @@ export function App() {
             onOpen={openServiceDetails}
             onRemove={removeLayer}
             onClear={clearLayers}
+            tileIssues={tileIssues}
           />
         )}
 

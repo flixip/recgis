@@ -7,7 +7,8 @@
  * - 不打包进业务 bundle：挂载时由 `cesiumLoader` 懒加载预构建 `Cesium.js`。
  */
 import type { BaseMap } from '../../domain/basemap'
-import type { CanvasLayer, MapAdapter, MapBounds, MapViewport } from './types'
+import type { CanvasLayer, MapAdapter, MapBounds, MapViewport, TileEvent } from './types'
+import { BASE_TILE_ID } from './types'
 import { normalizeBounds } from './bounds'
 import { loadCesium } from './cesiumLoader'
 
@@ -105,12 +106,25 @@ interface VectorEntry {
   loading: boolean
 }
 
+/** Cesium 的 provider.errorEvent 带的是出错瓦片的 z/x/y；展开成具体地址好回查后端原因 */
+const expandTileUrl = (template: string, error: any, subdomain: string): string => {
+  if (!error || !Number.isFinite(error.level) || !Number.isFinite(error.x) || !Number.isFinite(error.y)) {
+    return template
+  }
+  return template
+    .replace('{z}', String(error.level))
+    .replace('{x}', String(error.x))
+    .replace('{y}', String(error.y))
+    .replace('{s}', subdomain)
+}
+
 export function createCesiumAdapter(): MapAdapter {
   let cesium: CesiumApi | null = null
   let viewer: any = null
   let host: HTMLElement | null = null
   let destroyed = false
   let viewCallback: ((view: MapViewport) => void) | null = null
+  let tileCb: ((event: TileEvent) => void) | null = null
   let observer: ResizeObserver | null = null
   let suppressEmit = false
   let resumeTimer: ReturnType<typeof setTimeout> | null = null
@@ -254,6 +268,13 @@ export function createCesiumAdapter(): MapAdapter {
         tilingScheme: new C.WebMercatorTilingScheme(),
         enablePickFeatures: false,
       })
+      provider.errorEvent?.addEventListener?.((error: any) => {
+        tileCb?.({
+          id: BASE_TILE_ID,
+          status: 'error',
+          url: expandTileUrl(url, error, base?.subdomains?.[0] ?? '1'),
+        })
+      })
       const imagery = viewer.imageryLayers.addImageryProvider(provider, index)
       baseLayers.push(imagery)
     })
@@ -359,6 +380,11 @@ export function createCesiumAdapter(): MapAdapter {
         if (valid) options.rectangle = C.Rectangle.fromDegrees(box.west, box.south, box.east, box.north)
       }
       const provider = new C.UrlTemplateImageryProvider(options)
+      const id = layer.id
+      const tilesUrl = layer.tiles
+      provider.errorEvent?.addEventListener?.((error: any) => {
+        tileCb?.({ id, status: 'error', url: expandTileUrl(tilesUrl, error, '1') })
+      })
       const imagery = viewer.imageryLayers.addImageryProvider(provider)
       entry = { layer: imagery, url: layer.tiles }
       rasterEntries.set(layer.id, entry)
@@ -475,6 +501,7 @@ export function createCesiumAdapter(): MapAdapter {
       }
       viewer = null
       cesium = null
+      tileCb = null
       baseLayers.length = 0
       rasterEntries.clear()
       vectorEntries.clear()
@@ -534,6 +561,24 @@ export function createCesiumAdapter(): MapAdapter {
     onView(cb) {
       viewCallback = cb
       return () => { if (viewCallback === cb) viewCallback = null }
+    },
+    onTileEvent(cb) {
+      tileCb = cb
+      return () => { if (tileCb === cb) tileCb = null }
+    },
+    retryTiles(id) {
+      if (!viewer) return
+      if (!id || id === BASE_TILE_ID) applyBase()
+      const ids = id && id !== BASE_TILE_ID ? [id] : [...rasterEntries.keys()]
+      let changed = false
+      for (const layerId of ids) {
+        const entry = rasterEntries.get(layerId)
+        if (!entry) continue
+        viewer.imageryLayers.remove(entry.layer, true)
+        rasterEntries.delete(layerId)
+        changed = true
+      }
+      if (changed) applyLayers()
     },
     getBounds() {
       return null
